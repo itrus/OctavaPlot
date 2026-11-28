@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Observation, SummarySpec } from '../model/types';
 import { quantile6 } from './distribution';
-import { SPREADS_BY_CENTRE, SUMMARY_ALGORITHM_VERSION, computeGroupStats, effectiveSpreadOf, formatPercent, statsFor, summarize, describeValues, descriptiveRows, formatResult } from './summary';
+import { SPREADS_BY_CENTRE, SUMMARY_ALGORITHM_VERSION, computeGroupStats, effectiveSpreadOf, formatPercent, statsFor, summarize, describeValues, formatResult } from './summary';
 
 describe('summarize', () => {
   it('computes n, mean, sample SD (n-1) and SEM for 1..5', () => {
@@ -405,25 +405,7 @@ describe('descriptive statistics', () => {
   });
 });
 
-describe('the results sheet', () => {
-  it('lists the rows in order, naming the confidence level', () => {
-    const rows = descriptiveRows(0.99).filter((r) => !r.blank);
-    expect(rows[0].label).toBe('Number of values');
-    expect(rows.map((r) => r.label)).toContain('Lower 99% CI of mean');
-    expect(rows.map((r) => r.label)).not.toContain('99% CI of median');
-    expect(rows.at(-1)!.label).toBe('Sum');
-    expect(new Set(descriptiveRows(0.95).map((r) => r.key)).size).toBe(descriptiveRows(0.95).length);
-  });
-
-  it('every row reads its value from the statistics', () => {
-    const d = describeValues([1, 2, 3, 4, 5]);
-    const byKey = Object.fromEntries(descriptiveRows(0.95).filter((r) => r.value).map((r) => [r.key, r.value!(d)]));
-    expect(byKey.n).toBe(5);
-    expect(byKey.median).toBe(3);
-    expect(byKey.sum).toBe(15);
-    expect(byKey.medianLo).toBeUndefined();
-  });
-
+describe('formatResult', () => {
   it('writes numbers with five significant digits, and nothing for a value that is not available', () => {
     expect(formatResult(2.6051710846973517)).toBe('2.6052');
     expect(formatResult(23)).toBe('23');

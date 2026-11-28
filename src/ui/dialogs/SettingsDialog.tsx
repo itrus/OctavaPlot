@@ -4,7 +4,9 @@ import { usePreferences, useRecovery } from '../../state/AppContext';
 import { EXPORT_DPI_CHOICES, type ExportDpi, type ExportFormat } from '../../state/settings';
 import { DialogWindow } from './DialogShell';
 import { Check, Field, NumField, SelectInput, SubHeading } from '../inspector/common/controls';
-import type { DecimalSeparator } from '../../model/types';
+import type { DecimalSeparator, StarsConvention } from '../../model/types';
+import { STARS_CONVENTIONS, STARS_INFO } from '../../model/inference/display';
+import { PRECISION_MAX, PRECISION_MIN } from '../../model/inference/report';
 
 /** Centralised application preferences, all on one screen. They apply to the app and to new charts, not to a saved project. */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
@@ -43,6 +45,20 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                   { value: 'comma', label: 'Comma: 1234,5 (a point is refused)' },
                 ]}
                 onChange={(v) => updateSettings({ decimalSeparator: v })}
+              />
+            </Field>
+            <Field label="Asterisks" hint="How the P values of an analysis calculated by R are marked. A new analysis starts with this and can choose its own in its Options.">
+              <SelectInput<StarsConvention>
+                value={settings.statsStars}
+                options={STARS_CONVENTIONS.map((c) => ({ value: c, label: STARS_INFO[c].label }))}
+                onChange={(v) => updateSettings({ statsStars: v })}
+              />
+            </Field>
+            <Field label="Significant digits" hint="How many significant digits the numbers of an analysis calculated by R show (4 by default). A new analysis starts with this and can choose its own in its Options.">
+              <SelectInput<string>
+                value={String(settings.statsPrecision)}
+                options={Array.from({ length: PRECISION_MAX - PRECISION_MIN + 1 }, (_, i) => String(PRECISION_MIN + i)).map((d) => ({ value: d, label: d }))}
+                onChange={(v) => updateSettings({ statsPrecision: Number(v) })}
               />
             </Field>
           </section>

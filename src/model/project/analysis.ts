@@ -14,7 +14,17 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
   {
     kind: 'descriptive',
     label: 'Descriptive statistics',
-    description: 'Number of values, quartiles and percentiles, mean, SD, SEM, coefficient of variation, geometric mean, skewness, kurtosis and confidence intervals, for each column of the table.',
+    description: 'Number of values, quartiles, median, range, mean, SD, SEM, coefficient of variation, geometric mean and SD factor, skewness, kurtosis, sum and confidence intervals, for each column of the table. Calculated by R.',
+  },
+  {
+    kind: 'onesample',
+    label: 'One-sample test',
+    description: 'Tests whether each column of a column table is centred on a value you give: the t test (mean, with Cohen\'s d) or the Wilcoxon signed-rank test (pseudo-median), with confidence intervals and a Shapiro-Wilk test for information. Calculated by R; it runs again when the table or the options change.',
+  },
+  {
+    kind: 'twogroup',
+    label: 'Test of two groups',
+    description: 'Compares two columns of a column table, A vs B, C vs D and so on: the t test (Welch\'s or Student\'s, with Cohen\'s d or Hedges\' g) or the Wilcoxon (Mann-Whitney) test, independent or paired, with confidence intervals, calculated by R (rstatix).',
   },
   {
     kind: 'survival',
@@ -33,8 +43,12 @@ export const analysisTypeInfo = (kind: AnalysisKind): AnalysisTypeInfo => ANALYS
 /** Table types a column analysis applies to: those whose columns hold measured values. Counts and 1/0 flags are not. */
 export const analysisApplies = (kind: TableKind): boolean => kind === 'column' || kind === 'xy' || kind === 'grouped';
 
-/** Whether an analysis of this kind can be made of a table of this type: a curve fit needs the X and Y of an XY table, a survival summary a survival table. */
-export const analysisKindApplies = (analysis: AnalysisKind, table: TableKind): boolean => (analysis === 'curvefit' ? table === 'xy' : analysis === 'survival' ? table === 'survival' : analysisApplies(table));
+/**
+ * Whether an analysis of this kind can be made of a table of this type: a curve fit needs the X and Y of an XY table, a
+ * survival summary a survival table, a one-sample test or a test of two groups a column table (one sample in each column).
+ */
+export const analysisKindApplies = (analysis: AnalysisKind, table: TableKind): boolean =>
+  analysis === 'curvefit' ? table === 'xy' : analysis === 'survival' ? table === 'survival' : analysis === 'onesample' || analysis === 'twogroup' ? table === 'column' : analysisApplies(table);
 
 export const analysesOf = (p: Pick<Project, 'analyses'>): Analysis[] => p.analyses ?? [];
 

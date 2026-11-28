@@ -1,5 +1,6 @@
 import { type ChartStart, CHART_PX_MAX, CHART_PX_MIN, DEFAULT_CHART_HEIGHT_PX, DEFAULT_CHART_WIDTH_PX } from '../model/defaults';
-import type { DecimalSeparator } from '../model/types';
+import type { DecimalSeparator, StarsConvention } from '../model/types';
+import { isPrecision, PRECISION_DEFAULT } from '../model/inference/report';
 
 export type ExportFormat = 'png' | 'svg' | 'pdf';
 
@@ -26,6 +27,10 @@ export interface Settings {
   defaultChartHeightPx: number;
   /** The page background of newly created charts: white, or none (transparent in an SVG or PNG). */
   newGraphBackground: 'white' | 'transparent';
+  /** The asterisks of the P values of an analysis calculated by R, as a new analysis starts with them. Each analysis can choose its own in its Options. */
+  statsStars: StarsConvention;
+  /** The significant digits of the numbers of an analysis calculated by R, as a new analysis starts with them. Each analysis can choose its own in its Options. */
+  statsPrecision: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +44,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultChartWidthPx: DEFAULT_CHART_WIDTH_PX,
   defaultChartHeightPx: DEFAULT_CHART_HEIGHT_PX,
   newGraphBackground: 'white',
+  statsStars: 'three',
+  statsPrecision: PRECISION_DEFAULT,
 };
 
 /** What a new graph starts with, from the settings: its size and its page background. */
@@ -70,6 +77,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     decimalSeparator: r.decimalSeparator === 'point' || r.decimalSeparator === 'comma' ? r.decimalSeparator : d.decimalSeparator,
     defaultChartWidthPx: px(r.defaultChartWidthPx, d.defaultChartWidthPx),
     defaultChartHeightPx: px(r.defaultChartHeightPx, d.defaultChartHeightPx),
+    statsStars: r.statsStars === 'none' || r.statsStars === 'four' || r.statsStars === 'three' ? r.statsStars : d.statsStars,
+    statsPrecision: isPrecision(r.statsPrecision) ? r.statsPrecision : d.statsPrecision,
     newGraphBackground: r.newGraphBackground === 'transparent' || r.newGraphBackground === 'white' ? r.newGraphBackground : d.newGraphBackground,
   };
 }

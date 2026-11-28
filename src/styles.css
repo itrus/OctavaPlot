@@ -192,7 +192,7 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .recovery-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .recovery-refresh { margin-right: auto; }
 .nav-item .nav-badge + .nav-badge { margin-left: 4px; }
-.nav-folder .nav-alpha { margin-left: 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+.nav-folder .nav-alpha { margin-left: 8px; text-transform: uppercase; letter-spacing: 0.04em; color: #fff; background: var(--danger); border-color: var(--danger); border-radius: 8px; padding: 0 6px; }
 .nav-badge { margin-left: auto; font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; }
 .col-head { position: relative; }
 .col-head.two-row { padding: 0; gap: 0; justify-content: flex-end; }
@@ -220,7 +220,38 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .results-table .results-indent { padding-left: calc(28px * var(--z, 1)); }
 .results-table .results-spacer td { height: calc(10px * var(--z, 1)); padding: 0; background: #fbfcfd; }
 .results-note { margin: 12px 14px; max-width: 760px; }
-.modal.modal-xwide { width: min(900px, 96vw); max-height: 92vh; }
+/* A one-sample test: its settings in one line, a message instead of results, the paragraph and R's output under the sheet. */
+.one-sample-view .toolbar button { white-space: nowrap; flex: none; }
+.test-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.test-value { width: 9ch; }
+.test-options { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; align-items: flex-start; }
+.test-message { margin: 14px; max-width: 760px; }
+.test-running { margin: 8px 14px 0; color: var(--muted); }
+.test-updating { opacity: 0.55; }
+.test-heading { margin: 16px 14px 4px; font-size: 14px; }
+/* The top of an analysis calculated by R: its tabs, Options… at the right. */
+.result-bar { display: flex; align-items: flex-end; gap: 10px; padding: 8px 14px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+.result-bar .format-tabs { border-bottom: 0; margin: 0; flex: 1; min-width: 0; overflow-x: auto; }
+.result-copy { flex: none; margin-bottom: 4px; white-space: nowrap; }
+.result-options { flex: none; margin-bottom: 4px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.result-text { margin: 14px; max-width: 900px; }
+.test-code.result-text { max-width: none; }
+.test-notes { margin: 8px 14px 0; padding-left: 18px; max-width: 900px; color: var(--muted); font-size: 12px; }
+/* The Interpretation tab: results, methods and references in a reading size. */
+.interpretation { max-width: 860px; }
+.interpretation-heading { margin: 22px 0 8px; font-size: 16px; font-weight: 600; }
+.interpretation-heading:first-child { margin-top: 0; }
+.interpretation-text { margin: 0; font-size: 15px; line-height: 1.65; user-select: text; }
+.interpretation-block { margin-bottom: 14px; }
+.interpretation-block-heading { margin-bottom: 4px; }
+.interpretation-list { margin: 0; padding-left: 24px; font-size: 15px; line-height: 1.6; user-select: text; }
+.interpretation-list li + li { margin-top: 4px; }
+.interpretation-refs { margin: 0; padding-left: 24px; font-size: 14px; line-height: 1.5; user-select: text; }
+.interpretation-refs li + li { margin-top: 6px; }
+.test-details { margin: 6px 14px; }
+.test-details summary { cursor: pointer; color: var(--muted); }
+.test-code { margin: 0; background: #f6f8fa; border: 1px solid var(--border-soft); border-radius: 4px; padding: 8px 10px; font: 13px/1.45 "Courier New", Courier, ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.modal.modal-xwide { width: min(900px, 96vw); max-height: 100%; }
 .gallery-top { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 4px; }
 .gallery-top .choice-label { flex: 1; min-width: 240px; }
 .gallery { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; margin: 4px 0 8px; background: #e9ecef; border: 1px solid var(--border); border-radius: 6px; }
@@ -439,6 +470,8 @@ input[type='color'].mixed { opacity: 0.45; }
 .nav-folder { font-size: 15px; font-weight: 400; margin-top: 2px; }
 .nav-item { display: flex; align-items: center; gap: 6px; }
 .nav-item.nav-new { font-style: italic; }
+.nav-item.nav-new .nav-icon { font-style: normal; }
+.nav-sep { flex: none; border: 0; border-top: 1px solid var(--border-soft); margin: 4px 6px; }
 .nav-item:disabled { color: #9aa1a8; }
 .nav-icon { width: 16px; text-align: center; color: var(--muted); flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .nav-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -472,8 +505,13 @@ input[type='color'].mixed { opacity: 0.45; }
 .label-suppressed { margin: 2px 0 0; padding-left: 16px; }
 
 /* ------------------------------------------------------------ settings dialog */
-.modal-backdrop { position: fixed; inset: 0; background: rgba(20, 24, 28, 0.4); display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; z-index: 100; }
-.modal { width: min(460px, 92vw); max-height: 80vh; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); outline: none; }
+/* A dialog is never taller than the backdrop, which covers only the part of the screen that is seen (a phone's vh also counts the space
+   under the browser's toolbars): the body scrolls and the buttons at the bottom stay in view. */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(20, 24, 28, 0.4); display: flex; align-items: flex-start; justify-content: center; padding: 9vh 0 8px; z-index: 100; }
+@media (max-width: 600px), (max-height: 600px) {
+  .modal-backdrop { padding-top: 8px; }
+}
+.modal { width: min(460px, 92vw); max-height: min(80vh, 100%); display: flex; flex-direction: column; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); outline: none; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .modal-body { overflow-y: auto; }
 
@@ -501,6 +539,10 @@ input[type='color'].mixed { opacity: 0.45; }
 .info-rows { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: baseline; margin: 12px 0 0; }
 .info-rows dt { font-weight: 600; }
 .info-rows dd { margin: 0; overflow-wrap: anywhere; }
+.info-view .news-heading { margin-top: 0; }
+.news-plans { margin: 4px 0 0; padding-left: 20px; }
+.news-plans li + li { margin-top: 2px; }
+.news-list { margin-top: 6px; }
 .coffee-btn { display: inline-block; padding: 4px 12px; border: 1px solid #000; border-radius: 6px; background: #FFDD00; color: #000; font-weight: 600; text-decoration: none; }
 .coffee-btn:hover { filter: brightness(0.95); }
 .inline-controls { display: inline-flex; align-items: center; gap: 8px; }
@@ -795,7 +837,7 @@ input[type='color'].mixed { opacity: 0.45; }
 .palette-btn-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-more { flex: 0 0 auto; opacity: 0.7; }
 .palette-strip { flex: 0 0 auto; display: inline-flex; gap: 1px; }
-.palette-modal { width: min(1040px, 96vw); height: min(680px, 90vh); max-height: 90vh; }
+.palette-modal { width: min(1040px, 96vw); height: min(680px, 90vh, 100%); max-height: 100%; }
 .palette-groups { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding: 4px 14px 14px; }
 .palette-groups h4 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; color: #666; }
 .palette-btn { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 6px 8px; text-align: left; border: 1px solid var(--border); border-radius: 5px; background: #fff; min-width: 0; }
@@ -824,6 +866,13 @@ input[type='color'].mixed { opacity: 0.45; }
 /* The R server badge (Info → R) is a button that asks again: it keeps its colour when hovered. */
 button.browser-badge:hover:not(:disabled) { background: color-mix(in srgb, currentColor 18%, transparent); border-color: currentColor; }
 .storage-table td:last-child, .storage-table th:last-child { text-align: right; white-space: nowrap; }
+/* What the R server runs (Info → R): names and versions side by side, not spread over the width. */
+.storage-table.r-version { width: auto; margin: 8px 0 4px; }
+.storage-table.r-version td:first-child { font-weight: 600; padding-right: 16px; }
+.storage-table.r-version td:last-child { text-align: left; }
+/* The two parts of the benchmark (this browser, the R server): a heading row across the table. */
+.bench-table tr.bench-group th { text-align: left; font-weight: 700; padding-top: 12px; }
+.bench-table tbody tr.bench-group:first-child th { padding-top: 4px; }
 .palette-btn .gradient-bar { flex: 0 0 auto; width: 100%; height: 18px; box-sizing: border-box; }
 .palette-trigger .gradient-bar { flex-basis: 70px; }
 .palette-hint { padding: 0 16px 6px; }

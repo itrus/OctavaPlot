@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { drawing, navItem, openApp, openGraph, status } from './helpers';
 
 /** The bars of the example graph, one for each data set, in drawing order. */
@@ -142,5 +142,33 @@ test.describe('a narrow window', () => {
     await expect(status(page)).toHaveText('');
     // The page does not scroll sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test('on a phone the New graph and New layout windows keep their buttons on screen, and a double-click on an arrangement makes the layout', async ({ page }) => {
+    await openApp(page, { width: 390, height: 664 });
+    // The whole window is on screen, down to the bottom of its frame.
+    const fits = async (dialog: Locator) => {
+      const box = (await dialog.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(664);
+    };
+    const showNavigator = async () => {
+      if ((await page.locator('.app').getAttribute('data-nav')) !== 'open') await page.getByRole('button', { name: 'Show navigation panel' }).click();
+    };
+    await showNavigator();
+    await page.getByRole('button', { name: /New Graph…/ }).click();
+    const graph = page.getByRole('dialog', { name: 'New graph' });
+    await expect(graph.getByRole('button', { name: 'Create graph' })).toBeInViewport({ ratio: 1 });
+    await fits(graph);
+    await page.keyboard.press('Escape');
+    await expect(graph).toBeHidden();
+
+    await showNavigator();
+    await page.getByRole('button', { name: /New Layout…/ }).click();
+    const layout = page.getByRole('dialog', { name: 'New layout' });
+    await expect(layout.getByRole('button', { name: 'Create layout' })).toBeInViewport({ ratio: 1 });
+    await fits(layout);
+    await layout.getByRole('radiogroup', { name: 'Arrangement' }).getByRole('radio').first().dblclick();
+    await expect(layout).toBeHidden();
+    await expect(page.locator('.layout-page > svg')).toBeVisible();
   });
 });

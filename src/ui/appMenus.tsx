@@ -1,3 +1,4 @@
+import { ANALYSIS_TYPES } from '../model/project/analysis';
 import { AddColumnIcon, DeleteIcon, ExcludeIcon, ExportIcon, FitCurveIcon, GRAPH_PAGE_ICONS, ImportIcon, IncludeIcon, InfoIcon, LAYOUT_PAGE_ICONS, NewProjectIcon, OpenProjectIcon, ResetIcon, SaveProjectIcon, SettingsIcon, TableTypeIcon } from './components/icons';
 import type { MenuEntry, MenuSpec } from './components/MenuBar';
 import { fireCommand } from './components/appCommands';
@@ -84,6 +85,9 @@ export function runShortcut(a: ShortcutAction, c: MenuContext): boolean {
   } else if (a === 'duplicate') {
     if (!c.itemNoun) return false;
     fireCommand('duplicate-item');
+  } else if (a === 'delete') {
+    if (!c.itemNoun) return false;
+    fireCommand('delete-item');
   } else if (a === 'rename') {
     if (!c.itemNoun) return false;
     c.setNavOpen(true);
@@ -199,11 +203,11 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
             ...HIGHLIGHTS.map((h) => item(h.label, () => fireCommand('highlight-item', h.id), { checked: itemNoun ? c.highlight === h.id : undefined, icon: <span className="menu-swatch" style={{ background: h.color }} /> })),
           ],
         },
-        item(`Delete ${itemNoun ?? 'item'}`, () => fireCommand('delete-item'), { icon: <DeleteIcon />, hidden: !itemNoun, disabled: lastTable, title: table ? (lastTable ? 'The last table cannot be deleted' : 'Delete this table and the graphs and results that use it (can be undone)') : 'Delete this item (can be undone)' }),
+        item(`Delete ${itemNoun ?? 'item'}`, () => fireCommand('delete-item'), { shortcut: 'Ctrl+Delete', icon: <DeleteIcon />, hidden: !itemNoun, disabled: lastTable, title: table ? (lastTable ? 'The last table cannot be deleted' : 'Delete this table and the graphs and results that use it (can be undone)') : 'Delete this item (can be undone)' }),
         sep,
         item('Import CSV…', () => fireCommand('import-csv'), { icon: <ImportIcon />, hidden: !table }),
         item('Export CSV', () => fireCommand('export-csv'), { icon: <ExportIcon />, hidden: !table && !analysis }),
-        item('Copy results', () => fireCommand('copy-results'), { hidden: !analysis, title: 'Copy the selected cells, or all the results, as tab-separated text' }),
+        item('Copy results', () => fireCommand('copy-results'), { hidden: !analysis, title: 'Copy what the tab chosen shows: the selected cells or all the results as tab-separated text, the interpretation, the R script or what R printed' }),
         item(
           'Reset graph settings',
           () => {
@@ -228,9 +232,12 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
     {
       label: 'Analyze',
       entries: [
-        item('New analysis…', () => { c.setNavOpen(true); fireCommand('new-analysis'); }),
-        item('Fit curve', () => fireCommand('fit-curve'), { icon: <FitCurveIcon />, hidden: table?.kind !== 'xy', title: 'A line, a curve or a dose-response model for the Y series' }),
+        // Each analysis: made at once of the table on screen (or of the table of the graph or result on screen) when it applies to it; otherwise the New analysis window opens with it chosen.
+        ...ANALYSIS_TYPES.map((a) => item(a.label, () => { c.setNavOpen(true); fireCommand('new-analysis', a.kind); }, { title: a.description, ...(a.kind === 'curvefit' ? { icon: <FitCurveIcon /> } : {}) })),
+        sep,
+        item('New analysis…', () => { c.setNavOpen(true); fireCommand('new-analysis'); }, { title: 'Choose the analysis and the table' }),
         item('Make graph from curve fit', () => fireCommand('make-graph'), { hidden: analysis?.kind !== 'curvefit' }),
+        item('Options…', () => fireCommand('analysis-options'), { hidden: analysis?.kind !== 'onesample' && analysis?.kind !== 'twogroup' && analysis?.kind !== 'descriptive', title: 'The options of this analysis (it runs again with them)' }),
       ],
     },
     { label: 'Format', entries: formatEntries, disabled: formatEntries.length === 0, title: 'Nothing to format here: open a table, a graph or a layout' },

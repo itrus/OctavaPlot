@@ -17,7 +17,22 @@ describe('sanitizeSettings', () => {
 
   it('keeps valid values', () => {
     const s = sanitizeSettings({ autosave: false, newProjectSample: false, timestampExports: false, exportFormat: 'svg', defaultChartWidthPx: 800, defaultChartHeightPx: 500 });
-    expect(s).toEqual({ autosave: false, aboutAtStart: true, newProjectSample: false, timestampExports: false, exportFormat: 'svg', exportDpi: 300, decimalSeparator: 'auto', defaultChartWidthPx: 800, defaultChartHeightPx: 500, newGraphBackground: 'white' });
+    expect(s).toEqual({ autosave: false, aboutAtStart: true, newProjectSample: false, timestampExports: false, exportFormat: 'svg', exportDpi: 300, decimalSeparator: 'auto', statsPrecision: 4, defaultChartWidthPx: 800, defaultChartHeightPx: 500, newGraphBackground: 'white', statsStars: 'three' });
+  });
+
+  it('has the default significant digits of the numbers: 4; a value that is not a whole number from 2 to 10 takes it', () => {
+    expect(DEFAULT_SETTINGS.statsPrecision).toBe(4);
+    expect(sanitizeSettings({ statsPrecision: 7 }).statsPrecision).toBe(7);
+    for (const bad of [1, 11, 4.5, '6', null]) expect(sanitizeSettings({ statsPrecision: bad }).statsPrecision).toBe(4);
+    expect(changedSettings({ ...DEFAULT_SETTINGS, statsPrecision: 6 })).toEqual({ statsPrecision: 6 });
+  });
+
+  it('has the default of the asterisks: three levels; a value that cannot be read takes it', () => {
+    expect(DEFAULT_SETTINGS.statsStars).toBe('three');
+    expect(sanitizeSettings({ statsStars: 'four' }).statsStars).toBe('four');
+    expect(sanitizeSettings({ statsStars: 'none' }).statsStars).toBe('none');
+    expect(sanitizeSettings({ statsStars: 'five' }).statsStars).toBe('three');
+    expect(changedSettings({ ...DEFAULT_SETTINGS, statsStars: 'none' })).toEqual({ statsStars: 'none' });
   });
 
 it('reads the page background of new graphs, and turns it into the start of a new graph', () => {    expect(sanitizeSettings({ newGraphBackground: 'transparent' }).newGraphBackground).toBe('transparent');    expect(sanitizeSettings({ newGraphBackground: 'blue' }).newGraphBackground).toBe('white');    expect(newChartStart(DEFAULT_SETTINGS).pageColor).toBe('#ffffff');    expect(newChartStart({ ...DEFAULT_SETTINGS, newGraphBackground: 'transparent' }).pageColor).toBeNull();    expect(createChart('t', newChartStart({ ...DEFAULT_SETTINGS, newGraphBackground: 'transparent' })).pageColor).toBeNull();    expect(createChart('t').pageColor).toBe('#ffffff');  });

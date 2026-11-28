@@ -1,26 +1,27 @@
 /**
- * A tiny benchmark of the work this app does when it plots: the drawing of a graph with many dots (to SVG, the same code as the export), the same
- * drawing put in the page with the browser's layout and painting (only where there is a page), and a summary of many values. The curve fits will be added when they are done with R. It is for
- * comparing computers and browsers, not a pass or fail check, and it has no thresholds: the performance table of the ROADMAP is for the
- * whole app. Each step is run once to warm up, then several times; the result is the mean of those runs with its standard error. The
- * work is imported on demand so that the benchmark is not in the first download.
+ * A tiny benchmark of the work this browser does when the app plots: the drawing of a graph with many dots (to SVG, the same code as the
+ * export) and the same drawing put in the page with the browser's layout and painting (only where there is a page). Statistics are
+ * measured on the R server instead (Info → Benchmark asks it after these steps; `statsServer.ts`). It is for comparing computers and
+ * browsers, not a pass or fail check, and it has no thresholds: the performance table of the ROADMAP is for the whole app. Each step is
+ * run once to warm up, then several times; the result is the mean of those runs with its standard error. The work is imported on demand
+ * so that the benchmark is not in the first download.
  */
 
 /** `n`: how many timed runs the step gets. */
-export interface BenchStep { id: 'draw' | 'dom' | 'stats'; label: string; n: number }
-export interface BenchSize { values: number; dots: number; repeats: Record<BenchStep['id'], number> }
+export interface BenchStep { id: 'draw' | 'dom'; label: string; n: number }
+export interface BenchSize { dots: number; repeats: Record<BenchStep['id'], number> }
 /** Mean time of `n` timed runs in ms, and the standard error of that mean (0 for a single run). */
 export interface BenchResult { id: BenchStep['id']; mean: number; se: number; n: number }
 
 // Three runs of each: the longer steps cannot have many, and three is the least that gives a standard error worth showing.
-const DEFAULT_BENCH_SIZE: BenchSize = { values: 1_000_000, dots: 20_000, repeats: { draw: 3, dom: 3, stats: 3 } };
+const DEFAULT_BENCH_SIZE: BenchSize = { dots: 1_000, repeats: { draw: 3, dom: 3 } };
 
 const hasPage = (): boolean => typeof document !== 'undefined';
 
+/** The drawing is the app's own JavaScript (no page involved); putting it in the page is the browser's layout and painting. */
 export const benchSteps = (size: BenchSize = DEFAULT_BENCH_SIZE): BenchStep[] => [
-  { id: 'draw', label: `Drawing: scatter graph of ${size.dots.toLocaleString('en-US')} dots, as SVG`, n: size.repeats.draw },
+  { id: 'draw', label: `JavaScript: drawing a scatter graph of ${size.dots.toLocaleString('en-US')} dots as SVG`, n: size.repeats.draw },
   ...(hasPage() ? [{ id: 'dom' as const, label: 'In the page: the same SVG, layout and paint', n: size.repeats.dom }] : []),
-  { id: 'stats', label: `Statistics: summary of ${size.values.toLocaleString('en-US')} values`, n: size.repeats.stats },
 ];
 
 /** The mean and the standard error of the mean (sample standard deviation over the square root of n). */
@@ -78,15 +79,13 @@ async function showInPage(markup: string): Promise<void> {
 
 /** Runs the steps in order, reporting each as it finishes; stops early when `cancelled()` says so. */
 export async function runBenchmark(onResult: (r: BenchResult) => void, cancelled: () => boolean, size: BenchSize = DEFAULT_BENCH_SIZE): Promise<void> {
-  const [{ summarize }, { createExampleProject }, { replaceTableData, setChartType }, { chartToSvgString }] = await Promise.all([
-    import('../../stats/summary'),
+  const [{ createExampleProject }, { replaceTableData, setChartType }, { chartToSvgString }] = await Promise.all([
     import('../../model/defaults'),
     import('../../state/commands'),
     import('../../chart/export/export'),
   ]);
   const rnd = random(12345);
 
-  const values = Array.from({ length: size.values }, () => 10 + 4 * rnd());
   const groups = 10;
   let project = createExampleProject();
   project = replaceTableData(project.dataTables[0].id, {
@@ -102,7 +101,6 @@ export async function runBenchmark(onResult: (r: BenchResult) => void, cancelled
   const jobs: Array<[BenchStep['id'], () => void | Promise<void>]> = [
     ['draw', () => void chartToSvgString(chart, table)],
     ['dom', () => showInPage(markup)],
-    ['stats', () => void summarize(values)],
   ];
   const wanted = new Set(benchSteps(size).map((st) => st.id));
   for (const [id, run] of jobs) {

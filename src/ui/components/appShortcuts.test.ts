@@ -16,6 +16,9 @@ describe('app shortcuts', () => {
     expect(shortcutOf(key('KeyB', 'b', { ctrlKey: true, altKey: true }), false)).toBe('inspector');
     expect(shortcutOf(key('KeyD', 'D', { ctrlKey: true, shiftKey: true }), false)).toBe('duplicate');
     expect(shortcutOf(key('F2', 'F2'), false)).toBe('rename');
+    expect(shortcutOf(key('Delete', 'Delete', { ctrlKey: true }), false)).toBe('delete');
+    expect(shortcutOf(key('Delete', 'Delete', { ctrlKey: true }), true)).toBeNull();
+    expect(shortcutOf(key('Delete', 'Delete'), false)).toBeNull();
   });
   it("leaves the table's Ctrl+D, Alt+Shift+D and plain keys alone", () => {
     expect(shortcutOf(key('KeyD', 'd', { ctrlKey: true }), false)).toBeNull();

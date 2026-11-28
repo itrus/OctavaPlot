@@ -549,57 +549,8 @@ export function describeValues(values: ReadonlyArray<number | null | undefined>,
   };
 }
 
-/** One line of the results sheet. */
-interface DescriptiveRow {
-  key: string;
-  label: string;
-  /** Shown a little to the right, as a part of the block above it. */
-  indent?: boolean;
-  /** A blank spacer line. */
-  blank?: boolean;
-  /** How the number is written: a count, a percentage, or an ordinary number. */
-  format?: 'count' | 'percent' | 'number';
-  /** The value of a column on this row, or null for an empty cell. */
-  value?: (d: Descriptive) => number | null;
-}
-
-const pct = (level: number) => `${Number((level * 100).toPrecision(6))}%`;
-
-/** The rows of the descriptive statistics sheet, in the order of the familiar column analysis. */
-export function descriptiveRows(level: number): DescriptiveRow[] {
-  const L = pct(level);
-  const blank = (key: string): DescriptiveRow => ({ key, label: '', blank: true });
-  return [
-    { key: 'n', label: 'Number of values', format: 'count', value: (d) => d.n },
-    blank('b1'),
-    { key: 'min', label: 'Minimum', value: (d) => d.min },
-    { key: 'q1', label: '25% Percentile', value: (d) => d.q1 },
-    { key: 'median', label: 'Median', value: (d) => d.median },
-    { key: 'q3', label: '75% Percentile', value: (d) => d.q3 },
-    { key: 'max', label: 'Maximum', value: (d) => d.max },
-    { key: 'range', label: 'Range', value: (d) => d.range },
-    blank('b2'),
-    { key: 'mean', label: 'Mean', value: (d) => d.mean },
-    { key: 'sd', label: 'Std. Deviation', indent: true, value: (d) => d.sd },
-    { key: 'sem', label: 'Std. Error of Mean', indent: true, value: (d) => d.sem },
-    { key: 'meanLo', label: `Lower ${L} CI of mean`, indent: true, value: (d) => d.meanCi?.lower ?? null },
-    { key: 'meanHi', label: `Upper ${L} CI of mean`, indent: true, value: (d) => d.meanCi?.upper ?? null },
-    { key: 'cv', label: 'Coefficient of variation', indent: true, format: 'percent', value: (d) => d.cv },
-    blank('b7'),
-    { key: 'geo', label: 'Geometric mean', value: (d) => d.geoMean },
-    { key: 'geoSd', label: 'Geometric SD factor', indent: true, value: (d) => d.geoSdFactor },
-    { key: 'geoLo', label: `Lower ${L} CI of geo. mean`, indent: true, value: (d) => d.geoMeanCi?.lower ?? null },
-    { key: 'geoHi', label: `Upper ${L} CI of geo. mean`, indent: true, value: (d) => d.geoMeanCi?.upper ?? null },
-    blank('b9'),
-    { key: 'skew', label: 'Skewness', value: (d) => d.skewness },
-    { key: 'kurt', label: 'Kurtosis', value: (d) => d.kurtosis },
-    blank('b10'),
-    { key: 'sum', label: 'Sum', value: (d) => d.sum },
-  ];
-}
-
 /** Text of a result: five significant digits, no trailing zeros; a percentage with its sign; empty when not available. */
-export function formatResult(v: number | null, format: DescriptiveRow['format'] = 'number'): string {
+export function formatResult(v: number | null, format: 'count' | 'percent' | 'number' = 'number'): string {
   if (v === null || !Number.isFinite(v)) return '';
   if (format === 'count') return String(v);
   const text = String(Number(v.toPrecision(5)));

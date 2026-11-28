@@ -21,8 +21,11 @@ import { defaultLayout, sanitizeLayout } from '../model/project/layout';
 import { checkProjectSize, parseTable, writeProject, arr, fail, isObj, obj, str, type Obj } from './tableCodec';
 import { highlightOf } from '../model/project/highlight';
 import { FILE_FORMAT, FILE_VERSION, migrateRead, migrateShape, upgradeToCurrent } from './migrate';
-import type { Analysis, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
+import { DEFAULT_ONE_SAMPLE_TEST } from '../model/inference/oneSample';
+import { DEFAULT_TWO_GROUP_TEST } from '../model/inference/twoGroup';
+import type { Analysis, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TwoGroupTest, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
 import { isHex } from '../model/sanitize';
+import { isPrecision } from '../model/inference/report';
 
 /** The envelope of a project file (.oplot): this format, and the version written (earlier ones are read: see migrate.ts). */
 const FORMAT = FILE_FORMAT;
@@ -35,6 +38,68 @@ export const AUTOSAVE_BACKUP_KEY = 'octavaplot:project:autosave:backup';
 
 export function stringifyProject(project: Project): string {
   return writeProject(project, { format: FORMAT, version: VERSION });
+}
+
+/** The normality test and the asterisks of an analysis calculated by R; a value that cannot be read is dropped (the default applies), with a note. */
+function parseDisplayOptions(o: Obj, path: string, notes: string[]): Pick<Analysis, 'normality' | 'stars' | 'precision' | 'geometric'> {
+  const out: Pick<Analysis, 'normality' | 'stars' | 'precision' | 'geometric'> = {};
+  if (o.geometric !== undefined) {
+    if (typeof o.geometric === 'boolean') out.geometric = o.geometric;
+    else notes.push(`${path}.geometric had an invalid value and was reset to the default.`);
+  }
+  if (o.normality !== undefined) {
+    if (typeof o.normality === 'boolean') out.normality = o.normality;
+    else notes.push(`${path}.normality had an invalid value and was reset to the default.`);
+  }
+  if (o.stars !== undefined) {
+    if (o.stars === 'none' || o.stars === 'four' || o.stars === 'three') out.stars = o.stars;
+    else notes.push(`${path}.stars had an invalid value and was reset to the default.`);
+  }
+  if (o.precision !== undefined) {
+    if (isPrecision(o.precision)) out.precision = o.precision;
+    else notes.push(`${path}.precision had an invalid value and was reset to the default.`);
+  }
+  return out;
+}
+
+/** The settings of a one-sample test; a setting that cannot be read takes its default, with a note. */
+function parseOneSampleTest(raw: unknown, path: string, notes: string[]): OneSampleTest {
+  const r = isObj(raw) ? raw : {};
+  if (raw !== undefined && !isObj(raw)) notes.push(`${path} could not be read; the test has the default settings.`);
+  const pick = <K extends keyof OneSampleTest>(key: K, ok: (v: unknown) => v is OneSampleTest[K]): OneSampleTest[K] => {
+    if (r[key] === undefined) return DEFAULT_ONE_SAMPLE_TEST[key];
+    if (ok(r[key])) return r[key];
+    notes.push(`${path}.${key} had an invalid value and was reset to ${String(DEFAULT_ONE_SAMPLE_TEST[key])}.`);
+    return DEFAULT_ONE_SAMPLE_TEST[key];
+  };
+  return {
+    procedure: pick('procedure', (v): v is OneSampleTest['procedure'] => v === 'one_sample_t' || v === 'wilcoxon_signed_rank'),
+    mu: pick('mu', (v): v is number => typeof v === 'number' && Number.isFinite(v)),
+    sides: pick('sides', (v): v is OneSampleTest['sides'] => v === 'two' || v === 'less' || v === 'greater'),
+    adjust: pick('adjust', (v): v is OneSampleTest['adjust'] => v === 'none' || v === 'holm'),
+  };
+}
+
+/** The settings of a test of two groups; a setting that cannot be read takes its default, with a note. */
+function parseTwoGroupTest(raw: unknown, path: string, notes: string[]): TwoGroupTest {
+  const r = isObj(raw) ? raw : {};
+  if (raw !== undefined && !isObj(raw)) notes.push(`${path} could not be read; the test has the default settings.`);
+  const pick = <K extends keyof TwoGroupTest>(key: K, ok: (v: unknown) => v is TwoGroupTest[K]): TwoGroupTest[K] => {
+    if (r[key] === undefined) return DEFAULT_TWO_GROUP_TEST[key];
+    if (ok(r[key])) return r[key];
+    notes.push(`${path}.${key} had an invalid value and was reset to ${String(DEFAULT_TWO_GROUP_TEST[key])}.`);
+    return DEFAULT_TWO_GROUP_TEST[key];
+  };
+  return {
+    procedure: pick('procedure', (v): v is TwoGroupTest['procedure'] => v === 'two_sample_t' || v === 'two_sample_wilcoxon'),
+    paired: pick('paired', (v): v is boolean => typeof v === 'boolean'),
+    // Files written before the variances were a choice have equalVariance: true or false.
+    variances: r.variances === undefined && typeof r.equalVariance === 'boolean' ? (r.equalVariance ? 'student' : 'welch') : pick('variances', (v): v is TwoGroupTest['variances'] => v === 'welch' || v === 'student' || v === 'levene'),
+    hedges: pick('hedges', (v): v is boolean => typeof v === 'boolean'),
+    sides: pick('sides', (v): v is TwoGroupTest['sides'] => v === 'two' || v === 'less' || v === 'greater'),
+    adjust: pick('adjust', (v): v is TwoGroupTest['adjust'] => v === 'none' || v === 'holm'),
+    comparisons: pick('comparisons', (v): v is TwoGroupTest['comparisons'] => v === 'pairs' || v === 'all'),
+  };
 }
 
 /** Stored survival options merged over the defaults; a level outside 0 to 1 or an unknown method falls back. */
@@ -463,7 +528,7 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
     if (id === '') fail(`${ap}.id`, 'must not be empty');
     if (analysisIds.has(id)) fail(`${ap}.id`, 'is duplicated');
     analysisIds.add(id);
-    if (o.kind !== 'descriptive' && o.kind !== 'curvefit' && o.kind !== 'survival') fail(`${ap}.kind`, 'must be descriptive, curvefit or survival');
+    if (o.kind !== 'descriptive' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup') fail(`${ap}.kind`, 'must be descriptive, curvefit, survival, onesample or twogroup');
     const kind = o.kind;
     const dataTableId = str(o.dataTableId, `${ap}.dataTableId`);
     const table = dataTables.find((t) => t.id === dataTableId);
@@ -479,7 +544,19 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
     const name = typeof o.name === 'string' && o.name !== '' ? o.name : analysisTypeInfo(kind).label;
     const highlight = highlightOf(o.highlight);
     if (kind === 'descriptive' || kind === 'survival') {
-      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level });
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...(kind === 'descriptive' ? parseDisplayOptions(o, ap, notes) : {}) });
+      return;
+    }
+    if (kind === 'onesample') {
+      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for a one-sample test');
+      // A test without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.test === undefined ? {} : { test: parseOneSampleTest(o.test, `${ap}.test`, notes) }) });
+      return;
+    }
+    if (kind === 'twogroup') {
+      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for a test of two groups');
+      // A test without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.twoGroup === undefined ? {} : { twoGroup: parseTwoGroupTest(o.twoGroup, `${ap}.twoGroup`, notes) }) });
       return;
     }
     // A curve fit applies to an XY table and names one of the models.

@@ -5,6 +5,9 @@ import type { Analysis, Chart, DataTable, Layout, Project } from '../../model/ty
 import { buildAnyModelCached, ChartCanvas } from '../../chart/anyModel';
 import { useFitsVersion } from '../components/hooks';
 import { SvgIdPrefix } from '../../chart/shared/scene/idPrefix';
+import { analysisTypeInfo } from '../../model/project/analysis';
+import { oneSampleTestOf, PROCEDURE_INFO } from '../../model/inference/oneSample';
+import { TWO_GROUP_INFO, twoGroupTestOf } from '../../model/inference/twoGroup';
 
 /** The small pictures of a folder overview: what a page looks like, drawn from the page itself. */
 
@@ -70,9 +73,11 @@ function AnalysisThumb({ analysis, project }: { analysis: Analysis; project: Pro
   return (
     <div className="thumb-result" aria-hidden="true">
       <span className="thumb-sigma">Σ</span>
-      <strong>{analysis.kind === 'curvefit' ? 'Curve fit' : 'Descriptive statistics'}</strong>
+      <strong>{analysisTypeInfo(analysis.kind).label}</strong>
       <span>{table?.name ?? 'Table missing'}</span>
       {analysis.kind === 'curvefit' && <span className="muted">{analysis.model ?? 'linear'}</span>}
+      {analysis.kind === 'twogroup' && <span className="muted">{analysis.twoGroup ? TWO_GROUP_INFO[twoGroupTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'onesample' && <span className="muted">{analysis.test ? PROCEDURE_INFO[oneSampleTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
     </div>
   );
 }

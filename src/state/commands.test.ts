@@ -4,7 +4,7 @@ import { MAX_ROW_TITLE_CHARS } from '../model/table/rows';
 import { assertTableInvariants, permuteRows } from '../testing/tableChecks';
 import { groupObjectIds, resetGroupStyle } from '../model/graph/style';
 import type { Project } from '../model/types';
-import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects } from './commands';
+import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, duplicateAnalysis } from './commands';
 import { historyReducer, initialHistory, type HistoryState } from './history';
 
 const setup = () => {
@@ -375,5 +375,79 @@ describe('what a deletion also deletes', () => {
     expect(deletionEffects(p, 'graphs', [p.charts[0].id, 'c2']).layouts.map((l) => l.id)).toEqual(['L1', 'L2']);
     expect(noEffects(deletionEffects(p, 'layouts', ['L1']))).toBe(true);
     expect(removeItems('graphs', [p.charts[0].id, 'c2'])(p).layouts!.map((l) => l.id)).toEqual(['L3']);
+  });
+});
+
+describe('one-sample tests', () => {
+  const withTest = () => {
+    const p = createExampleProject();
+    return addAnalysis('os', p.dataTables[0].id, 'onesample')(p);
+  };
+  const T = { procedure: 'wilcoxon_signed_rank' as const, mu: 2.5, sides: 'less' as const, adjust: 'holm' as const };
+
+  it('start without settings (the view asks for them before the first run), on a column table only', () => {
+    expect(withTest().analyses?.[0]).toMatchObject({ kind: 'onesample', level: 0.95 });
+    expect(withTest().analyses?.[0].test).toBeUndefined();
+    const xy = addDataTable('xy', 'xy', { sample: true })(createExampleProject());
+    expect(addAnalysis('os', 'xy', 'onesample')(xy).analyses).toBeUndefined();
+  });
+
+  it('take the settings of their window in one step; the defaults the first time count, the same settings again do not', () => {
+    const p = withTest();
+    const first = setOneSampleTest('os', { procedure: 'one_sample_t', mu: 0, sides: 'two', adjust: 'none' }, 0.95)(p);
+    expect(first).not.toBe(p);
+    expect(first.analyses?.[0].test).toEqual({ procedure: 'one_sample_t', mu: 0, sides: 'two', adjust: 'none' });
+    expect(setOneSampleTest('os', { procedure: 'one_sample_t', mu: 0, sides: 'two', adjust: 'none' }, 0.95)(first)).toBe(first);
+    const q = setOneSampleTest('os', T, 0.9)(first);
+    expect(q.analyses?.[0]).toMatchObject({ test: T, level: 0.9 });
+    expect(setOneSampleTest('os', { ...T, mu: NaN }, 0.9)(q)).toBe(q);
+    expect(setOneSampleTest('os', T, 1)(q)).toBe(q);
+  });
+
+  it('are undone in one step, and a copy has the same settings', () => {
+    let state = initialHistory(withTest());
+    state = historyReducer(state, { type: 'commit', label: 'Test settings', command: setOneSampleTest('os', T, 0.9), now: 0 });
+    expect(state.present.analyses?.[0].test).toEqual(T);
+    expect(duplicateAnalysis('os', 'os2')(state.present).analyses?.[1]).toMatchObject({ id: 'os2', kind: 'onesample', test: T, level: 0.9 });
+    state = historyReducer(state, { type: 'undo' });
+    expect(state.present.analyses?.[0].test).toBeUndefined();
+  });
+});
+
+describe('tests of two groups', () => {
+  const withTest = () => {
+    const p = createExampleProject();
+    return addAnalysis('tg', p.dataTables[0].id, 'twogroup')(p);
+  };
+  const T = { procedure: 'two_sample_wilcoxon' as const, paired: true, variances: 'welch' as const, hedges: false, sides: 'less' as const, adjust: 'holm' as const, comparisons: 'all' as const };
+
+  it('start without settings (the view asks for them before the first run), on a column table only', () => {
+    expect(withTest().analyses?.[0]).toMatchObject({ kind: 'twogroup', level: 0.95, name: 'Test of two groups of Data 1' });
+    expect(withTest().analyses?.[0].twoGroup).toBeUndefined();
+    const xy = addDataTable('xy', 'xy', { sample: true })(createExampleProject());
+    expect(addAnalysis('tg', 'xy', 'twogroup')(xy).analyses).toBeUndefined();
+  });
+
+  it('take the settings of their window in one step; the defaults the first time count, the same settings again do not', () => {
+    const D = { procedure: 'two_sample_t' as const, paired: false, variances: 'welch' as const, hedges: false, sides: 'two' as const, adjust: 'none' as const, comparisons: 'pairs' as const };
+    const p = withTest();
+    const first = setTwoGroupTest('tg', D, 0.95)(p);
+    expect(first).not.toBe(p);
+    expect(first.analyses?.[0].twoGroup).toEqual(D);
+    expect(setTwoGroupTest('tg', D, 0.95)(first)).toBe(first);
+    const q = setTwoGroupTest('tg', T, 0.9)(first);
+    expect(q.analyses?.[0]).toMatchObject({ twoGroup: T, level: 0.9 });
+    expect(setTwoGroupTest('tg', T, 1)(q)).toBe(q);
+    // A one-sample test is not changed by it.
+    const os = addAnalysis('os', createExampleProject().dataTables[0].id, 'onesample')(createExampleProject());
+    expect(setTwoGroupTest('os', T, 0.9)(os)).toBe(os);
+  });
+
+  it('are undone in one step, and a copy has the same settings', () => {
+    let state = initialHistory(withTest());
+    state = historyReducer(state, { type: 'commit', label: 'Test settings', command: setTwoGroupTest('tg', T, 0.9), now: 0 });
+    expect(duplicateAnalysis('tg', 'tg2')(state.present).analyses?.[1]).toMatchObject({ id: 'tg2', kind: 'twogroup', twoGroup: T, level: 0.9 });
+    state = historyReducer(state, { type: 'undo' });
+    expect(state.present.analyses?.[0].twoGroup).toBeUndefined();
   });
 });

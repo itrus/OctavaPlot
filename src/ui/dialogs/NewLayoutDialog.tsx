@@ -28,14 +28,14 @@ export function NewLayoutDialog({ charts, initialChartId, onCreate, onClose }: {
   // Two and three graphs go side by side on a landscape page and one above the other on a portrait page.
   const standards = standardArrangements(orientation);
   const arrangement: LayoutArrangement = mode === 'array' ? { kind: 'grid', cols, rows } : (standards.find((s) => s.id === standardId) ?? standards[0]).arrangement;
-  const create = () => onCreate({ orientation, background: transparent ? null : background, showTitle, arrangement }, fill && first !== '' ? first : undefined);
+  const create = (chosen: LayoutArrangement = arrangement) => onCreate({ orientation, background: transparent ? null : background, showTitle, arrangement: chosen }, fill && first !== '' ? first : undefined);
   const counts = Array.from({ length: GRID_MAX }, (_, i) => i + 1);
   const orientations = ['landscape', 'portrait'] as const;
   const rovingOrientation = useRoving(orientations.map(() => true), orientations.indexOf(orientation), (i) => setOrientation(orientations[i]));
   const rovingArrangement = useRoving(standards.map(() => true), mode === 'standard' ? standards.findIndex((s) => s.id === standardId) : -1, (i) => { setMode('standard'); setStandardId(standards[i].id); }, 'both');
 
   return (
-    <Modal title="New layout" confirmLabel="Create layout" onConfirm={create} onClose={onClose} wide>
+    <Modal title="New layout" confirmLabel="Create layout" onConfirm={() => create()} onClose={onClose} wide>
       <p className="muted">A layout is an A4 page of graphs, exported as one SVG, PNG or PDF. Graphs are scaled together, so their fonts and lines match.</p>
       <div className="layout-row">
       <fieldset className="layout-fieldset">
@@ -77,7 +77,7 @@ export function NewLayoutDialog({ charts, initialChartId, onCreate, onClose }: {
         <legend>Arrangement of graphs</legend>
         <div className="choice-grid layout-choices" role="radiogroup" aria-label="Arrangement" {...rovingArrangement.groupProps}>
           {standards.map((s, i) => (
-            <button key={s.id} role="radio" aria-checked={mode === 'standard' && standardId === s.id} {...rovingArrangement.itemProps(i)} className={`choice-card${mode === 'standard' && standardId === s.id ? ' selected' : ''}`} onClick={() => { setMode('standard'); setStandardId(s.id); }}>
+            <button key={s.id} role="radio" aria-checked={mode === 'standard' && standardId === s.id} {...rovingArrangement.itemProps(i)} className={`choice-card${mode === 'standard' && standardId === s.id ? ' selected' : ''}`} onClick={() => { setMode('standard'); setStandardId(s.id); }} onDoubleClick={() => create(s.arrangement)}>
               <ArrangementSketch arrangement={s.arrangement} orientation={orientation} />
               <span>{s.label}</span>
             </button>

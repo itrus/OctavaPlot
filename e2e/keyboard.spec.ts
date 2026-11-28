@@ -167,6 +167,11 @@ test.describe('keys a control has already used', () => {
     await page.getByRole('menuitem', { name: 'About OctavaPlot…' }).click();
     await page.getByRole('dialog', { name: 'Info' }).getByRole('tab', { name: 'About' }).focus();
     await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('tab', { name: 'News' })).toBeFocused();
+    await expect(page.getByRole('tabpanel')).toContainText('v0.1: first release');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('tab', { name: 'Browser' })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('tab', { name: 'R', exact: true })).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('tab', { name: 'Memory' })).toBeFocused();

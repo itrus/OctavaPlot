@@ -26,7 +26,7 @@ describe('meanSe', () => {
 });
 
 describe('runBenchmark', () => {
-  const small = { values: 2000, dots: 200, repeats: { draw: 2, dom: 2, stats: 2 } };
+  const small = { dots: 200, repeats: { draw: 2, dom: 2 } };
   it('reports every step once, in order, with a mean, a standard error and the number of runs', async () => {
     const got: BenchResult[] = [];
     await runBenchmark((r) => got.push(r), () => false, small);

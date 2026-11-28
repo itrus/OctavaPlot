@@ -17,7 +17,7 @@ import { navFold, navStep } from './navKeys';
 import { NewAnalysisDialog } from '../dialogs/NewAnalysisDialog';
 import { NewLayoutDialog, type NewLayoutOptions } from '../dialogs/NewLayoutDialog';
 import { NewGraphDialog } from '../dialogs/NewGraphDialog';
-import { analysesOf } from '../../model/project/analysis';
+import { analysesOf, analysisKindApplies, ANALYSIS_TYPES } from '../../model/project/analysis';
 import { NewTableDialog } from '../dialogs/NewTableDialog';
 
 const sameView = (a: ViewRef, b: ViewRef) => a.kind === b.kind && a.id === b.id;
@@ -239,12 +239,22 @@ export function Navigator() {
     run(color ? 'Highlight' : 'Remove highlight', setHighlight(view.kind, view.id, color));
   });
   useCommand('new-table', () => setDialog('table'));
-  useCommand('new-analysis', () => setDialog('analysis'));
+  // Analyze → an analysis: made at once of the current table when it applies; otherwise the window, with that analysis chosen.
+  const [analysisKind, setAnalysisKind] = useState<AnalysisKind | undefined>(undefined);
+  useCommand('new-analysis', (detail) => {
+    const kind = ANALYSIS_TYPES.find((a) => a.kind === detail)?.kind;
+    const table = project.dataTables.find((t) => t.id === currentTableId);
+    if (kind && table && analysisKindApplies(kind, table.kind)) return createAnalysis(table.id, kind);
+    setAnalysisKind(kind);
+    setDialog('analysis');
+  });
   const newItem = (label: string, onClick: () => void) => (
     <button className="nav-item nav-new" onClick={onClick}>
       <span className="nav-icon">⊕</span> {label}
     </button>
   );
+  // A thin line between the folders.
+  const separator = <hr className="nav-sep" aria-hidden="true" />;
 
   return (
     <nav className="navigator" aria-label="Project navigator">
@@ -257,13 +267,15 @@ export function Navigator() {
               {newItem('New Data Table…', () => setDialog('table'))}
             </>
           )}
+          {separator}
           {folder('results')}
           {open.results && (
             <>
               {analysesOf(project).map((a) => item({ kind: 'analysis', id: a.id }, 'Σ', a.name, [], undefined, a.highlight))}
-              {newItem('New Analysis…', () => setDialog('analysis'))}
+              {newItem('New Analysis…', () => { setAnalysisKind(undefined); setDialog('analysis'); })}
             </>
           )}
+          {separator}
           {folder('graphs')}
           {open.graphs && (
             <>
@@ -291,6 +303,7 @@ export function Navigator() {
               {newItem('New Graph…', () => setDialog('graph'))}
             </>
           )}
+          {separator}
           {folder('layouts')}
           {open.layouts && (
             <>
@@ -308,7 +321,7 @@ export function Navigator() {
       {pendingDelete && <ConfirmDeleteDialog what={pendingDelete.what} effects={pendingDelete.effects} project={project} onConfirm={() => { const go = pendingDelete.go; setPendingDelete(null); go(); }} onClose={() => setPendingDelete(null)} />}
       {dialog === 'table' && <NewTableDialog defaultSample={settings.newProjectSample} onCreate={createTable} onClose={() => setDialog(null)} />}
       {dialog === 'layout' && <NewLayoutDialog charts={project.charts} initialChartId={view.kind === 'chart' ? view.id : undefined} onCreate={createLayout} onClose={() => setDialog(null)} />}
-      {dialog === 'analysis' && <NewAnalysisDialog tables={project.dataTables} initialTableId={currentTableId ?? project.dataTables[0].id} onCreate={createAnalysis} onClose={() => setDialog(null)} />}
+      {dialog === 'analysis' && <NewAnalysisDialog initialKind={analysisKind} tables={project.dataTables} initialTableId={currentTableId ?? project.dataTables[0].id} onCreate={createAnalysis} onClose={() => setDialog(null)} />}
       {dialog === 'graph' && <NewGraphDialog tables={project.dataTables} charts={project.charts} initialTableId={currentTableId ?? project.dataTables[0].id} initialChartId={view.kind === 'chart' ? view.id : undefined} onCreate={createGraph} onCreateLike={createGraphLike} onClose={() => setDialog(null)} />}
     </nav>
   );

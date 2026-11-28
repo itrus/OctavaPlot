@@ -25,7 +25,7 @@
   <img alt="plumber2" src="https://img.shields.io/badge/plumber2-R%20web%20API-75aadb">
 </p>
 
-OctavaPlot is a React + TypeScript + Vite + D3 app, with statistical tests to be calculated in R through plumber2, for editing data tables (column, XY, grouped, contingency and survival) and the charts drawn from them: 34 chart types, from dot plots, bars, box plots and violins to XY, survival, heat map and pie charts. Tables, charts, layouts and files work offline after `npm install`; statistical tests will be calculated by the R server at octava.be (in progress).
+OctavaPlot is a React + TypeScript + Vite + D3 app, with statistical tests calculated in R through plumber2, for editing data tables (column, XY, grouped, contingency and survival) and the charts drawn from them: 34 chart types, from dot plots, bars, box plots and violins to XY, survival, heat map and pie charts. Tables, charts, layouts and files work offline after `npm install`; statistical tests are calculated by the R server at octava.be (the one-sample tests so far).
 
 <h3 align="center">▶ <a href="https://octava.be/">Open OctavaPlot in your browser: https://octava.be/</a></h3>
 
@@ -35,8 +35,9 @@ OctavaPlot is a React + TypeScript + Vite + D3 app, with statistical tests to be
 - **Runs on Linux, Windows and macOS.** In a modern browser, or offline after `npm install` (statistical tests in R will need a connection to octava.be).
 - **Everything is live.** Graphs follow the table, results are recalculated from it, and linked graphs follow their source. Changing a stroke width on a graph of 100 000 observations showed on screen after 114 ms; a title edit on a normal graph, after 20 ms.
 - **Files you can read.** A `.oplot` project is plain JSON that any text tool can open and diff.
-- **Data stays local, except for statistics.** Tables, graphs and project files stay in your browser and on your computer. When statistical tests arrive, only the values of a test you run will be sent to the R server at octava.be; until then nothing is sent (About → R only asks whether the server answers).
-- **Statistics with R (in progress).** Statistical tests will be calculated in R through a plumber2 web API; curve fits stay in the browser.
+- **Data stays local, except for statistics.** Tables, graphs and project files stay in your browser and on your computer. Only the values of a test you set up are sent to the R server at octava.be (again when its table or its settings change); the column names are not sent (About → R and Benchmark only ask the server whether it answers, what it runs and how fast).
+- **No cookies, no tracking.** No analytics or trackers, and nothing is loaded from other sites. The R server sets no cookie either. Settings and autosave are kept in the browser's `localStorage`, which is never sent anywhere.
+- **Statistics with R.** Statistical tests are calculated in R (with rstatix) through a plumber2 web API and follow the table like the other results, with R's own output and an R script that does the same; curve fits stay in the browser. So far: descriptive statistics (base R) and one-sample t and Wilcoxon signed-rank tests.
 
 **One screenshot, three advantages.** The numbers below match the parts of the picture.
 
@@ -66,13 +67,14 @@ Also:
 
 1. [Run](#run)
 2. [Project file (.oplot)](#project-file-oplot)
-3. [Structure of the source](#structure-of-the-source)
-4. [Documentation](#documentation)
-5. [Compliance note](#compliance-note)
-6. [Status and verification](#status-and-verification)
-7. [Version history](#version-history)
-8. [To do](#to-do)
-9. [License](#license)
+3. [Statistics in R](#statistics-in-r)
+4. [Structure of the source](#structure-of-the-source)
+5. [Documentation](#documentation)
+6. [Compliance note](#compliance-note)
+7. [Status and verification](#status-and-verification)
+8. [Version history](#version-history)
+9. [To do](#to-do)
+10. [License](#license)
 
 ## Run
 
@@ -100,6 +102,25 @@ A project is saved as a `.oplot` file: UTF-8 JSON, not compressed, signed or enc
 
 The full description (contents, units, what is checked, what is not stored, privacy) is in [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md); a small example is [docs/example.oplot](docs/example.oplot).
 
+## Statistics in R
+
+Statistical tests are calculated in R [1] with the rstatix package [4]: the app sends the values of a test to the R server at octava.be and shows the results R returns. The server is built with plumber2 [2], which turns R functions into a web API (`scripts/plumber2.R`). Curve fits stay in the browser.
+
+**Descriptive statistics** of each column are calculated in base R (the same set as before, without the 10% and 90% percentiles and the interval of the median), and follow the table and the confidence level.
+
+**Tests of two groups** (Analyze → New analysis… → Test of two groups, of a column table): compares the columns two at a time, A vs B, C vs D and so on (or every pair), by the t test (Welch's or Student's, or the one Levene's test chooses, with Cohen's d or Hedges' g and its interval) or the Wilcoxon (Mann-Whitney) test, independent or paired, calculated by R with rstatix; the results, the interpretation and the R script are shown like those of the one-sample tests.
+
+**One-sample tests** (Analyze → New analysis… → One-sample test, of a column table): an options window asks for the test, the test value, the sides, the confidence level and Holm's adjustment, then the test runs in R; Settings… changes them, and the test runs again, as it does when the table changes. The t test gives the mean with its confidence interval and Cohen's d with its magnitude; the Wilcoxon signed-rank test gives the pseudo-median with its interval and the rank-biserial r; each column also gets a Shapiro-Wilk test, for information. The Interpretation tab has the results, the methods (with citations of R and rstatix) and the references; the R input tab has an R script that does the same with the data in it, and the R output tab what R printed. Results are not saved in the project; they are asked of R again. The numbers were checked against values worked out without R (see [calculation contracts](docs/calculation-contracts.md), section 19).
+
+Info → R shows whether the R server answers and what it runs: the versions of R, LAPACK and plumber2, the platform, and the machine (system, CPU, cores and threads, memory). Info → Benchmark times this browser (drawing a graph of 1,000 dots, and putting it in the page), then the round trip to R (ping) and three workloads timed by R itself: a cross-product of a 500 × 500 matrix (with GFLOP/s) and a sort of 500,000 numbers, both after R Benchmark 2.5 [3], and a bootstrap of a mean (2,000 resamples of 100 values). Opening these tabs only asks the server; no data is sent.
+
+**References**
+
+1. R Core Team. R: a language and environment for statistical computing [Internet]. Vienna (Austria): R Foundation for Statistical Computing; 2026 [cited 2026 Nov 28]. doi:10.32614/R.manuals. Available from: https://www.R-project.org/
+2. Pedersen TL. plumber2: easy and powerful web servers [Internet]. R package version 0.2.0. 2026 [cited 2026 Nov 28]. doi:10.32614/CRAN.package.plumber2. Available from: https://CRAN.R-project.org/package=plumber2
+3. Urbanek S, Grosjean P. R Benchmark 2.5 [Internet]. 2008 [cited 2026 Nov 28]. Available from: https://mac.r-project.org/benchmarks/
+4. Kassambara A. rstatix: pipe-friendly framework for basic statistical tests [Internet]. R package version 1.1.0. 2026 [cited 2026 Nov 28]. doi:10.32614/CRAN.package.rstatix. Available from: https://CRAN.R-project.org/package=rstatix
+
 ## Structure of the source
 
 `src/` holds the app, its unit tests and the logo (`src/assets/`), `e2e/` the browser tests, `docs/` the specifications and `scripts/` helpers. The layers, the folders and the drawing rules are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -112,7 +133,7 @@ The full description (contents, units, what is checked, what is not stored, priv
 
 ## Compliance note
 
-Row titles, data-set names and values are stored unencrypted in the browser (`localStorage` autosave) and in saved `.oplot` files. When statistical tests are added, the values of a test will be sent to the R server only when you run it. Autosave can be switched off in Settings; switching it off deletes the copy kept in the browser (after asking). A project saved as a file stays wherever the file is kept.
+Row titles, data-set names and values are stored unencrypted in the browser (`localStorage` autosave) and in saved `.oplot` files. The values of a statistical test are sent to the R server when you set it up, and again when its table or its settings change; the results are not kept in the project. Autosave can be switched off in Settings; switching it off deletes the copy kept in the browser (after asking). A project saved as a file stays wherever the file is kept.
 
 ## Status and verification
 
@@ -126,7 +147,7 @@ Row titles, data-set names and values are stored unencrypted in the browser (`lo
 |---|---|---|---|---|
 | v0.1 | 22 Oct – 14 Nov 2026 (to f978e1b) | 63 | 66.8 kLoC (40.0 source + 26.8 tests) | From an empty repository to the full editor: 5 table types, 57 gallery graphs (34 chart types), curve fits in a Web Worker, `.oplot` files, layouts, SVG/PNG/PDF export, forest plots, heat maps, shapes and rich text. 63 browser tests |
 | v0.2 | 14 – 26 Nov 2026 (f978e1b to eb40b0e) | 29 | 71.8 kLoC (43.7 source + 28.1 tests) | Audit fixes with regression tests, symbol picker, palette and gradient pickers, export panels, new-graph and layout dialogs, axis and chart defaults, a shorter README with the details in `docs/`; highlights, label angles, reference-line options and one-column pies; review fixes and 65 fewer source files; deployment to octava.be; the version label with the build number; plots lined up in layouts; copy and paste of texts and shapes. 63 browser tests |
-| v0.3 | from 26 Nov 2026 (in progress) | from eb40b0e | not counted yet | Statistical tests in R through plumber2 on the VPS. First step: the connection (Info → R shows whether the R server answers) |
+| v0.3 | from 26 Nov 2026 (in progress) | from eb40b0e | not counted yet | Statistical tests in R through plumber2 on the VPS. First step: the connection (Info → R shows whether the R server answers, and its R version, platform, LAPACK, plumber2 and machine: system, CPU, cores, threads, memory). Then the one-sample tests (t and Wilcoxon signed-rank, with rstatix) |
 
 What changed and when: [docs/CHANGELOG.md](docs/CHANGELOG.md). Day-by-day history of v0.1: [docs/ROADMAP.md](docs/ROADMAP.md#version-01-22-october-to-14-november-2026).
 

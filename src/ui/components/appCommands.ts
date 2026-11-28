@@ -20,6 +20,7 @@ export type AppCommandName =
   | 'fit-curve'
   | 'make-graph'
   | 'copy-results'
+  | 'analysis-options'
   /** detail: the page of a layout's inspector */
   | 'layout-page';
 

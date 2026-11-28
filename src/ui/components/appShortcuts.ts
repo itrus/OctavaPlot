@@ -8,7 +8,7 @@ interface KeyLike {
   shiftKey: boolean;
 }
 
-export type ShortcutAction = 'save' | 'undo' | 'redo' | 'new' | 'open' | 'export' | 'settings' | 'shortcuts' | 'navigator' | 'inspector' | 'duplicate' | 'rename';
+export type ShortcutAction = 'save' | 'undo' | 'redo' | 'new' | 'open' | 'export' | 'settings' | 'shortcuts' | 'navigator' | 'inspector' | 'duplicate' | 'delete' | 'rename';
 
 /**
  * The shortcuts of the whole app (App.tsx runs them). Letters are matched by key position (`code`), so
@@ -28,6 +28,8 @@ const BINDINGS: ReadonlyArray<{ action: ShortcutAction; inText: boolean; test: (
   { action: 'navigator', inText: false, test: (e, mod) => mod && !e.altKey && !e.shiftKey && e.code === 'KeyB' },
   { action: 'inspector', inText: false, test: (e, mod) => mod && e.altKey && !e.shiftKey && e.code === 'KeyB' },
   { action: 'duplicate', inText: false, test: (e, mod) => mod && !e.altKey && e.shiftKey && e.code === 'KeyD' },
+  // Delete goes with Duplicate: Delete alone clears cells or removes shapes, Alt+Delete removes rows. Not in a text field (Ctrl+Delete deletes a word there).
+  { action: 'delete', inText: false, test: (e, mod) => mod && !e.altKey && !e.shiftKey && e.key === 'Delete' },
   { action: 'rename', inText: false, test: (e, mod) => !mod && !e.altKey && !e.shiftKey && e.key === 'F2' },
 ];
 
@@ -57,6 +59,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
       ['Ctrl+Y or Ctrl+Shift+Z', 'Redo'],
       ['Ctrl+Shift+D', 'Duplicate the table, graph, result or layout on screen'],
       ['F2', 'Rename it'],
+      ['Ctrl+Delete', 'Delete it (Undo brings it back)'],
       ['Ctrl+B', 'Show or hide the navigator'],
       ['Ctrl+Alt+B', 'Show or hide the formatting panel'],
     ],

@@ -53,6 +53,16 @@ export const SettingsIcon = () => (
   </Icon>
 );
 
+/** Three sliders: the options of an analysis (the gear is the app's Settings). */
+export const OptionsIcon = () => (
+  <Icon>
+    <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+    <circle cx="5.5" cy="4" r="1.5" fill="var(--panel, #fff)" />
+    <circle cx="10.5" cy="8" r="1.5" fill="var(--panel, #fff)" />
+    <circle cx="7" cy="12" r="1.5" fill="var(--panel, #fff)" />
+  </Icon>
+);
+
 /** Counterclockwise circular arrow: put things back as they were. */
 export const ResetIcon = () => (
   <Icon>

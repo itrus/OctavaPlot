@@ -24,11 +24,11 @@ export default defineConfig({
   // Served from the root of https://octava.be/ (Caddy on the VPS; .github/workflows/deploy.yml).
   base: '/',
   // The statistics API: the browser calls /api/stats/<route> on its own origin. In development Vite forwards it to R
-  // (plumber2) on 127.0.0.1:12501 with the prefix removed, as Caddy's handle_path does on the VPS; R decides which
-  // routes exist (server/plumber2.R).
+  // (plumber2) on 127.0.0.1:51000 with the prefix removed, as Caddy's handle_path does on the VPS; R decides which
+  // routes exist (scripts/plumber2.R).
   server: {
     proxy: {
-      '/api/stats/': { target: 'http://127.0.0.1:12501', rewrite: (path) => path.replace(/^\/api\/stats/, '') },
+      '/api/stats/': { target: 'http://127.0.0.1:51000', rewrite: (path) => path.replace(/^\/api\/stats/, '') },
     },
   },
   build: {

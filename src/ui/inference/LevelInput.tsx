@@ -1,0 +1,22 @@
+/** A confidence level as typed in percent ("95", "97,5", "99.9 %"): a fraction above 0 and below 1, or null. */
+export const parseLevel = (text: string): number | null => {
+  const v = Number(text.trim().replace(',', '.').replace(/\s*%$/, ''));
+  return text.trim() !== '' && Number.isFinite(v) && v > 0 && v < 100 ? Math.round(v * 1e6) / 1e8 : null;
+};
+
+/** The level of an analysis in percent, as typed: 0.95 → "95". */
+export const levelText = (level: number): string => String(Math.round(level * 1e8) / 1e6);
+
+/** The confidence level: any percentage above 0 and below 100, not only the usual three. */
+export function LevelInput({ label = 'Confidence level (%)', text, onChange }: { label?: string; text: string; onChange: (text: string) => void }) {
+  const bad = parseLevel(text) === null;
+  return (
+    <>
+      <label className="choice-label">
+        <span>{label}</span>
+        <input type="text" inputMode="decimal" className="test-value" aria-label="Confidence level" value={text} onChange={(e) => onChange(e.target.value)} aria-invalid={bad} />
+      </label>
+      {bad && <div className="field-error">The confidence level must be a percentage above 0 and below 100.</div>}
+    </>
+  );
+}

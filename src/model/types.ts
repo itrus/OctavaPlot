@@ -962,10 +962,60 @@ export interface LayerStyle {
   shape?: SymbolShape;
 }
 
-/** The analyses of the Results section: descriptive statistics of each column, and curve fits of an XY table. */
-export type AnalysisKind = 'descriptive' | 'curvefit' | 'survival';
+/**
+ * The analyses of the Results section: descriptive statistics of each column, curve fits of an XY table, the survival
+ * summary, and one-sample tests (calculated by R on the server).
+ */
+export type AnalysisKind = 'descriptive' | 'curvefit' | 'survival' | 'onesample' | 'twogroup';
 
-/** An analysis of one data table. Its results are never stored: they are recalculated from the table each time. */
+/** The procedures of a one-sample test: the t test (about the mean) and the Wilcoxon signed-rank test (about the location). */
+export type OneSampleProcedure = 'one_sample_t' | 'wilcoxon_signed_rank';
+/** The alternative hypothesis: the centre differs from the test value, is below it, or is above it. */
+export type TestSides = 'two' | 'less' | 'greater';
+
+/** The settings of a one-sample test. The confidence level is the analysis's `level`. */
+export interface OneSampleTest {
+  procedure: OneSampleProcedure;
+  /** The test value, μ₀. */
+  mu: number;
+  sides: TestSides;
+  /** Holm's adjustment of the p-values over the columns tested, or none. */
+  adjust: 'none' | 'holm';
+}
+
+/** The procedures of a test of two groups: the t test (about the means) and the Wilcoxon test (rank-sum, or signed-rank when paired). */
+export type TwoGroupProcedure = 'two_sample_t' | 'two_sample_wilcoxon';
+
+/**
+ * The settings of a test of two groups. The confidence level is the analysis's `level`. The comparisons are of columns: A vs B,
+ * C vs D and so on (`pairs`), or every column against every other (`all`). The estimate is the first group minus the second.
+ */
+export interface TwoGroupTest {
+  procedure: TwoGroupProcedure;
+  /** Paired: the values of a row of the two columns belong together (the same subject twice); otherwise the groups are independent. */
+  paired: boolean;
+  /**
+   * The variances of independent groups in the t test: Welch's test, which does not assume them equal; Student's, which does;
+   * or the one Levene's test of the variances chooses for each comparison (Student's when p is above 0.05, Welch's otherwise).
+   * Not used by paired groups or by the Wilcoxon test.
+   */
+  variances: 'welch' | 'student' | 'levene';
+  /** The t test's effect size as Hedges' g (Cohen's d with the small-sample correction) instead of Cohen's d. */
+  hedges: boolean;
+  /** The alternative hypothesis: the first group differs from the second, is below it, or is above it. */
+  sides: TestSides;
+  /** Holm's adjustment of the p-values over the comparisons, or none. */
+  adjust: 'none' | 'holm';
+  comparisons: 'pairs' | 'all';
+}
+
+/**
+ * The asterisks of a P value: none, four levels (* up to 0.05, ** up to 0.01, *** up to 0.001, **** up to 0.0001), or three
+ * (* below 0.05, ** below 0.01, *** below 0.001).
+ */
+export type StarsConvention = 'none' | 'four' | 'three';
+
+/** An analysis of one data table. Its results are never stored: they are recalculated from the table each time (by R, for a test). */
 export interface Analysis {
   id: Id;
   name: string;
@@ -978,6 +1028,18 @@ export interface Analysis {
   /** Curve fits: the model (a FitModelId) and, for a polynomial, its degree. */
   model?: FitModelId;
   degree?: number;
+  /** One-sample tests: the settings; absent until they are chosen the first time (the test is not run before). */
+  test?: OneSampleTest;
+  /** Tests of two groups: the settings; absent until they are chosen the first time (the test is not run before). */
+  twoGroup?: TwoGroupTest;
+  /** Descriptive statistics and one-sample tests: the Shapiro-Wilk test of the values and of their logarithms. Absent = on for a test, off for descriptive statistics. */
+  normality?: boolean;
+  /** The asterisks of the P values shown. Absent = four levels. */
+  stars?: StarsConvention;
+  /** The significant digits of the numbers shown in the results and the interpretation (2 to 10). Absent = the default of the Settings. */
+  precision?: number;
+  /** Descriptive statistics: the geometric mean, its SD factor and its interval. Absent = off. */
+  geometric?: boolean;
 }
 
 /** A layout is a page of graphs: A4, portrait or landscape, with the graphs placed in panels. */

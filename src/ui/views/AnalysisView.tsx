@@ -1,11 +1,9 @@
 import { useMemo, type CSSProperties } from 'react';
-import { analysesOf, analysisKindApplies, analysisColumns, analysisTypeInfo } from '../../model/project/analysis';
+import { analysesOf, analysisKindApplies } from '../../model/project/analysis';
 import { curveFitSheet } from '../../model/project/curveFit';
 import type { Sheet } from '../../model/project/resultSheet';
 import { FIT_LIMITS } from '../../model/options/fitOptions';
 import { newId } from '../../model/ids';
-import type { Analysis } from '../../model/types';
-import { describeValues, descriptiveRows, formatResult } from '../../stats/summary';
 import { FIT_MODELS, fitModelById, type FitModelId } from '../../stats/fitModels';
 import { useCommands, useNavigation, usePreferences, useProject, useResultsViewport } from '../../state/AppContext';
 import { newChartStart } from '../../state/settings';
@@ -18,35 +16,24 @@ import { useCommand } from '../components/appCommands';
 import { UndoRedo } from '../components/UndoRedo';
 import { SheetTable, sheetText, useSheetSelection } from './ResultsSheet';
 import { survivalSheet } from './survivalSheet';
+import { OneSampleView } from '../inference/OneSampleView';
+import { DescriptiveView } from '../inference/DescriptiveView';
+import { TwoGroupView } from '../inference/TwoGroupView';
 
 const LEVELS = [0.9, 0.95, 0.99] as const;
 
-/** The descriptive statistics of every column of the table as a sheet: one row per statistic, one column per column. */
-function descriptiveSheet(analysis: Analysis, table: Parameters<typeof analysisColumns>[0]): Sheet {
-  const columns = analysisColumns(table);
-  const stats = columns.map((c) => describeValues(c.values, analysis.level));
-  return {
-    corner: analysisTypeInfo(analysis.kind).label,
-    columns: columns.map((c) => ({ id: c.id, label: c.label })),
-    rows: descriptiveRows(analysis.level).map((r) => ({
-      key: r.key,
-      label: r.label,
-      blank: r.blank,
-      indent: r.indent,
-      cells: stats.map((d) => (r.value ? formatResult(r.value(d), r.format) : '')),
-      exact: stats.map((d) => {
-        const v = r.value?.(d);
-        return v === null || v === undefined || !Number.isFinite(v) ? '' : r.format === 'percent' ? `${v}%` : String(v);
-      }),
-    })),
-  };
+/** The view of an analysis: descriptive statistics and the tests (one-sample, two groups) are calculated by R; curve fits and survival summaries here. */
+export function AnalysisView({ analysisId }: { analysisId: string }) {
+  const { project } = useProject();
+  const kind = analysesOf(project).find((a) => a.id === analysisId)?.kind;
+  return kind === 'onesample' ? <OneSampleView analysisId={analysisId} /> : kind === 'twogroup' ? <TwoGroupView analysisId={analysisId} /> : kind === 'descriptive' ? <DescriptiveView analysisId={analysisId} /> : <CalculatedAnalysisView analysisId={analysisId} />;
 }
 
 /**
- * The results sheet of an analysis. The numbers are calculated from the table every time it is drawn, so they are
- * always current and are never stored. The cells can be selected and copied like those of a data table.
+ * The results sheet of an analysis calculated in the browser. The numbers are calculated from the table every time it is
+ * drawn, so they are always current and are never stored. The cells can be selected and copied like those of a data table.
  */
-export function AnalysisView({ analysisId }: { analysisId: string }) {
+function CalculatedAnalysisView({ analysisId }: { analysisId: string }) {
   const { project } = useProject();
   const { run, setStatus } = useCommands();
   const { setView } = useNavigation();
@@ -56,7 +43,7 @@ export function AnalysisView({ analysisId }: { analysisId: string }) {
   const table = analysis ? project.dataTables.find((t) => t.id === analysis.dataTableId) : undefined;
   const sheet = useMemo<Sheet | null>(() => {
     if (!analysis || !table || !analysisKindApplies(analysis.kind, table.kind)) return null;
-    return analysis.kind === 'curvefit' ? curveFitSheet(table, analysis) : analysis.kind === 'survival' ? survivalSheet(table) : descriptiveSheet(analysis, table);
+    return analysis.kind === 'curvefit' ? curveFitSheet(table, analysis) : analysis.kind === 'survival' ? survivalSheet(table) : null;
   }, [analysis, table]);
   const selection = useSheetSelection(sheet ?? { corner: '', columns: [], rows: [] }, setStatus);
 

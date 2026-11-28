@@ -29,7 +29,7 @@ import type { TimeColumn } from '../util/timeColumn';
 import { followThresholds, sanitizeVolcano, withVolcanoLines } from '../model/options/volcanoOptions';
 import { LABEL_STYLE_KEYS, clearGroupKeys, clearObjectKeys, groupObjectIds, patchAllGroups, patchGroup, patchObject, resetGroupStyle, dataLayer } from '../model/graph/style';
 import { highlightOf } from '../model/project/highlight';
-import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
+import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
 
 /** A command is a pure project -> project function; the history reducer applies it. */
 export type Command = (p: Project) => Project;
@@ -764,8 +764,32 @@ export const addAnalysis = (id: Id, tableId: Id, kind: AnalysisKind = 'descripti
   const base = `${analysisTypeInfo(kind).label} of ${table.name}`;
   let name = base;
   for (let i = 2; existing.some((a) => a.name === name); i++) name = `${base} (${i})`;
+  // A one-sample test or a test of two groups starts without settings: its view asks for them before the first run.
   return { ...p, analyses: [...existing, { id, name, kind, dataTableId: tableId, level: 0.95, ...(kind === 'curvefit' ? { model: fit?.model ?? 'linear', degree: sanitizeDegree(fit?.degree, 2) } : {}) }] };
 };
+
+/**
+ * The settings of a one-sample test, from its settings window: the test and the confidence level in one step. The same
+ * settings again make no undo step, except the first time (the test has none until then); a test value that is not a
+ * finite number is refused.
+ */
+export const setOneSampleTest = (id: Id, test: OneSampleTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'onesample' || !Number.isFinite(test.mu) || !(level > 0 && level < 1)) return a;
+    const same = a.test !== undefined && a.level === level && (Object.keys(test) as Array<keyof OneSampleTest>).every((k) => a.test?.[k] === test[k]);
+    return same ? a : { ...a, test: { ...test }, level };
+  });
+
+/**
+ * The settings of a test of two groups, from its settings window: the test and the confidence level in one step. The same
+ * settings again make no undo step, except the first time (the test has none until then).
+ */
+export const setTwoGroupTest = (id: Id, test: TwoGroupTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'twogroup' || !(level > 0 && level < 1)) return a;
+    const same = a.twoGroup !== undefined && a.level === level && (Object.keys(test) as Array<keyof TwoGroupTest>).every((k) => a.twoGroup?.[k] === test[k]);
+    return same ? a : { ...a, twoGroup: { ...test }, level };
+  });
 
 /** The project with one analysis changed by `fn`; the same project when there is no such analysis or nothing changed (no undo step). */
 const mapAnalysis = (p: Project, id: Id, fn: (a: Analysis) => Analysis): Project => {
@@ -775,7 +799,7 @@ const mapAnalysis = (p: Project, id: Id, fn: (a: Analysis) => Analysis): Project
   return next === analysis ? p : { ...p, analyses: p.analyses!.map((a) => (a === analysis ? next : a)) };
 };
 
-export const patchAnalysis = (id: Id, patch: Partial<Pick<Analysis, 'name' | 'level' | 'model' | 'degree'>>): Command => (p) =>
+export const patchAnalysis = (id: Id, patch: Partial<Pick<Analysis, 'name' | 'level' | 'model' | 'degree' | 'normality' | 'stars' | 'geometric'>>): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     const next: Record<string, unknown> = { ...a, ...patch, ...(patch.degree !== undefined ? { degree: sanitizeDegree(patch.degree, a.degree ?? 2) } : {}) };
     return Object.keys(next).every((k) => next[k] === (a as unknown as Record<string, unknown>)[k]) ? a : (next as unknown as Analysis);
