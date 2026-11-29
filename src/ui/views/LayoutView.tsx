@@ -23,11 +23,13 @@ import { DrawingList } from '../inspector/sections/DrawingEditor';
 import { ArrangementSketch, FreeSketch } from '../components/ArrangementSketch';
 import { LAYOUT_PAGE_ICONS, PointerIcon, TextToolIcon } from '../components/icons';
 import { LayoutExportPanel } from '../export/ExportPanel';
-import { objectsCount, objectsFromText, objectsToText, pasteStep } from '../components/objectClipboard';
-import { copyText } from '../../util/download';
+import { copyObjects, objectsCount, objectsFromText, pasteStep } from '../components/objectClipboard';
 import { usePasteCatcher } from '../components/pasteCatcher';
 import { InspectorShell, type InspectorKit } from '../inspector/common/InspectorShell';
 import { Check, ColorInput, Field, NumField, Section, SelectInput, TextInput } from '../inspector/common/controls';
+
+/** A position on the page as a fraction, kept on the page (a text must stay grabbable) and rounded to a thousandth. */
+const clampFrac = (v: number) => Math.min(0.98, Math.max(0, Math.round(v * 1000) / 1000));
 
 const LAYOUT_PAGES: readonly LayoutInspectorPage[] = LAYOUT_INSPECTOR_PAGES.map((p) => p.id);
 /** The rail of the inspector of a layout, as the graph has one. */
@@ -277,11 +279,7 @@ function LayoutPage({ layout }: { layout: Layout }) {
   const copyPicked = (cut: boolean): boolean => {
     if (picked.length === 0) return false;
     const copied = { annotations: pickedNotes, drawings: pickedShapes };
-    void copyText(objectsToText(copied)).then((ok) => {
-      if (!ok) return setStatus('The browser did not allow copying to the clipboard.');
-      setStatus(`${cut ? 'Cut' : 'Copied'} ${objectsCount(copied)}.`);
-      if (cut) deletePicked();
-    });
+    copyObjects(copied, cut, setStatus, deletePicked);
     return true;
   };
   /** Ctrl+V: texts and shapes copied from a page or a graph, moved a little so that they do not hide the originals, or a plain text as a new text. */
@@ -295,8 +293,7 @@ function LayoutPage({ layout }: { layout: Layout }) {
       return setStatus('Pasted the text as a new text.');
     }
     const step = pasteStep(text);
-    const clamp = (v: number) => Math.min(0.98, Math.max(0, Math.round(v * 1000) / 1000));
-    const annotations = got.annotations.map((n) => ({ ...n, xFrac: clamp(n.xFrac + step), yFrac: clamp(n.yFrac + step) }));
+    const annotations = got.annotations.map((n) => ({ ...n, xFrac: clampFrac(n.xFrac + step), yFrac: clampFrac(n.yFrac + step) }));
     const drawings = got.drawings.map((d) => ({ ...d, ...nudgeDrawings([d], step, step, W, H)[0].patch }));
     const pasted = { annotations, drawings };
     run(`Paste ${objectsCount(pasted)}`, composeCommands(...(annotations.length > 0 ? [patchLayout(layout.id, { annotations: [...notes, ...annotations] })] : []), ...drawings.map((d) => addDrawing(owner, d))));
@@ -307,8 +304,7 @@ function LayoutPage({ layout }: { layout: Layout }) {
   const paste = usePasteCatcher(pasteOnPage);
   /** Move the selected texts and objects by a step (fractions of the page; an arrow key). */
   const nudgePicked = (dx: number, dy: number) => {
-    const clamp = (v: number) => Math.min(0.98, Math.max(0, Math.round(v * 1000) / 1000));
-    const texts = pickedNotes.length > 0 ? [patchLayout(layout.id, { annotations: notes.map((n) => (picked.includes(n.id) ? { ...n, xFrac: clamp(n.xFrac + dx), yFrac: clamp(n.yFrac + dy) } : n)) })] : [];
+    const texts = pickedNotes.length > 0 ? [patchLayout(layout.id, { annotations: notes.map((n) => (picked.includes(n.id) ? { ...n, xFrac: clampFrac(n.xFrac + dx), yFrac: clampFrac(n.yFrac + dy) } : n)) })] : [];
     const objects = nudgeDrawings(pickedShapes, dx, dy, W, H).map((m) => patchDrawings(owner, [m.id], m.patch));
     run('Move', composeCommands(...texts, ...objects), `page:${picked.join()}:nudge`);
   };

@@ -16,7 +16,7 @@ export interface ExportReportInput {
   widthPx: number;
   heightPx: number;
   format: ReportFormat;
-  /** Resolution of a PNG (a page layout's); ignored for SVG and PDF, which have none. Absent: a graph's PNG, at its own size (96 dpi) with no resolution to choose. */
+  /** Resolution of a PNG; ignored for SVG and PDF, which have none. Absent: the graph's own size (96 dpi). */
   dpi?: number;
   /** The font-family lists the drawing asks for (CSS syntax); each is checked once. */
   fontFamilies: readonly string[];

@@ -1,4 +1,5 @@
 import { chartTypeInfo, usesSeriesBlocks } from './chartTypes';
+import { isObj, type Obj } from '../../util/isObj';
 import { defaultChartTypeFor } from './chartGallery';
 import { createChart, PRESET_KEYS } from '../defaults';
 import { withoutLegendOrder } from './legendEntries';
@@ -147,8 +148,6 @@ export function inheritChart(source: Chart, sourceTable: DataTable, table: DataT
  * reference lines, annotations, hidden data sets and the fitted curve are never inherited.
  */
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true;

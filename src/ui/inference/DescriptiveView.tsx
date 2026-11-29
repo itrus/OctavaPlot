@@ -3,22 +3,22 @@ import { analysesOf } from '../../model/project/analysis';
 import { descriptiveInterpretation, descriptiveInput, descriptiveRequest, descriptiveRScript, descriptiveSheet, readDescriptiveReply } from '../../model/inference/descriptive';
 import { useCommands, usePreferences, useProject } from '../../state/AppContext';
 import { patchAnalysis } from '../../state/commands';
-import { displayPatch, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
+import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
 import { Modal } from '../dialogs/DialogShell';
 import { useRRun } from './useRRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
-import { LevelInput, levelText, parseLevel } from './LevelInput';
+import { LevelInput, useLevelField } from './LevelInput';
 
 /** The options of descriptive statistics: the confidence level of the intervals, and the geometric statistics (off unless asked for). */
 function DescriptiveOptionsDialog({ level, geometric, display, onApply, onClose }: { level: number; geometric: boolean; display: DisplayChoice; onApply: (level: number, geometric: boolean, display: DisplayChoice) => void; onClose: () => void }) {
-  const [levelField, setLevelField] = useState(levelText(level));
+  const levelField = useLevelField(level);
   const [geo, setGeo] = useState(geometric);
   const [shown, setShown] = useState(display);
-  const chosen = parseLevel(levelField);
+  const chosen = levelField.level;
   return (
     <Modal title="Descriptive statistics" confirmLabel="Run" onConfirm={() => chosen !== null && onApply(chosen, geo, shown)} onClose={onClose} confirmDisabled={chosen === null}>
-      <LevelInput label="Confidence level of the intervals (%)" text={levelField} onChange={setLevelField} />
+      <LevelInput label="Confidence level of the intervals (%)" text={levelField.text} onChange={levelField.setText} />
       <label className="choice-label">
         <input type="checkbox" checked={geo} onChange={(e) => setGeo(e.target.checked)} /> Geometric mean, geometric SD factor and the interval of the geometric mean
       </label>
@@ -40,14 +40,14 @@ export function DescriptiveView({ analysisId }: { analysisId: string }) {
   const analysis = analysesOf(project).find((a) => a.id === analysisId);
   const table = analysis ? project.dataTables.find((t) => t.id === analysis.dataTableId) : undefined;
   const normality = analysis ? normalityOf(analysis) : false;
+  const lognormality = analysis ? lognormalityOf(analysis) : false;
   const convention = analysis ? starsOf(analysis, settings) : 'three';
   const precision = analysis ? precisionOf(analysis, settings) : settings.statsPrecision;
   const geometric = analysis?.geometric === true;
   const input = useMemo(() => (table ? descriptiveInput(table) : null), [table]);
-  const request = useMemo(() => (input && analysis ? descriptiveRequest(input, analysis.level, normality) : null), [input, analysis?.level, normality]);
+  const request = useMemo(() => (input && analysis ? descriptiveRequest(input, analysis.level, normality, lognormality) : null), [input, analysis?.level, normality, lognormality]);
   const r = useRRun(request);
-  const shown = r.status === 'done' ? r.reply : r.status === 'running' ? r.previous : undefined;
-  const read = useMemo(() => (shown === undefined ? null : readDescriptiveReply(shown)), [shown]);
+  const read = useMemo(() => (r.shown === undefined ? null : readDescriptiveReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !request) return null;
@@ -76,7 +76,7 @@ export function DescriptiveView({ analysisId }: { analysisId: string }) {
           <DescriptiveOptionsDialog
             level={analysis.level}
             geometric={geometric}
-            display={{ normality, stars: convention, precision }}
+            display={{ normality, lognormality, stars: convention, precision }}
             onApply={(level, geo, display) => {
               run('Change options', patchAnalysis(analysis.id, { level, geometric: geo ? true : undefined, ...displayPatch(display, analysis.kind, settings) }));
               setOptionsOpen(false);

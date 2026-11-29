@@ -106,9 +106,25 @@ PROTOCOL <- 1L
 # What each procedure calculates (its estimate, interval, effect size and adjustment); raised when that changes.
 # 2 (28 Nov 2026): the tests run through rstatix; Cohen's d has no interval; ties are not rounded (rstatix's default).
 # 3 (28 Nov 2026): Shapiro-Wilk of the values and of their logarithms (lognormality) only when options.normality is true.
-CONTRACT_VERSION <- 5L
+# 6 (29 Nov 2026): tests of three or more groups: one-way ANOVA (classic or Welch) and Kruskal-Wallis, with Tukey HSD,
+# Games-Howell, pairwise t tests (pooled SD) or Dunn's test as the post-test.
+# 7 (29 Nov 2026): Shapiro-Wilk of the logarithms (lognormality) is its own option, options.lognormality (false when absent),
+# apart from options.normality.
+# 8 (29 Nov 2026): correlation of x with each of several y series (Pearson, Spearman, Kendall).
+# 9 (29 Nov 2026): correlation of every variable with every other (input.design "matrix": one result for each pair, on the
+# rows where both values are present).
+# 10 (29 Nov 2026): a correlation with no result has unavailableCode: too_few_pairs, constant_x, constant_y or error.
+# 11 (29 Nov 2026): the p-value of a two-sample Wilcoxon test with ties is exact (conditional on the ranks) under 50 values in each
+# group, as R 4.6 calculates it, and says so; SD, SEM, intervals, CV, skewness and kurtosis of values of any magnitude (not 0 for
+# 1e-200, not Inf for 1e200, not "all equal" for five distinct small values).
+CONTRACT_VERSION <- 11L
+MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon")
-PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", TWO_GROUP, "descriptive")
+MULTI_GROUP <- c("anova", "kruskal")
+# The post-tests each procedure allows (the first is the default of the browser).
+POST_HOC <- list(anova = c("tukey", "games_howell", "pairwise_t", "none"), kruskal = c("dunn", "none"))
+CORRELATION_METHODS <- c("pearson", "spearman", "kendall")
+PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", TWO_GROUP, MULTI_GROUP, "correlation", "descriptive")
 SIDES <- c(two = "two.sided", less = "less", greater = "greater")
 
 # JSON at full precision (15 significant digits) for the replies of the tests; plumber2's own JSON keeps 4 decimals.
@@ -174,11 +190,38 @@ lognormality_of <- function(x) {
   shapiro_of(log(x), "Shapiro-Wilk (logarithms)")
 }
 
+# The deviations of the values from their mean in units of the largest one, for statistics of values of any magnitude: stats::sd
+# squares the deviations, which underflows to 0 for values near 1e-200 and overflows to Inf near 1e200. A deviation that itself
+# passes the largest number (values of opposite sign near it) is avoided by halving the values first (`half` is then 2). NULL when
+# all the values are equal (their mean is then that value exactly, not a rounded sum).
+scaled_deviations <- function(x) {
+  if (all(x == x[1])) return(NULL)
+  half <- 1
+  y <- x
+  d <- y - mean(y)
+  if (any(!is.finite(d))) {
+    y <- x / 2
+    half <- 2
+    d <- y - mean(y)
+  }
+  scale <- max(abs(d))
+  if (!is.finite(scale) || scale == 0) return(NULL)
+  list(z = d / scale, scale = scale, half = half)
+}
+# The standard deviation (n - 1) from the scaled deviations; 0 for equal values, NA for fewer than 2.
+robust_sd <- function(x) {
+  n <- length(x)
+  if (n < 2L) return(NA_real_)
+  s <- scaled_deviations(x)
+  if (is.null(s)) return(0)
+  s$scale * sqrt(sum(s$z^2) / (n - 1)) * s$half
+}
+
 # The three numbers every group of a test is described by, in the browser's results.
 basic_describe <- function(x) {
   n <- length(x)
   list(mean = num(if (n > 0) mean(x) else NA, "no values"),
-       sd = num(if (n > 1) stats::sd(x) else NA, "needs 2 values"),
+       sd = num(if (n > 1) robust_sd(x) else NA, "needs 2 values"),
        median = num(if (n > 0) stats::median(x) else NA, "no values"))
 }
 
@@ -220,7 +263,7 @@ one_sample_group <- function(procedure, id, x, mu, sides, level) {
       statistic = list(name = "t", value = num(tt$statistic), df = list(num(tt$df))),
       p = list(raw = num(tt$p), calculation = "t distribution"),
       estimate = list(name = "mean", value = num(tt$estimate), interval = interval(c(tt$conf.low, tt$conf.high)), level = level, sides = sides,
-                      se = num(stats::sd(x) / sqrt(n))),
+                      se = num(robust_sd(x) / sqrt(n))),
       effect = list(name = "Cohen's d", definition = "(mean - mu) / SD", value = num(tt$cohens.d), magnitude = as.character(tt$magnitude)),
       warnings = run$warnings
     )
@@ -365,7 +408,9 @@ two_group_comparison <- function(procedure, id, a, b, paired, variances, hedges,
     extra <- if (sr$zeros > 0) list(zeros = sr$zeros, zerosHandling = sr$zeros_handling) else list()
   } else {
     ties <- anyDuplicated(c(x, y)) > 0
-    calculation <- if (length(x) < 50L && length(y) < 50L && !ties) "exact" else "normal approximation with continuity correction"
+    # R 4.6: exact when both groups have under 50 values, with ties too (the exact distribution conditional on the ranks); from 50 the
+    # normal approximation with a continuity correction.
+    calculation <- if (length(x) >= 50L || length(y) >= 50L) "normal approximation with continuity correction" else if (ties) "exact, conditional on the ranks" else "exact"
     effect <- list(name = "rank-biserial r", definition = "2 U / (n A * n B) - 1, U = W: the pairs where A is above B, ties half", value = num(2 * unname(wt$statistic) / (length(x) * length(y)) - 1))
     statistic <- list(name = "W", value = num(wt$statistic), df = list())
     est_name <- "location shift (Hodges-Lehmann)"
@@ -384,6 +429,186 @@ two_group_comparison <- function(procedure, id, a, b, paired, variances, hedges,
   c(base, extra, out, list(output = printed(wt)))
 }
 
+# ---- Three or more groups with rstatix: the omnibus test (one-way ANOVA, classic or Welch's; or Kruskal-Wallis) and, when
+# asked for, a post-test of every pair of groups: Tukey HSD or Games-Howell (differences of means, with intervals), pairwise
+# t tests with the pooled SD (Holm), or Dunn's test (Holm). The groups are those the browser sent (a column with no value is
+# left out there), in the order of the table. Differences are second minus first, as rstatix and TukeyHSD give them.
+multi_group_omnibus <- function(procedure, variances, data) {
+  if (procedure == "kruskal") {
+    run <- catching(rstatix::kruskal_test(data, value ~ group))
+    if (is.null(run$value)) return(list(unavailable = run$error, warnings = run$warnings))
+    kt <- run$value
+    es <- catching(rstatix::kruskal_effsize(data, value ~ group))
+    effect <- list(name = "eta squared (H)", definition = "(H - k + 1) / (n - k)", value = num(if (is.null(es$value)) NA else es$value$effsize, es$error %||% "not calculated"))
+    if (!is.null(es$value)) effect$magnitude <- as.character(es$value$magnitude)
+    return(list(method = "Kruskal-Wallis rank sum test",
+                statistic = list(name = "H", value = num(kt$statistic), df = list(num(kt$df))),
+                p = list(raw = num(kt$p), calculation = "chi-squared distribution"),
+                effect = effect, warnings = unique(c(run$warnings, es$warnings)), output = printed(kt)))
+  }
+  welch <- variances == "welch"
+  run <- catching(if (welch) rstatix::welch_anova_test(data, value ~ group) else rstatix::anova_test(data, value ~ group))
+  if (is.null(run$value)) return(list(unavailable = run$error, warnings = run$warnings))
+  at <- run$value
+  # rstatix rounds F and p of both ANOVA functions to 3 decimals; the numbers come at full precision from stats::oneway.test
+  # (which rstatix::welch_anova_test calls, and whose classic form is the same F test), and rstatix's table is what is printed.
+  ow <- catching(stats::oneway.test(value ~ group, data, var.equal = !welch))
+  if (is.null(ow$value)) return(list(unavailable = ow$error, warnings = run$warnings))
+  eta <- catching(unname(rstatix::eta_squared(stats::aov(value ~ group, data))[1]))
+  effect <- list(name = "eta squared", definition = if (welch) "SS(between) / SS(total) of the classic one-way ANOVA" else "SS(between) / SS(total)",
+                 value = num(if (is.null(eta$value)) NA else eta$value, eta$error %||% "not calculated"))
+  stat <- list(name = "F", value = num(ow$value$statistic), df = list(num(ow$value$parameter[[1]]), num(ow$value$parameter[[2]])))
+  list(method = if (welch) "Welch's one-way ANOVA" else "One-way ANOVA", statistic = stat,
+       p = list(raw = num(ow$value$p.value), calculation = "F distribution"), effect = effect,
+       warnings = unique(c(run$warnings, ow$warnings, eta$warnings)), output = printed(at))
+}
+
+multi_group_levene <- function(data) {
+  lv <- catching(rstatix::levene_test(data, value ~ group))
+  if (is.null(lv$value)) return(list(test = "Levene (centred on the medians)", unavailable = lv$error))
+  list(test = "Levene (centred on the medians)", statistic = num(lv$value$statistic), df = list(num(lv$value$df1), num(lv$value$df2)), p = num(lv$value$p), center = "median")
+}
+
+# The post-test: one row for each pair of groups (the earlier group is the first), or why there is none.
+multi_group_post_hoc <- function(kind, data, level, groups) {
+  info <- list(
+    tukey = list(label = "Tukey HSD", adjustment = "Tukey's studentized range distribution (family-wise)", estimate = "difference of the means (second - first)"),
+    games_howell = list(label = "Games-Howell", adjustment = "Games-Howell (studentized range with Welch's degrees of freedom; family-wise)", estimate = "difference of the means (second - first)"),
+    pairwise_t = list(label = "Pairwise t tests (pooled SD)", adjustment = "Holm's method (family-wise)", estimate = "difference of the means (second - first)"),
+    dunn = list(label = "Dunn's test", adjustment = "Holm's method (family-wise)", estimate = "difference of the mean ranks (second - first)")
+  )[[kind]]
+  base <- list(method = kind, label = info$label, adjustment = info$adjustment, estimateName = info$estimate)
+  if (kind %in% c("tukey", "games_howell")) base$level <- level
+  run <- catching(switch(kind,
+    tukey = rstatix::tukey_hsd(data, value ~ group, conf.level = level),
+    games_howell = rstatix::games_howell_test(data, value ~ group, conf.level = level),
+    pairwise_t = rstatix::pairwise_t_test(data, value ~ group, p.adjust.method = "holm", pool.sd = TRUE),
+    dunn = rstatix::dunn_test(data, value ~ group, p.adjust.method = "holm", detailed = TRUE)))
+  if (is.null(run$value)) return(c(base, list(unavailable = run$error, warnings = run$warnings)))
+  tab <- as.data.frame(run$value)
+  means <- tapply(data$value, data$group, mean)
+  size <- vapply(groups, function(g) as.numeric(g$n), numeric(1))
+  names(size) <- vapply(groups, function(g) g$id, character(1))
+  rows <- lapply(seq_len(nrow(tab)), function(i) {
+    a <- as.character(tab$group1[i])
+    b <- as.character(tab$group2[i])
+    row <- list(a = a, b = b, n1 = unname(size[a]), n2 = unname(size[b]))
+    if (kind == "pairwise_t") {
+      row$estimate <- num(means[[b]] - means[[a]])
+      row$p <- list(raw = num(tab$p[i]), adjusted = num(tab$p.adj[i]))
+    } else {
+      row$estimate <- num(tab$estimate[i])
+      if (kind == "dunn") {
+        row$statistic <- list(name = "z", value = num(tab$statistic[i]))
+        row$p <- list(raw = num(tab$p[i]), adjusted = num(tab$p.adj[i]))
+      } else {
+        row$interval <- if (anyNA(c(tab$conf.low[i], tab$conf.high[i]))) interval(NULL) else interval(c(tab$conf.low[i], tab$conf.high[i]))
+        row$p <- list(adjusted = num(tab$p.adj[i]))
+      }
+    }
+    row
+  })
+  c(base, list(comparisons = rows, warnings = run$warnings, output = printed(run$value)))
+}
+
+run_multi_group <- function(r, started) {
+  ids <- r$ids
+  values <- r$values[ids]
+  groups <- lapply(ids, function(id) list(id = id, n = length(values[[id]]), describe = basic_describe(values[[id]])))
+  k <- length(ids)
+  n <- sum(lengths(values))
+  entry <- list(id = "groups", groups = groups)
+  enough <- k >= 2L && n > k
+  data <- if (enough) data.frame(value = unlist(values, use.names = FALSE), group = factor(rep(ids, lengths(values)), levels = ids))
+  omnibus <- if (k < 2L) list(unavailable = "needs at least 2 groups with values")
+             else if (!enough) list(unavailable = "needs more values than groups")
+             else multi_group_omnibus(r$procedure, r$variances, data)
+  entry <- c(entry, omnibus)
+  if (enough) {
+    if (r$procedure == "anova") entry$levene <- multi_group_levene(data)
+    if (!identical(r$post_hoc, "none")) entry$postHoc <- multi_group_post_hoc(r$post_hoc, data, r$level, groups)
+  }
+  extra <- character()
+  for (i in seq_along(ids)) {
+    if (r$normality) {
+      sw <- normality_of(values[[i]])
+      entry$groups[[i]]$normality <- sw$result
+      if (nzchar(sw$output)) extra <- c(extra, paste0("Group ", ids[[i]], ":\n", sw$output))
+    }
+    if (r$lognormality) {
+      lw <- lognormality_of(values[[i]])
+      entry$groups[[i]]$lognormality <- lw$result
+      if (nzchar(lw$output)) extra <- c(extra, paste0("Logarithms of group ", ids[[i]], ":\n", lw$output))
+    }
+  }
+  post_output <- if (is.null(entry$postHoc$output)) NULL else paste0("Post-test (", entry$postHoc$label, "):\n", entry$postHoc$output)
+  entry$output <- paste(c(entry$output, post_output, extra), collapse = "\n\n")
+  done <- is.null(omnibus$unavailable)
+  post_done <- !is.null(entry$postHoc) && is.null(entry$postHoc$unavailable)
+  list(
+    status = if (done && (is.null(entry$postHoc) || post_done)) "ok" else if (done || post_done) "partial" else "failed",
+    procedure = r$procedure,
+    options = c(list(level = r$level, normality = r$normality, lognormality = r$lognormality, postHoc = r$post_hoc), if (r$procedure == "anova") list(variances = r$variances)),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- Correlation of x with one y series, with rstatix::cor_test for the printed table and stats::cor.test for the numbers
+# (rstatix rounds the coefficient to 2 decimals). The pairs are those the browser sent: a row with x or y missing or
+# excluded is already left out there, and counted. Pearson: r, t, df, p, and the Fisher z interval of cor.test (4 pairs or
+# more); r squared. Spearman: rho and S; the p-value is exact for no ties (R's prho: enumeration up to 9 pairs, an Edgeworth
+# series approximation from 10 to 1289) and a t approximation with ties or from 1290 pairs; the interval is an approximation
+# (Fisher z with the Bonett-Wright standard error sqrt((1 + rho^2 / 2) / (n - 3))), 4 pairs or more. Kendall: tau-b, T (exact
+# below 50 pairs without ties) or z; no interval.
+correlation_series <- function(id, x, y, method, sides, level) {
+  n <- length(x)
+  base <- list(id = id, n = n)
+  if (n < 3L) return(c(base, list(unavailable = "the correlation needs at least 3 pairs", unavailableCode = "too_few_pairs")))
+  # Constant is "all values equal", not a standard deviation of 0: that is also what stats::sd gives for values near 1e-200.
+  if (all(x == x[1])) return(c(base, list(unavailable = "every x value is the same", unavailableCode = "constant_x")))
+  if (all(y == y[1])) return(c(base, list(unavailable = "every y value is the same", unavailableCode = "constant_y")))
+  alt <- SIDES[[sides]]
+  ct <- catching(stats::cor.test(x, y, method = method, alternative = alt, conf.level = level, exact = NULL))
+  if (is.null(ct$value)) return(c(base, list(unavailable = ct$error, unavailableCode = "error", warnings = ct$warnings)))
+  tt <- ct$value
+  rs <- catching(rstatix::cor_test(data.frame(x = x, y = y), vars = "x", vars2 = "y", method = method, alternative = alt, conf.level = level))
+  ties <- anyDuplicated(x) > 0 || anyDuplicated(y) > 0
+  r <- unname(tt$estimate)
+  z_interval <- function(se) {
+    if (n < 4L) return(NULL)
+    z <- atanh(r)
+    q <- if (sides == "two") stats::qnorm(1 - (1 - level) / 2) else stats::qnorm(level)
+    lo <- if (sides == "less") -1 else tanh(z - q * se)
+    hi <- if (sides == "greater") 1 else tanh(z + q * se)
+    c(lo, hi)
+  }
+  out <- list(method = tt$method, warnings = ct$warnings, output = paste(c(if (!is.null(rs$value)) printed(rs$value), paste(utils::capture.output(print(tt)), collapse = "\n")), collapse = "\n\n"))
+  if (method == "pearson") {
+    ci <- if (n >= 4L) as.numeric(tt$conf.int) else NULL
+    out$statistic <- list(name = "t", value = num(tt$statistic), df = list(num(tt$parameter)))
+    out$p <- list(raw = num(tt$p.value), calculation = "t distribution")
+    out$estimate <- list(name = "r", value = num(r), interval = if (is.null(ci)) interval(NULL, "needs 4 pairs") else interval(ci), level = level, sides = sides)
+    out$intervalMethod <- "Fisher z transformation"
+    out$effect <- list(name = "r squared", definition = "r squared", value = num(r^2))
+  } else if (method == "spearman") {
+    ci <- z_interval(sqrt((1 + r^2 / 2) / (n - 3)))
+    exact <- !ties && n < 1290L
+    out$statistic <- list(name = "S", value = num(tt$statistic), df = list())
+    out$p <- list(raw = num(tt$p.value), calculation = if (!exact) "t approximation (ties or 1290 pairs or more)" else if (n <= 9L) "exact" else "Edgeworth series approximation")
+    out$estimate <- list(name = "rho", value = num(r), interval = if (is.null(ci)) interval(NULL, "needs 4 pairs") else interval(ci), level = level, sides = sides)
+    out$intervalMethod <- "approximation: Fisher z with the Bonett-Wright standard error"
+  } else {
+    exact <- !ties && n < 50L
+    out$statistic <- list(name = if (exact) "T" else "z", value = num(tt$statistic), df = list())
+    out$p <- list(raw = num(tt$p.value), calculation = if (exact) "exact" else "normal approximation")
+    out$estimate <- list(name = "tau", value = num(r), interval = interval(NULL, "Kendall's tau has no confidence interval here"), level = level, sides = sides)
+  }
+  c(base, out)
+}
+
 # ---- Descriptive statistics of each column, in base R (stats only). Percentiles are of type 6 (the (n + 1) p kind);
 # the interval of the mean is t-based; the geometric mean, its SD factor and interval come from the logarithms (all values
 # must be above 0); skewness and kurtosis are the sample-adjusted G1 and G2 (as Excel and SPSS give them). A statistic
@@ -392,8 +617,9 @@ describe_values <- function(x, level) {
   n <- length(x)
   na <- function(reason) num(NA, reason)
   if (n == 0L) return(list(n = 0L))
-  mu <- mean(x)
-  s <- if (n > 1L) stats::sd(x) else NA_real_
+  mu <- if (all(x == x[1])) x[1] else mean(x)
+  sd_parts <- if (n > 1L) scaled_deviations(x) else NULL
+  s <- if (n > 1L) robust_sd(x) else NA_real_
   se <- s / sqrt(n)
   t_crit <- if (n > 1L) stats::qt(1 - (1 - level) / 2, df = n - 1) else NA_real_
   q <- stats::quantile(x, c(0.25, 0.75), type = 6, names = FALSE)
@@ -402,10 +628,12 @@ describe_values <- function(x, level) {
   log_mean <- if (positive) mean(log_x) else NA_real_
   log_sd <- if (positive && n > 1L) stats::sd(log_x) else NA_real_
   log_margin <- t_crit * log_sd / sqrt(n)
-  centered <- x - mu
-  m2 <- mean(centered^2)
-  g1 <- mean(centered^3) / m2^(3 / 2)
-  g2 <- mean(centered^4) / m2^2 - 3
+  # Skewness and kurtosis do not change with the scale, so they are worked out from the scaled deviations (nothing underflows or
+  # overflows); they exist when the values are not all equal.
+  varies <- !is.null(sd_parts)
+  m2 <- if (varies) mean(sd_parts$z^2) else NA_real_
+  g1 <- if (varies) mean(sd_parts$z^3) / m2^(3 / 2) else NA_real_
+  g2 <- if (varies) mean(sd_parts$z^4) / m2^2 - 3 else NA_real_
   need2 <- "needs 2 values"
   geo <- if (!positive) "needs all values above 0" else need2
   list(
@@ -426,8 +654,8 @@ describe_values <- function(x, level) {
     geoSdFactor = if (positive && n > 1L) num(exp(log_sd)) else na(geo),
     geoCiLow = if (positive && n > 1L) num(exp(log_mean - log_margin)) else na(geo),
     geoCiHigh = if (positive && n > 1L) num(exp(log_mean + log_margin)) else na(geo),
-    skewness = if (n > 2L && m2 > 0) num(sqrt(n * (n - 1)) / (n - 2) * g1) else na(if (n > 2L) "all values are equal" else "needs 3 values"),
-    kurtosis = if (n > 3L && m2 > 0) num((n - 1) * ((n + 1) * g2 + 6) / ((n - 2) * (n - 3))) else na(if (n > 3L) "all values are equal" else "needs 4 values"),
+    skewness = if (n > 2L && varies) num(sqrt(n * (n - 1)) / (n - 2) * g1) else na(if (n > 2L) "all values are equal" else "needs 3 values"),
+    kurtosis = if (n > 3L && varies) num((n - 1) * ((n + 1) * g2 + 6) / ((n - 2) * (n - 3))) else na(if (n > 3L) "all values are equal" else "needs 4 values"),
     sum = num(sum(x))
   )
 }
@@ -445,7 +673,8 @@ run_descriptive <- function(r, started) {
                        "Std. Deviation", "Std. Error of Mean", "Lower CI of mean", "Upper CI of mean", "Coefficient of variation",
                        "Geometric mean", "Geometric SD factor", "Lower CI of geo. mean", "Upper CI of geo. mean", "Skewness", "Kurtosis", "Sum")
   # Shapiro-Wilk of each column and of its logarithms, when asked for.
-  tests <- if (r$normality) lapply(r$ids, function(id) list(n = normality_of(r$values[[id]]), l = lognormality_of(r$values[[id]]))) else NULL
+  none <- list(result = NULL, output = "")
+  tests <- if (r$normality || r$lognormality) lapply(r$ids, function(id) list(n = if (r$normality) normality_of(r$values[[id]]) else none, l = if (r$lognormality) lognormality_of(r$values[[id]]) else none)) else NULL
   extra <- if (is.null(tests)) character() else unlist(lapply(seq_along(r$ids), function(i) {
     t <- tests[[i]]
     c(if (nzchar(t$n$output)) paste0("# ", r$ids[[i]], "\n", t$n$output), if (nzchar(t$l$output)) paste0("# ", r$ids[[i]], ", logarithms of the values\n", t$l$output))
@@ -453,13 +682,20 @@ run_descriptive <- function(r, started) {
   list(
     status = "ok",
     procedure = "descriptive",
-    options = list(level = r$level, normality = r$normality),
+    options = list(level = r$level, normality = r$normality, lognormality = r$lognormality),
     results = lapply(seq_along(r$ids), function(i) c(list(id = r$ids[[i]], stats = stats_of[[i]]),
-                                                    if (is.null(tests)) list() else list(normality = tests[[i]]$n$result, lognormality = tests[[i]]$l$result))),
+                                                    if (is.null(tests)) list() else c(if (r$normality) list(normality = tests[[i]]$n$result), if (r$lognormality) list(lognormality = tests[[i]]$l$result)))),
     output = paste(c(utils::capture.output(print(formatC(table, digits = 8, format = "g"), quote = FALSE)), if (length(extra) > 0) c("", extra)), collapse = "\n"),
     errors = list(),
     provenance = provenance(started)
   )
+}
+
+# The values of a variable of a matrix: numbers, with null for a cell that is empty; NULL when a cell is anything else.
+as_cells <- function(v) {
+  if (!is.list(v) && !is.numeric(v)) return(NULL)
+  out <- vapply(v, function(x) if (is.null(x)) NA_real_ else if (is.numeric(x) && length(x) == 1L && is.finite(x)) as.numeric(x) else NaN, numeric(1))
+  if (any(is.nan(out))) NULL else unname(out)
 }
 
 as_values <- function(v) {
@@ -483,9 +719,79 @@ read_request <- function(b) {
   if (!is.numeric(level) || length(level) != 1L || !(level > 0 && level < 1)) return(problem("options.level", "the confidence level must be between 0 and 1"))
   normality <- o$normality %||% FALSE
   if (!is.logical(normality) || length(normality) != 1L) return(problem("options.normality", "normality must be true or false"))
+  lognormality <- o$lognormality %||% FALSE
+  if (!is.logical(lognormality) || length(lognormality) != 1L) return(problem("options.lognormality", "lognormality must be true or false"))
   adjust <- o$adjust %||% "none"
   if (!is.character(adjust) || !(adjust %in% c("none", "holm"))) return(problem("options.adjust", "adjust must be none or holm"))
   input <- b$input
+  if (b$procedure %in% MULTI_GROUP) {
+    variances <- o$variances %||% "classic"
+    post_hoc <- o$postHoc %||% POST_HOC[[b$procedure]][1]
+    if (!is.character(variances) || length(variances) != 1L || !(variances %in% c("classic", "welch"))) return(problem("options.variances", "variances must be classic or welch"))
+    if (!is.character(post_hoc) || length(post_hoc) != 1L || !(post_hoc %in% POST_HOC[[b$procedure]])) return(problem("options.postHoc", paste("postHoc must be one of:", paste(POST_HOC[[b$procedure]], collapse = ", "))))
+    if (!is.list(input) || !identical(input$design, "multi-group")) return(problem("input.design", "the design must be multi-group"))
+    groups <- input$groups
+    if (!is.list(groups) || length(groups) == 0L) return(problem("input.groups", "there must be at least one group"))
+    ids <- character()
+    values <- list()
+    for (i in seq_along(groups)) {
+      g <- groups[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.groups[%d].id", i - 1L), "each group needs an ID of its own"))
+      v <- as_values(g$values %||% list())
+      if (is.null(v)) return(problem(sprintf("input.groups[%d].values", i - 1L), "values must be finite numbers (leave missing values out)"))
+      ids <- c(ids, id)
+      values[[id]] <- v
+    }
+    return(list(procedure = b$procedure, level = as.numeric(level), normality = normality, lognormality = lognormality, variances = variances, post_hoc = post_hoc, ids = ids, values = values))
+  }
+  if (identical(b$procedure, "correlation")) {
+    method <- o$method %||% "pearson"
+    if (!is.character(method) || length(method) != 1L || !(method %in% CORRELATION_METHODS)) return(problem("options.method", "method must be pearson, spearman or kendall"))
+    if (is.list(input) && identical(input$design, "matrix")) {
+      variables <- input$variables
+      if (!is.list(variables) || length(variables) < 2L) return(problem("input.variables", "there must be at least 2 variables"))
+      if (length(variables) > MAX_MATRIX_VARIABLES) return(problem("input.variables", sprintf("at most %d variables", MAX_MATRIX_VARIABLES)))
+      ids <- character()
+      cells <- list()
+      for (i in seq_along(variables)) {
+        v <- variables[[i]]
+        id <- v$id
+        if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.variables[%d].id", i - 1L), "each variable needs an ID of its own"))
+        x <- as_cells(v$values %||% list())
+        if (is.null(x)) return(problem(sprintf("input.variables[%d].values", i - 1L), "values must be numbers or null for an empty cell"))
+        if (length(cells) > 0L && length(x) != length(cells[[1]])) return(problem(sprintf("input.variables[%d].values", i - 1L), "every variable must have the same number of rows"))
+        ids <- c(ids, id)
+        cells[[id]] <- x
+      }
+      pair_ids <- character()
+      pairs <- list()
+      for (i in seq_len(length(ids) - 1L)) for (j in (i + 1L):length(ids)) {
+        keep <- !is.na(cells[[ids[i]]]) & !is.na(cells[[ids[j]]])
+        pid <- paste0(ids[i], "~", ids[j])
+        pair_ids <- c(pair_ids, pid)
+        pairs[[pid]] <- list(x = cells[[ids[i]]][keep], y = cells[[ids[j]]][keep], a = ids[i], b = ids[j])
+      }
+      return(list(procedure = "correlation", mu = 0, sides = sides, level = as.numeric(level), adjust = adjust, normality = FALSE, lognormality = FALSE, method = method, design = "matrix", ids = pair_ids, pairs = pairs))
+    }
+    if (!is.list(input) || !identical(input$design, "xy")) return(problem("input.design", "the design must be xy or matrix"))
+    series <- input$series
+    if (!is.list(series) || length(series) == 0L) return(problem("input.series", "there must be at least one series"))
+    ids <- character()
+    pairs <- list()
+    for (i in seq_along(series)) {
+      g <- series[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.series[%d].id", i - 1L), "each series needs an ID of its own"))
+      x <- as_values(g$x %||% list())
+      y <- as_values(g$y %||% list())
+      if (is.null(x) || is.null(y)) return(problem(sprintf("input.series[%d]", i - 1L), "x and y must be finite numbers (leave missing values out)"))
+      if (length(x) != length(y)) return(problem(sprintf("input.series[%d]", i - 1L), "x and y must have the same number of values"))
+      ids <- c(ids, id)
+      pairs[[id]] <- list(x = x, y = y)
+    }
+    return(list(procedure = "correlation", mu = 0, sides = sides, level = as.numeric(level), adjust = adjust, normality = FALSE, lognormality = FALSE, method = method, design = "xy", ids = ids, pairs = pairs))
+  }
   if (b$procedure %in% TWO_GROUP) {
     paired <- o$paired %||% FALSE
     variances <- o$variances %||% "welch"
@@ -515,7 +821,7 @@ read_request <- function(b) {
       ids <- c(ids, id)
       pairs[[id]] <- sides_of
     }
-    return(list(procedure = b$procedure, mu = 0, sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, paired = paired, variances = variances, hedges = hedges, ids = ids, pairs = pairs))
+    return(list(procedure = b$procedure, mu = 0, sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, lognormality = lognormality, paired = paired, variances = variances, hedges = hedges, ids = ids, pairs = pairs))
   }
   design <- if (b$procedure == "descriptive") "columns" else "one-sample"
   if (!is.list(input) || !identical(input$design, design)) return(problem("input.design", paste("the design must be", design)))
@@ -532,7 +838,7 @@ read_request <- function(b) {
     ids <- c(ids, id)
     values[[id]] <- v
   }
-  list(procedure = b$procedure, mu = as.numeric(mu), sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, ids = ids, values = values)
+  list(procedure = b$procedure, mu = as.numeric(mu), sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, lognormality = lognormality, ids = ids, values = values)
 }
 
 # The provenance of a run: what calculated it.
@@ -561,27 +867,42 @@ provenance <- function(started) {
 run_request <- function(r) {
   started <- Sys.time()
   if (r$procedure == "descriptive") return(run_descriptive(r, started))
+  if (r$procedure %in% MULTI_GROUP) return(run_multi_group(r, started))
   two_group <- r$procedure %in% TWO_GROUP
+  correlation <- identical(r$procedure, "correlation")
   results <- lapply(r$ids, function(id) {
+    if (correlation) {
+      cp <- r$pairs[[id]]
+      g <- correlation_series(id, cp$x, cp$y, r$method, r$sides, r$level)
+      # A pair of a matrix names its two variables.
+      if (!is.null(cp$a)) g <- c(list(id = g$id, a = cp$a, b = cp$b), g[names(g) != "id"])
+      return(g)
+    }
     if (two_group) {
       cmp <- r$pairs[[id]]
       g <- two_group_comparison(r$procedure, id, cmp$a, cmp$b, r$paired, r$variances, r$hedges, r$sides, r$level)
-      if (r$normality) {
-        # The Shapiro-Wilk tests are of the values of each group; of the differences when the groups are paired (the
-        # assumption of the paired t test is about them).
+      if (r$normality || r$lognormality) {
+        # The Shapiro-Wilk tests are of the values of each group (and of their logarithms, when asked for); of the
+        # differences when the groups are paired (the assumption of the paired t test is about them; no lognormality).
         out <- character()
         if (r$paired) {
-          sw <- normality_of(cmp$a$values - cmp$b$values)
-          g$differences <- list(normality = sw$result)
-          if (nzchar(sw$output)) out <- c(out, paste0("Differences (A - B):\n", sw$output))
+          if (r$normality) {
+            sw <- normality_of(cmp$a$values - cmp$b$values)
+            g$differences <- list(normality = sw$result)
+            if (nzchar(sw$output)) out <- c(out, paste0("Differences (A - B):\n", sw$output))
+          }
         } else {
           for (w in c("a", "b")) {
-            sw <- normality_of(cmp[[w]]$values)
-            lw <- lognormality_of(cmp[[w]]$values)
-            g[[w]]$normality <- sw$result
-            g[[w]]$lognormality <- lw$result
-            if (nzchar(sw$output)) out <- c(out, paste0("Group ", toupper(w), ":\n", sw$output))
-            if (nzchar(lw$output)) out <- c(out, paste0("Logarithms of group ", toupper(w), ":\n", lw$output))
+            if (r$normality) {
+              sw <- normality_of(cmp[[w]]$values)
+              g[[w]]$normality <- sw$result
+              if (nzchar(sw$output)) out <- c(out, paste0("Group ", toupper(w), ":\n", sw$output))
+            }
+            if (r$lognormality) {
+              lw <- lognormality_of(cmp[[w]]$values)
+              g[[w]]$lognormality <- lw$result
+              if (nzchar(lw$output)) out <- c(out, paste0("Logarithms of group ", toupper(w), ":\n", lw$output))
+            }
           }
         }
         g$output <- paste(c(g$output %||% character(), out), collapse = "\n")
@@ -589,11 +910,11 @@ run_request <- function(r) {
       return(g)
     }
     g <- one_sample_group(r$procedure, id, r$values[[id]], r$mu, r$sides, r$level)
-    if (r$normality) {
-      sw <- normality_of(r$values[[id]])
-      lw <- lognormality_of(r$values[[id]])
-      g$normality <- sw$result
-      g$lognormality <- lw$result
+    if (r$normality || r$lognormality) {
+      sw <- if (r$normality) normality_of(r$values[[id]]) else list(result = NULL, output = "")
+      lw <- if (r$lognormality) lognormality_of(r$values[[id]]) else list(result = NULL, output = "")
+      if (r$normality) g$normality <- sw$result
+      if (r$lognormality) g$lognormality <- lw$result
       g$output <- paste(c(g$output %||% character(), if (nzchar(sw$output)) sw$output,
                           if (nzchar(lw$output)) paste0("Logarithms of the values:\n", lw$output)), collapse = "\n")
     }
@@ -614,8 +935,9 @@ run_request <- function(r) {
   list(
     status = if (all(done)) "ok" else if (any(done)) "partial" else "failed",
     procedure = r$procedure,
-    options = c(list(mu = r$mu, sides = r$sides, level = r$level, adjust = r$adjust, normality = r$normality),
-                   if (two_group) list(paired = r$paired, variances = r$variances, hedges = r$hedges)),
+    options = c(list(mu = r$mu, sides = r$sides, level = r$level, adjust = r$adjust, normality = r$normality, lognormality = r$lognormality),
+                   if (two_group) list(paired = r$paired, variances = r$variances, hedges = r$hedges),
+                   if (correlation) list(method = r$method, design = r$design)),
     results = results,
     adjustment = adjustment,
     errors = list(),

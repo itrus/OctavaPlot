@@ -36,7 +36,12 @@ export function quantile6(sorted: readonly number[], p: number): number {
   if (r <= 1) return sorted[0];
   if (r >= n) return sorted[n - 1];
   const lo = Math.floor(r);
-  return sorted[lo - 1] + (r - lo) * (sorted[lo] - sorted[lo - 1]);
+  const a = sorted[lo - 1];
+  const b = sorted[lo];
+  if (a === b) return a;
+  // (1 - g) a + g b, as R's quantile does: b - a passes the largest number for values of opposite sign near it (the median of -1e308 and 1e308 is 0, not Infinity).
+  const g = r - lo;
+  return (1 - g) * a + g * b;
 }
 
 export interface BoxSummary {

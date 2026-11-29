@@ -1,7 +1,7 @@
 import { CSS_PX_PER_INCH } from '../../model/units';
 import { crc32 } from '../../util/zip';
 
-/** The resolution of the PNG of a graph: its own size in CSS pixels, one pixel for each (1 px = 0.75 pt). Only a page layout has a resolution to choose. */
+/** The resolution at which a graph is as big as on screen: its own size in CSS pixels, one pixel for each (1 px = 0.75 pt). The fallback when no resolution is given; the export pages and the batch use the one in Settings. */
 export const GRAPH_PNG_DPI = CSS_PX_PER_INCH;
 
 /** The pixels of a chart exported at a resolution: 96 dpi is the chart's own size in CSS pixels (1 px = 0.75 pt). */

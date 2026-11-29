@@ -1,9 +1,8 @@
 import type { Sheet, SheetRow } from '../project/resultSheet';
 import type { Id, StarsConvention, TestSides } from '../types';
-import { stars } from './display';
-import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
-import { normalityNote, normalityRows } from './normality';
-import { ALPHA, blankRow, exact, fineDigits, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, pUsed, SIDE_WORDS, span, spanExact } from './report';
+import { adjustmentMethods, b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
+import { hasLognormality, normalityNote, normalityNotes, normalityRows } from './normality';
+import { ALPHA, ciText, effectText, exact, fineDigits, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, pRows, pSentence, pUsed, sheetRows, sidesPhrase, span, spanExact } from './report';
 import type { TwoGroupComparison } from './twoGroup';
 import type { NormalityResult } from './rReply';
 import type { ComparisonResult, TwoGroupReply } from './twoGroupReply';
@@ -29,14 +28,7 @@ export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGro
   const level = reply.options.level;
   const holm = reply.options.adjust === 'holm';
   const hedges = reply.options.hedges;
-  const row = (key: string, label: string, cell: (g: ComparisonResult) => string, full: (g: ComparisonResult) => string = cell, more: Partial<SheetRow> = {}): SheetRow => ({
-    key,
-    label,
-    cells: gs.map((g) => cell(g)),
-    exact: gs.map((g) => full(g)),
-    ...more,
-  });
-  const gap = (key: string): SheetRow => blankRow(key, gs.length);
+  const { row, gap } = sheetRows(gs);
   const side = (w: 'a' | 'b') => (g: ComparisonResult) => g[w];
   const both = (key: string, label: string, pick: (s: ComparisonResult['a']) => string, pickExact: (s: ComparisonResult['a']) => string = pick): SheetRow[] => [
     row(`${key}1`, `${label}, first group`, (g) => pick(side('a')(g)), (g) => pickExact(side('a')(g))),
@@ -71,10 +63,7 @@ export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGro
     gap('g3'),
     row('stat', t ? 't' : paired ? 'V' : 'W', (g) => n(g.statistic?.value, precision), (g) => exact(g.statistic?.value)),
     ...(t ? [row('df', 'df', (g) => n(g.statistic?.df[0], precision), (g) => exact(g.statistic?.df[0]))] : []),
-    row('p', `P value (${SIDE_WORDS[reply.options.sides]})`, (g) => (g.p ? pCell(g.p.raw.value) : ''), (g) => exact(g.p?.raw)),
-    ...(holm ? [row('padj', 'P value, Holm-adjusted', (g) => (g.p?.adjusted ? pCell(g.p.adjusted.value) : ''), (g) => exact(g.p?.adjusted))] : []),
-    ...(convention === 'none' ? [] : [row('stars', `P value summary${holm ? ' (adjusted)' : ''}`, (g) => (g.p ? stars(pUsed(g), convention) : ''))]),
-    ...(t ? [] : [row('calc', 'Calculation of P', (g) => g.p?.calculation ?? '')]),
+    ...pRows(row, { sides: reply.options.sides, holm, convention, calculation: !t }),
     gap('g4'),
     ...(t
       ? [
@@ -86,17 +75,22 @@ export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGro
   ];
   if (reply.options.normality) {
     rows.push(gap('g5'));
-    if (paired) {
-      rows.push(...normalityRows(gs.map((g) => g.differences ?? {}), 'normality', convention, precision, { label: ' (differences)', key: 'd' }));
-    } else {
-      rows.push(
-        ...normalityRows(gs.map((g) => g.a), 'normality', convention, precision, { label: ' (first group)', key: '1' }),
-        ...normalityRows(gs.map((g) => g.b), 'normality', convention, precision, { label: ' (second group)', key: '2' }),
-        gap('g6'),
-        ...normalityRows(gs.map((g) => g.a), 'lognormality', convention, precision, { label: ' (first group)', key: '1' }),
-        ...normalityRows(gs.map((g) => g.b), 'lognormality', convention, precision, { label: ' (second group)', key: '2' }),
-      );
-    }
+    rows.push(
+      ...(paired
+        ? normalityRows(gs.map((g) => g.differences ?? {}), 'normality', convention, precision, { label: ' (differences)', key: 'd' })
+        : [
+            ...normalityRows(gs.map((g) => g.a), 'normality', convention, precision, { label: ' (first group)', key: '1' }),
+            ...normalityRows(gs.map((g) => g.b), 'normality', convention, precision, { label: ' (second group)', key: '2' }),
+          ]),
+    );
+  }
+  // The lognormality test is of the values of each group (not of the differences of pairs).
+  if (!paired && hasLognormality(gs.flatMap((g) => [g.a, g.b]))) {
+    rows.push(
+      gap('g6'),
+      ...normalityRows(gs.map((g) => g.a), 'lognormality', convention, precision, { label: ' (first group)', key: '1' }),
+      ...normalityRows(gs.map((g) => g.b), 'lognormality', convention, precision, { label: ' (second group)', key: '2' }),
+    );
   }
   return { corner: reply.procedure === 'two_sample_t' ? 't test of two groups' : 'Wilcoxon test of two groups', columns: gs.map((g) => ({ id: g.id, label: compared(g, labels) })), rows };
 }
@@ -107,16 +101,9 @@ export function twoGroupNotes(g: ComparisonResult): string[] {
     ...(g.unavailable ? [`No test: ${g.unavailable}.`] : []),
     ...(g.zeros && g.zerosHandling ? [`${g.zeros} difference${g.zeros === 1 ? '' : 's'} equal to 0: ${g.zerosHandling}.`] : []),
     ...g.warnings.map((w) => `R: ${w}.`),
-    ...(['a', 'b'] as const).flatMap((w) => {
-      const side = g[w];
-      const which = w === 'a' ? 'first group' : 'second group';
-      return [
-        ...(side.normality?.unavailable ? [`No Shapiro-Wilk test of the ${which}: ${side.normality.unavailable}.`] : []),
-        ...(side.normality?.warnings ?? []).map((x) => `R (Shapiro-Wilk, ${which}): ${x}.`),
-      ];
-    }),
-    ...(g.differences?.normality?.unavailable ? [`No Shapiro-Wilk test of the differences: ${g.differences.normality.unavailable}.`] : []),
-    ...(g.differences?.normality?.warnings ?? []).map((x) => `R (Shapiro-Wilk, differences): ${x}.`),
+    ...normalityNotes(g.a, 'first group'),
+    ...normalityNotes(g.b, 'second group'),
+    ...normalityNotes({ normality: g.differences?.normality }, 'differences'),
   ];
 }
 
@@ -126,7 +113,7 @@ const relationWords = (sides: TestSides, significant: boolean, plural: string, s
     ? significant ? `the ${plural} differed` : `the ${plural} did not differ statistically significantly`
     : `the ${singular} of the first group was ${significant ? '' : 'not '}${sides === 'less' ? 'less' : 'greater'} than that of the second`;
 
-const sidesWords = (sides: TestSides) => (sides === 'two' ? 'two-sided' : `one-sided (alternative: the first group is ${sides === 'less' ? 'below' : 'above'} the second)`);
+const sidesWords = (sides: TestSides) => sidesPhrase(sides, 'the first group', 'the second');
 
 /**
  * The Interpretation of a test of two groups: a heading and a bullet for each comparison, in the style of a report ("A (M = 5.9,
@@ -134,7 +121,7 @@ const sidesWords = (sides: TestSides) => (sides === 'two' ? 'two-sided' : `one-s
  * names of the columns in bold; the methods (the test and its options in bold, Cohen's d or r, the adjustment, the Shapiro-Wilk
  * diagnostic, the software) and the references.
  */
-export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, heading: string, comparisons: 'pairs' | 'all', precision = PRECISION_DEFAULT): Interpretation {
+export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT): Interpretation {
   const t = reply.procedure === 'two_sample_t';
   const { sides, level, paired, variances, hedges } = reply.options;
   const gs = reply.results;
@@ -152,19 +139,18 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
     const e = g.estimate;
     const p = g.p;
     const relation = relationWords(sides, pUsed(g) <= ALPHA, plural, singular);
-    const pNotes = [...(t ? [] : [p.calculation]), ...(p.adjusted ? [`Holm-adjusted ${pText(p.adjusted.value)}`] : [])];
-    const pWords = `${pText(p.raw.value)}${pNotes.length > 0 ? ` (${pNotes.join('; ')})` : ''}`;
-    const ci = `${pct(level)} CI [${F(e.interval[0].value)}, ${F(e.interval[1].value)}]`;
+    const pWords = pSentence(p, !t);
+    const ci = ciText(level, e.interval, precision);
     const zeros = !t && g.zeros ? `; ${g.zeros} difference${g.zeros === 1 ? '' : 's'} equal to 0, ${g.zerosHandling ?? 'left out'}` : '';
     const dfText = g.statistic.df[0] ? `(${F(g.statistic.df[0].value)})` : '';
     const effectInterval = g.effect?.interval ? ` (${pct(level)} CI [${fine(g.effect.interval[0].value)}, ${fine(g.effect.interval[1].value)}])` : '';
-    const effect = g.effect && Number.isFinite(g.effect.value.value) ? `, ${t ? (hedges ? 'g' : 'd') : 'r'} = ${fine(g.effect.value.value)}${effectInterval}` : '';
+    const effect = g.effect && Number.isFinite(g.effect.value.value) ? `${effectText(g.effect, t ? (hedges ? 'g' : 'd') : 'r', fineDigits(precision))}${effectInterval}` : '';
     const estimateName = t ? 'mean difference' : paired ? 'pseudo-median of the differences' : 'location shift';
     return [...head, `${zeros}: ${relation} (${estimateName} = ${F(e.value.value)}, ${ci}), ${g.statistic.name}${dfText} = ${F(g.statistic.value.value)}, ${pWords}${effect}.`, ...leveneNote(g, variances, precision), ...normalityParts(g, name, precision)];
   });
 
   const methods: Rich[] = [];
-  const groupsWords = comparisons === 'all' ? 'every column was compared with every other' : 'the columns were compared in pairs: the first with the second, the third with the fourth, and so on';
+  const groupsWords = 'the first two columns of the table were compared';
   const tTest = paired ? 'a paired t test' : variances === 'student' ? "Student's t test" : variances === 'levene' ? "Welch's or Student's t test" : "Welch's t test";
   methods.push(
     t
@@ -181,14 +167,10 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
     t
       ? [effectMethods(reply, gs)]
       : paired
-        ? ['The p-values are exact below 50 pairs without ties and otherwise use the normal approximation with a continuity correction. The rank-biserial correlation r was calculated as (R+ - R-) / (R+ + R-) from the ranks used.']
-        : ['The p-values are exact below 50 values in each group without ties and otherwise use the normal approximation with a continuity correction. The rank-biserial correlation r was calculated as 2U / (n1 n2) - 1.'],
+        ? ['The p-values are exact below 50 pairs (with ties or differences equal to 0, exact conditional on the ranks) and otherwise use the normal approximation with a continuity correction. The rank-biserial correlation r was calculated as (R+ - R-) / (R+ + R-) from the ranks used.']
+        : ['The p-values are exact below 50 values in each group (with ties, exact conditional on the ranks) and otherwise use the normal approximation with a continuity correction. The rank-biserial correlation r was calculated as 2U / (n1 n2) - 1.'],
   );
-  if (reply.options.adjust === 'holm' && tested.length > 1) {
-    methods.push(r`The p-values were adjusted for the ${tested.length} comparisons by ${b("Holm's method")}, which controls the family-wise error rate, and the verdicts use the adjusted p-values.`);
-  } else if (tested.length > 1) {
-    methods.push([`The p-values were not adjusted for ${tested.length} comparisons.`]);
-  }
+  methods.push(...adjustmentMethods(reply.options.adjust === 'holm', tested.length, 'comparison'));
   return buildInterpretation({
     heading,
     items,

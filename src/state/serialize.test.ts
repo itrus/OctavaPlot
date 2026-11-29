@@ -4,6 +4,7 @@ import { formatLabelValue } from '../chart/shared/parts/labels';
 import { createExampleProject, DEFAULT_STYLE, DEFAULT_SUMMARY } from '../model/defaults';
 import type { Project } from '../model/types';
 import { AUTOSAVE_KEY, loadAutosave, parseProject, parseProjectWithNotes, stringifyProject } from './serialize';
+import { addDataTable } from './commands';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = Record<string, any>;
@@ -363,6 +364,16 @@ describe('normality tests and asterisks in the file', () => {
     expect(test).toMatchObject({ normality: false, stars: 'none' });
   });
 
+  it('keep the lognormality test as its own choice, written only when it is on, and drop one that cannot be read, with a note', () => {
+    expect(parseProject(stringifyProject(analysis('descriptive', { lognormality: true }))).analyses?.[0]).toMatchObject({ lognormality: true });
+    expect(parseProject(stringifyProject(analysis('descriptive', {}))).analyses?.[0]).not.toHaveProperty('lognormality');
+    const env: Any = JSON.parse(stringifyProject(analysis('descriptive', { lognormality: true })));
+    env.project.analyses[0].lognormality = 'yes';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0]).not.toHaveProperty('lognormality');
+    expect(notes.join(' ')).toMatch(/lognormality had an invalid value/);
+  });
+
   it('drop a value that cannot be read, with a note', () => {
     const env: Any = JSON.parse(stringifyProject(analysis('descriptive', { normality: true, stars: 'four' })));
     env.project.analyses[0].normality = 'yes';
@@ -383,7 +394,7 @@ describe('tests of two groups in the file', () => {
     const p = createExampleProject();
     return { ...p, analyses: [{ id: 'tg', name: 'Test', kind: 'twogroup' as const, dataTableId: p.dataTables[0].id, level: 0.9, precision: 5, ...(twoGroup ? { twoGroup } : {}) }] } as Project;
   };
-  const T = { procedure: 'two_sample_wilcoxon', paired: true, variances: 'levene', hedges: true, sides: 'greater', adjust: 'holm', comparisons: 'all' };
+  const T = { procedure: 'two_sample_wilcoxon', paired: true, variances: 'levene', hedges: true, sides: 'greater' };
 
   it('keep their settings and precision, or none when they were not chosen yet', () => {
     const p = withTest(T);
@@ -394,13 +405,22 @@ describe('tests of two groups in the file', () => {
   it('reset a setting that cannot be read, with a note, and refuse a test of two groups of a table that is not a column table', () => {
     const env: Any = JSON.parse(stringifyProject(withTest(T)));
     env.project.analyses[0].twoGroup.paired = 'yes';
-    env.project.analyses[0].twoGroup.comparisons = 'some';
+    env.project.analyses[0].twoGroup.sides = 'both';
     const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
-    expect(project.analyses?.[0].twoGroup).toMatchObject({ paired: false, comparisons: 'pairs', procedure: 'two_sample_wilcoxon', sides: 'greater' });
+    expect(project.analyses?.[0].twoGroup).toMatchObject({ paired: false, sides: 'two', procedure: 'two_sample_wilcoxon', hedges: true });
     expect(notes.join(' ')).toMatch(/twoGroup.paired had an invalid value/);
     const xy: Any = JSON.parse(stringifyProject(withTest(T)));
     xy.project.dataTables[0].kind = 'xy';
     expect(() => parseProject(JSON.stringify(xy))).toThrow(/column table/);
+  });
+
+  it('read a file written when the test had comparisons and Holm: the two settings are not there any more and are left out', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest(T)));
+    env.project.analyses[0].twoGroup.comparisons = 'all';
+    env.project.analyses[0].twoGroup.adjust = 'holm';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].twoGroup).toEqual(T);
+    expect(notes).toEqual([]);
   });
 
   it('read the equalVariance of a file written before the variances were a choice', () => {
@@ -410,5 +430,60 @@ describe('tests of two groups in the file', () => {
     expect(parseProject(JSON.stringify(env)).analyses?.[0].twoGroup).toMatchObject({ variances: 'student' });
     env.project.analyses[0].twoGroup.equalVariance = false;
     expect(parseProject(JSON.stringify(env)).analyses?.[0].twoGroup).toMatchObject({ variances: 'welch' });
+  });
+});
+
+describe('tests of three or more groups in the file', () => {
+  const withTest = (multiGroup?: object) => {
+    const p = createExampleProject();
+    return { ...p, analyses: [{ id: 'mg', name: 'Groups', kind: 'multigroup' as const, dataTableId: p.dataTables[0].id, level: 0.9, precision: 5, ...(multiGroup ? { multiGroup } : {}) }] } as Project;
+  };
+  const T = { procedure: 'kruskal', variances: 'welch', postHoc: 'dunn' };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest(T);
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].multiGroup).toBeUndefined();
+  });
+
+  it('reset a setting that cannot be read, or a post-test the procedure does not allow, with a note, and refuse a table that is not a column table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest(T)));
+    env.project.analyses[0].multiGroup.variances = 'equal';
+    env.project.analyses[0].multiGroup.postHoc = 'tukey';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].multiGroup).toEqual({ procedure: 'kruskal', variances: 'classic', postHoc: 'dunn' });
+    expect(notes.join(' ')).toMatch(/multiGroup.variances had an invalid value/);
+    expect(notes.join(' ')).toMatch(/multiGroup.postHoc: tukey does not go with kruskal/);
+    const xy: Any = JSON.parse(stringifyProject(withTest(T)));
+    xy.project.dataTables[0].kind = 'xy';
+    expect(() => parseProject(JSON.stringify(xy))).toThrow(/column table/);
+  });
+});
+
+describe('correlations in the file', () => {
+  const withTest = (correlation?: object) => {
+    const p = createExampleProject();
+    const xy = addDataTable('xy', 'xy', { sample: true })(p);
+    return { ...xy, analyses: [{ id: 'co', name: 'Correlation', kind: 'correlation' as const, dataTableId: 'xy', level: 0.9, precision: 5, ...(correlation ? { correlation } : {}) }] } as Project;
+  };
+  const T = { method: 'kendall', sides: 'less', adjust: 'holm', pairs: 'all' };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest(T);
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].correlation).toBeUndefined();
+  });
+
+  it('reset a setting that cannot be read, with a note, and keep a correlation of every variable of a column table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest(T)));
+    env.project.analyses[0].correlation.method = 'cosine';
+    env.project.analyses[0].correlation.sides = 'both';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].correlation).toEqual({ method: 'pearson', sides: 'two', adjust: 'holm', pairs: 'all' });
+    expect(notes.join(' ')).toMatch(/correlation.method had an invalid value/);
+    // A column table is correlated all against all.
+    const column: Any = JSON.parse(stringifyProject(withTest(T)));
+    column.project.analyses[0].dataTableId = column.project.dataTables[0].id;
+    expect(parseProject(JSON.stringify(column)).analyses?.[0]).toMatchObject({ kind: 'correlation' });
   });
 });

@@ -1,10 +1,11 @@
 import { type ChartStart, CHART_PX_MAX, CHART_PX_MIN, DEFAULT_CHART_HEIGHT_PX, DEFAULT_CHART_WIDTH_PX } from '../model/defaults';
 import type { DecimalSeparator, StarsConvention } from '../model/types';
 import { isPrecision, PRECISION_DEFAULT } from '../model/inference/report';
+import { isStarsConvention } from '../model/inference/display';
 
 export type ExportFormat = 'png' | 'svg' | 'pdf';
 
-/** Resolutions offered for the PNG of a layout page: the only PNG with a resolution to choose (a graph's PNG is at its own size). */
+/** Resolutions offered for a PNG (a graph, a layout page, a batch); 96 dpi is the size of a graph on screen. */
 export const EXPORT_DPI_CHOICES = [300, 600, 1200] as const;
 export type ExportDpi = (typeof EXPORT_DPI_CHOICES)[number];
 
@@ -77,7 +78,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     decimalSeparator: r.decimalSeparator === 'point' || r.decimalSeparator === 'comma' ? r.decimalSeparator : d.decimalSeparator,
     defaultChartWidthPx: px(r.defaultChartWidthPx, d.defaultChartWidthPx),
     defaultChartHeightPx: px(r.defaultChartHeightPx, d.defaultChartHeightPx),
-    statsStars: r.statsStars === 'none' || r.statsStars === 'four' || r.statsStars === 'three' ? r.statsStars : d.statsStars,
+    statsStars: isStarsConvention(r.statsStars) ? r.statsStars : d.statsStars,
     statsPrecision: isPrecision(r.statsPrecision) ? r.statsPrecision : d.statsPrecision,
     newGraphBackground: r.newGraphBackground === 'transparent' || r.newGraphBackground === 'white' ? r.newGraphBackground : d.newGraphBackground,
   };

@@ -64,7 +64,7 @@ describe('interpretation', () => {
     const { results } = interpretation(read(T_REPLY), LABELS);
     expect(results.map((block) => plain(block.heading))).toEqual(['One-sample t test']);
     expect(results[0].items.map(plain)).toEqual([
-      'Drug 1 (n = 10): the mean was not statistically significantly different from the test value of 0 (M = 0.75, SD = 1.789, 95% CI [-0.5298, 2.03]), t(9) = 1.33, p = .218 (Holm-adjusted p = .218), d = 0.419. Shapiro-Wilk test: normality W = 0.926, p = .408.',
+      'Drug 1 (n = 10): the mean was not statistically significantly different from the test value of 0 (M = 0.75, SD = 1.789, 95% CI [-0.5298, 2.03]), t(9) = 1.326, p = .218 (Holm-adjusted p = .218), d = 0.419. Shapiro-Wilk test: normality W = 0.926, p = .408.',
       'Drug 2 (n = 10): the mean was different from the test value of 0 (M = 2.33, SD = 2.002, 95% CI [0.8977, 3.762]), t(9) = 3.68, p = .005 (Holm-adjusted p = .010), d = 1.16. Shapiro-Wilk test: normality W = 0.919, p = .351.',
       'One value (n = 1): no test, because the t test needs at least 2 values.',
     ]);
@@ -81,7 +81,7 @@ describe('interpretation', () => {
     expect(text).toMatch(/^The mean of each column was compared with the test value of 0 using a two-sided one-sample t test, with 95% confidence intervals\./);
     expect(text).toContain("Cohen's d was calculated as the difference between the mean and the test value divided by the standard deviation.");
     expect(text).toContain("adjusted for the 2 columns tested by Holm's method, which controls the family-wise error rate");
-    expect(text).toContain('The Shapiro-Wilk test was used as a normality diagnostic, on the values and on their logarithms (lognormality).');
+    expect(text).toContain('The Shapiro-Wilk test was used as a normality diagnostic, on the values.');
     expect(text).toMatch(/Analyses were performed through OctavaPlot using R version 4\.6\.0 \[1\] and the rstatix package version 1\.1\.0 \[2\]\.$/);
     // The values of Options are bold: the test value, the sides, the confidence level, the adjustment.
     expect(methods.filter((s) => typeof s !== 'string')).toEqual([{ bold: '0' }, { bold: 'two-sided' }, { bold: '95%' }, { bold: "Holm's method" }]);
@@ -108,7 +108,7 @@ describe('interpretation', () => {
       'Drug 1 (n = 10; 1 value equal to 0, ranked with the others, adding nothing to V (Pratt)): the location was not greater than the test value of 0 (pseudo-median = 0.7, 95% CI [-0.25, ∞]), V = 36, p = .201 (exact, conditional on the ranks), r = 0.333. Shapiro-Wilk test: normality W = 0.926, p = .408.',
       'Drug 2 (n = 10): the location was greater than the test value of 0 (pseudo-median = 2.25, 95% CI [0.95, ∞]), V = 53.5, p = .003 (exact, conditional on the ranks), r = 0.945. Shapiro-Wilk test: normality W = 0.919, p = .351.',
     ]);
-    expect(plain(w.methods)).toContain('The p-values were not adjusted for testing 2 columns.');
+    expect(plain(w.methods)).toContain('The p-values were not adjusted for the 2 columns tested.');
     expect(plain(w.methods)).toContain('The rank-biserial correlation r was calculated as (R+ - R-) / (R+ + R-) from the ranks used.');
   });
 });

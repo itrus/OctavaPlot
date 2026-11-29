@@ -1,9 +1,11 @@
 import { analysisColumns } from '../project/analysis';
 import type { Sheet, SheetRow } from '../project/resultSheet';
 import type { DataTable, Id, StarsConvention } from '../types';
-import { readNormality, readNum, type NormalityResult, type RNum } from './rReply';
+import { STATS_PROTOCOL, ShapeError, readNormality, readNum, type NormalityResult, type RNum } from './rReply';
+import { isObj } from '../../util/isObj';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
-import { normalityNote, normalityRows } from './normality';
+import { scriptNames, shapiroHeader } from './rScript';
+import { hasLognormality, normalityNote, normalityRows } from './normality';
 import { blankRow, fineDigits, fmt, pct, PRECISION_DEFAULT } from './report';
 
 /**
@@ -60,9 +62,9 @@ export function descriptiveInput(table: DataTable): DescriptiveInput {
 }
 
 /** The request of protocol 1 (null when the table has no column). */
-export function descriptiveRequest(input: DescriptiveInput, level: number, normality: boolean) {
+export function descriptiveRequest(input: DescriptiveInput, level: number, normality: boolean, lognormality: boolean) {
   if (input.columns.length === 0) return null;
-  return { protocol: 1, procedure: 'descriptive', options: { level, normality }, input: { design: 'columns', groups: input.columns.map((c) => ({ id: c.id, values: c.values })) } };
+  return { protocol: STATS_PROTOCOL, procedure: 'descriptive', options: { level, normality, lognormality }, input: { design: 'columns', groups: input.columns.map((c) => ({ id: c.id, values: c.values })) } };
 }
 export type DescriptiveRequest = NonNullable<ReturnType<typeof descriptiveRequest>>;
 
@@ -75,15 +77,13 @@ export interface DescriptiveReply {
   provenance: { r?: string; platform?: string; stats?: string; time?: string };
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** The reply of R, or what this version cannot read of it. */
 export function readDescriptiveReply(reply: unknown): { ok: true; reply: DescriptiveReply } | { ok: false; error: string } {
   try {
-    if (!isObj(reply) || reply.procedure !== 'descriptive' || !Array.isArray(reply.results)) throw new Error('the reply');
+    if (!isObj(reply) || reply.procedure !== 'descriptive' || !Array.isArray(reply.results)) throw new ShapeError('the reply');
     const level = isObj(reply.options) && typeof reply.options.level === 'number' ? reply.options.level : 0.95;
     const results = reply.results.map((g, i) => {
-      if (!isObj(g) || typeof g.id !== 'string' || !isObj(g.stats)) throw new Error(`results[${i}]`);
+      if (!isObj(g) || typeof g.id !== 'string' || !isObj(g.stats)) throw new ShapeError(`results[${i}]`);
       const stats: Record<string, RNum> = {};
       for (const [k, v] of Object.entries(g.stats)) stats[k] = readNum(v, `results[${i}].stats.${k}`);
       return {
@@ -101,7 +101,8 @@ export function readDescriptiveReply(reply: unknown): { ok: true; reply: Descrip
       reply: { level, normality: isObj(reply.options) && reply.options.normality === true, results, output: str(reply.output) ?? '', provenance: { r: str(p.r), platform: str(p.platform), stats: str(packages.stats), time: str(p.time) } },
     };
   } catch (e) {
-    return { ok: false, error: `This version cannot read ${e instanceof Error ? e.message : 'the reply'} of R's reply.` };
+    if (e instanceof ShapeError) return { ok: false, error: `This version cannot read ${e.message} of the reply.` };
+    throw e;
   }
 }
 
@@ -125,10 +126,9 @@ export function descriptiveSheet(reply: DescriptiveReply, labels: Record<Id, str
         exact: reply.results.map((g) => exact(g.stats[r.key] ?? (r.key === 'n' ? { value: 0 } : undefined), r.percent)),
       };
     }),
-    // The Shapiro-Wilk tests, of the values and of their logarithms, when they were asked for.
-    ...(reply.normality
-      ? [blankRow('gapN', reply.results.length), ...normalityRows(reply.results, 'normality', convention, precision), blankRow('gapL', reply.results.length), ...normalityRows(reply.results, 'lognormality', convention, precision)]
-      : []),
+    // The Shapiro-Wilk tests, of the values and of their logarithms (each asked for on its own).
+    ...(reply.normality ? [blankRow('gapN', reply.results.length), ...normalityRows(reply.results, 'normality', convention, precision)] : []),
+    ...(hasLognormality(reply.results) ? [blankRow('gapL', reply.results.length), ...normalityRows(reply.results, 'lognormality', convention, precision)] : []),
     ],
   };
 }
@@ -180,10 +180,12 @@ export function descriptiveInterpretation(reply: DescriptiveReply, labels: Recor
 export function descriptiveRScript(request: DescriptiveRequest, labels: Record<Id, string>, geometric = false): string {
   const q = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
   const tail = 1 - (1 - request.options.level) / 2;
+  const { names, note } = scriptNames(request.input.groups.map((g) => g.id), labels);
   return [
     '# OctavaPlot: descriptive statistics of each column, in base R. Empty and excluded cells are left out.',
+    ...note,
     'groups <- list(',
-    ...request.input.groups.map((g, i, all) => `  ${q(labels[g.id] ?? g.id)} = c(${g.values.map(String).join(', ')})${i < all.length - 1 ? ',' : ''}`),
+    ...request.input.groups.map((g, i, all) => `  ${q(names[g.id])} = c(${g.values.map(String).join(', ')})${i < all.length - 1 ? ',' : ''}`),
     ')',
     '',
     'describe <- function(x) {',
@@ -215,14 +217,14 @@ export function descriptiveRScript(request: DescriptiveRequest, labels: Record<I
     '',
     'result <- do.call(cbind, lapply(groups, describe))',
     'print(formatC(result, digits = 8, format = "g"), quote = FALSE)',
-    ...(request.options.normality
+    ...(request.options.normality || request.options.lognormality
       ? [
           '',
-          '# Shapiro-Wilk test of normality of each column (3 to 5000 values), and of the logarithms of its values (lognormality; all values above 0), for information only.',
+          shapiroHeader(request.options, 'each column'),
           'for (name in names(groups)) {',
           '  x <- groups[[name]]',
-          '  if (length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name, "\\n"); print(shapiro.test(x)) }',
-          '  if (all(x > 0) && length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name, ", logarithms\\n"); print(shapiro.test(log(x))) }',
+          ...(request.options.normality ? ['  if (length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name, "\\n"); print(shapiro.test(x)) }'] : []),
+          ...(request.options.lognormality ? ['  if (all(x > 0) && length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name, ", logarithms\\n"); print(shapiro.test(log(x))) }'] : []),
           '}',
         ]
       : []),

@@ -24,7 +24,17 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
   {
     kind: 'twogroup',
     label: 'Test of two groups',
-    description: 'Compares two columns of a column table, A vs B, C vs D and so on: the t test (Welch\'s or Student\'s, with Cohen\'s d or Hedges\' g) or the Wilcoxon (Mann-Whitney) test, independent or paired, with confidence intervals, calculated by R (rstatix).',
+    description: 'Compares the first two columns of a column table: the t test (Welch\'s or Student\'s, with Cohen\'s d or Hedges\' g) or the Wilcoxon (Mann-Whitney) test, independent or paired, with confidence intervals, calculated by R (rstatix).',
+  },
+  {
+    kind: 'multigroup',
+    label: 'Test of three or more groups',
+    description: "Compares every column of a column table: one-way ANOVA (classic or Welch's, with eta squared) or the Kruskal-Wallis test, then Tukey HSD, Games-Howell, pairwise t tests or Dunn's test for every pair of groups. Calculated by R (rstatix).",
+  },
+  {
+    kind: 'correlation',
+    label: 'Correlation',
+    description: "Correlates the X column of an XY table with each Y series, or every column, or series, with every other (a matrix, for column, grouped and XY tables): Pearson's r (with r squared and a confidence interval), Spearman's rho (with an approximate interval) or Kendall's tau, with the p-value, one- or two-sided. Calculated by R (rstatix).",
   },
   {
     kind: 'survival',
@@ -44,11 +54,11 @@ export const analysisTypeInfo = (kind: AnalysisKind): AnalysisTypeInfo => ANALYS
 export const analysisApplies = (kind: TableKind): boolean => kind === 'column' || kind === 'xy' || kind === 'grouped';
 
 /**
- * Whether an analysis of this kind can be made of a table of this type: a curve fit needs the X and Y of an XY table, a
- * survival summary a survival table, a one-sample test or a test of two groups a column table (one sample in each column).
+ * Whether an analysis of this kind can be made of a table of this type: a curve fit needs the X and Y of an XY table, a correlation an XY, column or grouped table, a
+ * survival summary a survival table, a one-sample test or a test of two or more groups a column table (one sample in each column).
  */
 export const analysisKindApplies = (analysis: AnalysisKind, table: TableKind): boolean =>
-  analysis === 'curvefit' ? table === 'xy' : analysis === 'survival' ? table === 'survival' : analysis === 'onesample' || analysis === 'twogroup' ? table === 'column' : analysisApplies(table);
+  analysis === 'curvefit' ? table === 'xy' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'survival' ? table === 'survival' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' : analysisApplies(table);
 
 export const analysesOf = (p: Pick<Project, 'analyses'>): Analysis[] => p.analyses ?? [];
 

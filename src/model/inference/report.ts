@@ -1,4 +1,6 @@
 import type { SheetRow } from '../project/resultSheet';
+import type { StarsConvention, TestSides } from '../types';
+import { stars } from './display';
 import type { RInterval, RNum } from './rReply';
 
 /**
@@ -45,7 +47,48 @@ export const ALPHA = 0.05;
 export const pUsed = (g: { p?: { raw: RNum; adjusted?: RNum } }): number => g.p?.adjusted?.value ?? g.p?.raw.value ?? NaN;
 
 /** The sides of a test as the sheet words them. */
-export const SIDE_WORDS = { two: 'two-sided', less: 'one-sided, less', greater: 'one-sided, greater' } as const;
+const SIDE_WORDS = { two: 'two-sided', less: 'one-sided, less', greater: 'one-sided, greater' } as const;
 
 /** A blank row of a results sheet, one empty cell for each column (the gap between groups of rows). */
 export const blankRow = (key: string, columns: number): SheetRow => ({ key, label: '', cells: Array.from({ length: columns }, () => ''), blank: true });
+
+/** A row of a results sheet: the cell of each column (the screen) and its exact value (the copy). */
+export type RowFn<T> = (key: string, label: string, cell: (g: T) => string, full?: (g: T) => string, more?: Partial<SheetRow>) => SheetRow;
+
+/** The row and gap builders of a sheet with one column for each of `items`. */
+export function sheetRows<T>(items: readonly T[]): { row: RowFn<T>; gap: (key: string) => SheetRow } {
+  return {
+    row: (key, label, cell, full = cell, more = {}) => ({ key, label, cells: items.map((g) => cell(g)), exact: items.map((g) => full(g)), ...more }),
+    gap: (key) => blankRow(key, items.length),
+  };
+}
+
+/** The rows of the P value of every test: raw, Holm-adjusted when asked, the asterisks, and how a Wilcoxon p was calculated. */
+export function pRows<T extends { p?: { raw: RNum; adjusted?: RNum; calculation: string } }>(
+  row: RowFn<T>,
+  o: { sides: TestSides; holm: boolean; convention: StarsConvention; calculation: boolean },
+): SheetRow[] {
+  return [
+    row('p', `P value (${SIDE_WORDS[o.sides]})`, (g) => (g.p ? pCell(g.p.raw.value) : ''), (g) => exact(g.p?.raw)),
+    ...(o.holm ? [row('padj', 'P value, Holm-adjusted', (g) => (g.p?.adjusted ? pCell(g.p.adjusted.value) : ''), (g) => exact(g.p?.adjusted))] : []),
+    ...(o.convention === 'none' ? [] : [row('stars', `P value summary${o.holm ? ' (adjusted)' : ''}`, (g) => (g.p ? stars(pUsed(g), o.convention) : ''))]),
+    ...(o.calculation ? [row('calc', 'Calculation of P', (g) => g.p?.calculation ?? '')] : []),
+  ];
+}
+
+/** The p-value of a bullet: then in one bracket how it was calculated (Wilcoxon) and the adjusted p-value. */
+export function pSentence(p: { raw: RNum; adjusted?: RNum; calculation: string }, withCalculation: boolean): string {
+  const notes = [...(withCalculation ? [p.calculation] : []), ...(p.adjusted ? [`Holm-adjusted ${pText(p.adjusted.value)}`] : [])];
+  return `${pText(p.raw.value)}${notes.length > 0 ? ` (${notes.join('; ')})` : ''}`;
+}
+
+/** The interval of a bullet: "95% CI [a, b]". */
+export const ciText = (level: number, interval: RInterval, digits: number): string => `${pct(level)} CI [${fmt(interval[0].value, digits)}, ${fmt(interval[1].value, digits)}]`;
+
+/** The effect size of a bullet: ", d = 1.44", or nothing when R gave none or it is not a number (a SD of 0). */
+export const effectText = (effect: { value: RNum } | undefined, label: string, digits: number): string =>
+  effect && Number.isFinite(effect.value.value) ? `, ${label} = ${fmt(effect.value.value, digits)}` : '';
+
+/** The sides of a test in the methods: "two-sided" or "one-sided (alternative: the mean is below 3.5)". */
+export const sidesPhrase = (sides: TestSides, subject: string, reference: string): string =>
+  sides === 'two' ? 'two-sided' : `one-sided (alternative: ${subject} is ${sides === 'less' ? 'below' : 'above'} ${reference})`;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkStatsServer, fetchStatsBenchmark, fetchStatsVersion, parseStatsBenchmark, parseStatsVersion, pingStatsServer } from './statsServer';
+import { checkStatsServer, fetchStatsBenchmark, fetchStatsVersion, parseStatsBenchmark, parseStatsVersion, pingStatsServer, postStatsRun } from './statsServer';
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -159,5 +159,50 @@ describe('fetchStatsVersion', () => {
     }
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
     await expect(fetchStatsVersion()).resolves.toBeNull();
+  });
+});
+
+describe('postStatsRun: what the message says when the test cannot be run', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const message = async (answer: () => Response | Promise<Response>, timeoutMs?: number, signal?: AbortSignal) => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer()));
+    const run = await postStatsRun({ protocol: 1 }, signal, timeoutMs);
+    return run.ok ? 'ok' : run.message;
+  };
+
+  it('returns the reply of R as it came', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, { status: 'ok' })));
+    await expect(postStatsRun({ protocol: 1 })).resolves.toEqual({ ok: true, reply: { status: 'ok' } });
+  });
+
+  it('says that R is not reachable when the network fails', async () => {
+    expect(await message(() => { throw new TypeError('Failed to fetch'); })).toBe('The statistics server (R) is not reachable. It may be switched off, or the connection may be down.');
+  });
+
+  it('says that R is not answering, with the status, when the server in front of it answers with an error of its own (Vite or Caddy with R off)', async () => {
+    for (const status of [500, 502, 503, 504]) {
+      expect(await message(() => new Response('', { status }))).toBe(`The statistics server (R) is not answering (HTTP ${status}). It may be switched off or restarting.`);
+    }
+    expect(await message(() => new Response('<html>Bad gateway</html>', { status: 502 }))).toMatch(/not answering \(HTTP 502\)/);
+  });
+
+  it('says that R took too long, with the seconds, when the timeout gives up; and that the run was stopped when the caller aborts', async () => {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    })));
+    const slow = await postStatsRun({}, undefined, 20);
+    expect(slow).toEqual({ ok: false, message: 'R did not answer within 0 seconds. The statistics server may be busy.' });
+    const caller = new AbortController();
+    const pending = postStatsRun({}, caller.signal, 60_000);
+    caller.abort();
+    expect(await pending).toEqual({ ok: false, message: 'The run was stopped.' });
+  });
+
+  it('keeps R\'s own words when R answers with an error: it could not finish (5xx) or refused (4xx), and the protocol 409', async () => {
+    const body = { status: 'failed', errors: [{ code: 'busy', message: 'try later' }] };
+    expect(await message(() => reply(503, body))).toBe('R could not finish the test (HTTP 503). R said: try later');
+    expect(await message(() => reply(400, { errors: [{ code: 'procedure', message: 'unknown procedure' }] }))).toBe('The R server refused the test (HTTP 400). R said: unknown procedure');
+    expect(await message(() => reply(409, { errors: [{ code: 'protocol', message: 'reload' }] }))).toMatch(/another version of the protocol: reload the page\. R said: reload/);
+    expect(await message(() => new Response('not json', { status: 200 }))).toBe('The answer of the R server could not be read.');
   });
 });

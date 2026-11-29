@@ -26,13 +26,13 @@ interface Props {
 
 /**
  * Exports the picked graphs as one ZIP: the format (the setting of the single export), the files that will be in it, and what
- * cannot be exported. A PNG is at the size of its graph. The warnings and fonts of the report of a single graph are not repeated
+ * cannot be exported. A PNG is at the resolution of Settings. The warnings and fonts of the report of a single graph are not repeated
  * here: open a graph and its Export to see them.
  */
 export function BatchExportDialog({ project, ids, state, onExport, onClose }: Props) {
   const { settings, updateSettings } = usePreferences();
   const format: BatchFormat = settings.exportFormat;
-  const plan = useMemo(() => planBatch(project, ids, format, settings.timestampExports), [project, ids, format, settings.timestampExports]);
+  const plan = useMemo(() => planBatch(project, ids, format, settings.timestampExports, undefined, settings.exportDpi), [project, ids, format, settings.timestampExports, settings.exportDpi]);
   const busy = isBusy(state);
   const reason = plan.tooBig.length > 0 ? `More than the browser can make: ${plan.tooBig.join('; ')}. Make those graphs smaller, or choose SVG.` : plan.items.length === 0 ? 'There is no graph to export.' : null;
 
@@ -45,7 +45,7 @@ export function BatchExportDialog({ project, ids, state, onExport, onClose }: Pr
       onClose={onClose}
       wide
     >
-      <Field label="Format" hint="One file for each graph, all in one ZIP file. A PNG is at the size of its graph on screen.">
+      <Field label="Format" hint="One file for each graph, all in one ZIP file. A PNG is at the resolution of Settings ({settings.exportDpi} dpi).">
         <span className="switch-group" role="group" aria-label="Export format">
           {FORMATS.map(([value, label]) => (
             <button key={value} className={`switch${format === value ? ' on' : ''}`} aria-pressed={format === value} onClick={() => updateSettings({ exportFormat: value })}>

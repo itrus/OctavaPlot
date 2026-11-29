@@ -8,7 +8,7 @@ const input = (label: string) => ({ refusal: null, columns: [{ id: 'g1', label, 
 
 describe('oneSampleRScript', () => {
   it('has the data under the names of the table, and the rstatix calls the server makes, with the same options', () => {
-    const request = oneSampleRequest({ ...DEFAULT_ONE_SAMPLE_TEST, mu: 0.5, sides: 'less', adjust: 'holm' }, 0.9, input('Drug 1'), true);
+    const request = oneSampleRequest({ ...DEFAULT_ONE_SAMPLE_TEST, mu: 0.5, sides: 'less', adjust: 'holm' }, 0.9, input('Drug 1'), true, true);
     const script = oneSampleRScript(request, { g1: 'Drug 1' }, 'Sleep');
     expect(script).toContain('library(rstatix)');
     expect(script).toContain('column = c(rep("Drug 1", 10))');
@@ -19,7 +19,7 @@ describe('oneSampleRScript', () => {
   });
 
   it('runs the Wilcoxon test as the server does, with its rank-biserial r', () => {
-    const request = oneSampleRequest({ ...DEFAULT_ONE_SAMPLE_TEST, procedure: 'wilcoxon_signed_rank' }, 0.95, input('A'), false);
+    const request = oneSampleRequest({ ...DEFAULT_ONE_SAMPLE_TEST, procedure: 'wilcoxon_signed_rank' }, 0.95, input('A'), false, false);
     const script = oneSampleRScript(request, { g1: 'A' }, 'T');
     expect(script).toContain('wilcox_test(value ~ 1, mu = 0, alternative = "two.sided", conf.level = 0.95, detailed = TRUE)');
     expect(script).toContain('rank_biserial <- function(x, mu)');
@@ -27,7 +27,7 @@ describe('oneSampleRScript', () => {
   });
 
   it('writes a name with quotes or a backslash as a valid R string', () => {
-    const request = oneSampleRequest(DEFAULT_ONE_SAMPLE_TEST, 0.95, input('a "b" \\ c'), false);
+    const request = oneSampleRequest(DEFAULT_ONE_SAMPLE_TEST, 0.95, input('a "b" \\ c'), false, false);
     expect(oneSampleRScript(request, { g1: 'a "b" \\ c' }, 'T')).toContain('rep("a \\"b\\" \\\\ c", 10)');
   });
 });
@@ -37,7 +37,7 @@ describe('twoGroupRScript', () => {
   const labels = { g1: 'Drug 1', g2: 'Drug 2' };
 
   it('has the comparisons under the names of the table, and the rstatix calls the server makes, with the same options', () => {
-    const request = twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, variances: 'student', hedges: false, sides: 'less', adjust: 'holm' }, 0.9, [comparison], true);
+    const request = twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, variances: 'student', hedges: false, sides: 'less' }, 0.9, [comparison], true, true);
     const script = twoGroupRScript(request!, labels, 'Sleep');
     expect(script).toContain('library(rstatix)');
     expect(script).toContain('"Drug 1 vs Drug 2" = list(a = c(0.7, -1.6, -0.2, -1.2, -0.1, 3.4, 3.7, 0.8, 0, 2), b = c(1.9, 0.8, 1.1, 0.1, -0.1, 4.4, 5.5, 1.6, 4.6, 3.4))');
@@ -46,12 +46,12 @@ describe('twoGroupRScript', () => {
     expect(script).toContain('cohens_d(data, value ~ group, paired = FALSE, var.equal = equal, hedges.correction = FALSE)');
     expect(script).toContain('levene_test(data, value ~ group)');
     expect(script).toContain('d_interval <- function(d, kind, n1, n2, level)');
-    expect(script).toContain('adjust_pvalue(tests, method = "holm")');
+    expect(script).not.toContain('adjust_pvalue');
     expect(script).toContain('shapiro.test(log(x))');
   });
 
   it('chooses the test by Levene\'s test when asked, and has Hedges\' g with its correction', () => {
-    const script = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, variances: 'levene', hedges: true }, 0.95, [comparison], false)!, labels, 'Sleep');
+    const script = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, variances: 'levene', hedges: true }, 0.95, [comparison], false, false)!, labels, 'Sleep');
     expect(script).toContain('equal <- levene$p > 0.05');
     expect(script).toContain('hedges.correction = TRUE');
     expect(script).toContain('j <- 1 - 3 / (4 * (length(cmp$a) + length(cmp$b) - 2) - 1)');
@@ -59,13 +59,13 @@ describe('twoGroupRScript', () => {
   });
 
   it('pairs the values for a paired test, and the Wilcoxon tests have the rank-biserial r of the server', () => {
-    const paired = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, paired: true }, 0.95, [comparison], true)!, labels, 'Sleep');
+    const paired = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, paired: true }, 0.95, [comparison], true, true)!, labels, 'Sleep');
     expect(paired).toContain('paired = TRUE');
     expect(paired).toContain('differences');
-    const unpaired = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, procedure: 'two_sample_wilcoxon' }, 0.95, [comparison], false)!, labels, 'Sleep');
+    const unpaired = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, procedure: 'two_sample_wilcoxon' }, 0.95, [comparison], false, false)!, labels, 'Sleep');
     expect(unpaired).toContain('wilcox_test(data, value ~ group, paired = FALSE, alternative = "two.sided"');
     expect(unpaired).toContain('rank.biserial = 2 * test$statistic / (length(cmp$a) * length(cmp$b)) - 1');
-    const signed = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, procedure: 'two_sample_wilcoxon', paired: true }, 0.95, [comparison], false)!, labels, 'Sleep');
+    const signed = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, procedure: 'two_sample_wilcoxon', paired: true }, 0.95, [comparison], false, false)!, labels, 'Sleep');
     expect(signed).toContain('(sum(r[s > 0]) - sum(r[s < 0])) / (sum(r[s > 0]) + sum(r[s < 0]))');
   });
 });

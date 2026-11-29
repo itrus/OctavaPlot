@@ -24,6 +24,16 @@ export function r(strings: TemplateStringsArray, ...values: Array<string | numbe
   return out;
 }
 
+/** The sentence of the methods about the adjustment of the p-values of `tested` columns or comparisons; none when only one was tested. */
+export function adjustmentMethods(holm: boolean, tested: number, unit: 'column' | 'comparison' | 'series'): Rich[] {
+  if (tested < 2) return [];
+  return [
+    holm
+      ? r`The p-values were adjusted for the ${tested} ${unit === 'series' ? 'series' : `${unit}s`} tested by ${b("Holm's method")}, which controls the family-wise error rate, and the verdicts use the adjusted p-values.`
+      : [`The p-values were not adjusted for the ${tested} ${unit === 'series' ? 'series' : `${unit}s`} tested.`],
+  ];
+}
+
 /** Rich texts one after the other, a space between. */
 const joinRich = (parts: ReadonlyArray<Rich>): Rich => parts.flatMap((p, i) => (i === 0 ? p : [' ', ...p]));
 
@@ -98,6 +108,9 @@ function softwareMethods(sw: Software, usesRstatix: boolean): { sentence: string
 export function buildInterpretation(p: {
   heading: string;
   items: Rich[];
+  /** More blocks of results before and after the main one (a test of several groups: the groups, the test, the post-test). */
+  before?: ReadonlyArray<{ heading: string; items: Rich[] }>;
+  after?: ReadonlyArray<{ heading: string; items: Rich[] }>;
   /** Every group that may have Shapiro-Wilk results, for the sentence of the methods about them. */
   tested: ReadonlyArray<{ normality?: NormalityResult; lognormality?: NormalityResult }>;
   methods: Rich[];
@@ -107,7 +120,7 @@ export function buildInterpretation(p: {
   const software = softwareMethods(p.software, p.usesRstatix);
   const methods = [...p.methods, ...normalityMethods(p.tested).map((s): Rich => [s]), [software.sentence]];
   return {
-    results: [{ heading: [b(p.heading)], items: p.items }],
+    results: [...(p.before ?? []), { heading: p.heading, items: p.items }, ...(p.after ?? [])].map((block) => ({ heading: [b(block.heading)], items: block.items })),
     methods: joinRich(methods),
     references: software.references,
   };

@@ -1,18 +1,19 @@
 import type { Analysis, DataTable, Id, TestSides, TwoGroupProcedure, TwoGroupTest } from '../types';
+import { scanColumn } from './columns';
+import { STATS_PROTOCOL } from './rReply';
 
 /**
  * The input of a test of two groups, and the request sent to R (protocol 1). What is sent and what it means:
- * - the comparisons of the columns of a column table, by their IDs, each with the values of the two groups; the names stay
- *   in the browser. A comparison is of two columns: A vs B, C vs D and so on, or every column against every other;
+ * - the first two columns of a column table are the two groups, by their IDs, with their values; the names stay in the
+ *   browser. The other columns are not used, and the notes with the results say so;
  * - independent groups: each value is an independent unit; an empty or excluded value is left out;
  * - paired groups: the values of a row of the two columns are one pair; a pair with a value empty or excluded in either
  *   column is left out whole, and the pairs left out are counted and shown with the results.
  * Other table kinds are refused with a reason, never guessed.
  */
 
-const PROTOCOL = 1;
 
-export const DEFAULT_TWO_GROUP_TEST: TwoGroupTest = { procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two', adjust: 'none', comparisons: 'pairs' };
+export const DEFAULT_TWO_GROUP_TEST: TwoGroupTest = { procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two' };
 
 /** The procedures, with the rstatix function that runs each (it calls R's own stats function). */
 export const TWO_GROUP_INFO: Record<TwoGroupProcedure, { label: string; about: string; rstatix: string; stats: string }> = {
@@ -51,39 +52,30 @@ export interface TwoGroupComparison {
 
 export interface TwoGroupInput {
   columns: TwoGroupColumn[];
+  /** The names of the columns after the first two, which are not compared. */
+  unused: string[];
   /** Why this table cannot be compared; null when it can. */
   refusal: string | null;
 }
 
 export function twoGroupInput(table: DataTable): TwoGroupInput {
   if (table.kind !== 'column') {
-    return { columns: [], refusal: 'A test of two groups needs a column table: each column holds the values of one group.' };
+    return { columns: [], unused: [], refusal: 'A test of two groups needs a column table: each column holds the values of one group.' };
   }
   const columns = table.groups.map((g): TwoGroupColumn => {
-    const last = g.observations.reduce((at, o, i) => (o.value !== null ? i : at), -1);
-    const cells = g.observations.slice(0, last + 1);
-    return {
-      id: g.id,
-      label: g.name,
-      cells: cells.map((o) => (o.value !== null && !o.excluded && Number.isFinite(o.value) ? o.value : null)),
-      missing: cells.filter((o) => o.value === null).length,
-      excluded: cells.filter((o) => o.value !== null && o.excluded).length,
-    };
+    const { cells, missing, excluded } = scanColumn(g);
+    return { id: g.id, label: g.name, cells, missing, excluded };
   });
-  if (columns.length < 2) return { columns, refusal: 'A test of two groups needs at least 2 columns to compare.' };
-  if (columns.every((c) => c.cells.every((v) => v === null))) return { columns, refusal: 'The table has no values to compare.' };
-  return { columns, refusal: null };
+  const unused = columns.slice(2).map((c) => c.label);
+  if (columns.length < 2) return { columns, unused, refusal: 'A test of two groups needs at least 2 columns to compare.' };
+  if (columns.every((c) => c.cells.every((v) => v === null))) return { columns, unused, refusal: 'The table has no values to compare.' };
+  return { columns, unused, refusal: null };
 }
 
-/** The comparisons of the columns: A vs B, C vs D and so on (a last column with no partner is not compared), or every pair. */
-export function twoGroupComparisons(input: TwoGroupInput, test: Pick<TwoGroupTest, 'paired' | 'comparisons'>): TwoGroupComparison[] {
+/** The comparison of the first two columns (none when the table has fewer): one comparison, in a list as the request has it. */
+export function twoGroupComparisons(input: TwoGroupInput, test: Pick<TwoGroupTest, 'paired'>): TwoGroupComparison[] {
   const cols = input.columns;
-  const pairs: Array<[TwoGroupColumn, TwoGroupColumn]> = [];
-  if (test.comparisons === 'all') {
-    for (let i = 0; i < cols.length; i += 1) for (let j = i + 1; j < cols.length; j += 1) pairs.push([cols[i], cols[j]]);
-  } else {
-    for (let i = 0; i + 1 < cols.length; i += 2) pairs.push([cols[i], cols[i + 1]]);
-  }
+  const pairs: Array<[TwoGroupColumn, TwoGroupColumn]> = cols.length >= 2 ? [[cols[0], cols[1]]] : [];
   return pairs.map(([a, b]): TwoGroupComparison => {
     const rows = Math.max(a.cells.length, b.cells.length);
     const side = (c: TwoGroupColumn, values: number[]) => ({ id: c.id, label: c.label, values, missing: c.missing, excluded: c.excluded });
@@ -105,13 +97,13 @@ export function twoGroupComparisons(input: TwoGroupInput, test: Pick<TwoGroupTes
   });
 }
 
-/** The request of protocol 1 (null when there is no comparison to make). */
-export function twoGroupRequest(test: TwoGroupTest, level: number, comparisons: TwoGroupComparison[], normality: boolean) {
+/** The request of protocol 1 (null when there is no comparison to make); the server accepts several comparisons, the browser sends one. */
+export function twoGroupRequest(test: TwoGroupTest, level: number, comparisons: TwoGroupComparison[], normality: boolean, lognormality: boolean) {
   if (comparisons.length === 0) return null;
   return {
-    protocol: PROTOCOL,
+    protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { sides: test.sides, level, adjust: test.adjust, normality, paired: test.paired, variances: test.variances, hedges: test.hedges },
+    options: { sides: test.sides, level, normality, lognormality, paired: test.paired, variances: test.variances, hedges: test.hedges },
     input: {
       design: 'two-group',
       comparisons: comparisons.map((c) => ({ id: c.id, a: { id: c.a.id, values: c.a.values }, b: { id: c.b.id, values: c.b.values } })),

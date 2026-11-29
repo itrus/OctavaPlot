@@ -43,11 +43,11 @@ describe('oneSampleInput', () => {
 describe('oneSampleRequest', () => {
   it('is protocol 1 with the options, and groups by ID only: no names, and no group without values', () => {
     const input = oneSampleInput(table([[1, 2, 3], [], [4, 5]]));
-    const request = oneSampleRequest({ ...DEFAULT_ONE_SAMPLE_TEST, mu: 2.5, sides: 'greater', adjust: 'holm' }, 0.9, input, true);
+    const request = oneSampleRequest({ ...DEFAULT_ONE_SAMPLE_TEST, mu: 2.5, sides: 'greater', adjust: 'holm' }, 0.9, input, true, true);
     expect(request).toEqual({
       protocol: 1,
       procedure: 'one_sample_t',
-      options: { mu: 2.5, sides: 'greater', level: 0.9, adjust: 'holm', normality: true },
+      options: { mu: 2.5, sides: 'greater', level: 0.9, adjust: 'holm', normality: true, lognormality: true },
       input: { design: 'one-sample', groups: [{ id: 'g1', values: [1, 2, 3] }, { id: 'g3', values: [4, 5] }] },
     });
     expect(JSON.stringify(request)).not.toContain('Column');

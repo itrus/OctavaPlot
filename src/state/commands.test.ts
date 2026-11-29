@@ -4,7 +4,7 @@ import { MAX_ROW_TITLE_CHARS } from '../model/table/rows';
 import { assertTableInvariants, permuteRows } from '../testing/tableChecks';
 import { groupObjectIds, resetGroupStyle } from '../model/graph/style';
 import type { Project } from '../model/types';
-import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, duplicateAnalysis } from './commands';
+import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, duplicateAnalysis } from './commands';
 import { historyReducer, initialHistory, type HistoryState } from './history';
 
 const setup = () => {
@@ -419,7 +419,7 @@ describe('tests of two groups', () => {
     const p = createExampleProject();
     return addAnalysis('tg', p.dataTables[0].id, 'twogroup')(p);
   };
-  const T = { procedure: 'two_sample_wilcoxon' as const, paired: true, variances: 'welch' as const, hedges: false, sides: 'less' as const, adjust: 'holm' as const, comparisons: 'all' as const };
+  const T = { procedure: 'two_sample_wilcoxon' as const, paired: true, variances: 'welch' as const, hedges: false, sides: 'less' as const };
 
   it('start without settings (the view asks for them before the first run), on a column table only', () => {
     expect(withTest().analyses?.[0]).toMatchObject({ kind: 'twogroup', level: 0.95, name: 'Test of two groups of Data 1' });
@@ -429,7 +429,7 @@ describe('tests of two groups', () => {
   });
 
   it('take the settings of their window in one step; the defaults the first time count, the same settings again do not', () => {
-    const D = { procedure: 'two_sample_t' as const, paired: false, variances: 'welch' as const, hedges: false, sides: 'two' as const, adjust: 'none' as const, comparisons: 'pairs' as const };
+    const D = { procedure: 'two_sample_t' as const, paired: false, variances: 'welch' as const, hedges: false, sides: 'two' as const };
     const p = withTest();
     const first = setTwoGroupTest('tg', D, 0.95)(p);
     expect(first).not.toBe(p);
@@ -449,5 +449,68 @@ describe('tests of two groups', () => {
     expect(duplicateAnalysis('tg', 'tg2')(state.present).analyses?.[1]).toMatchObject({ id: 'tg2', kind: 'twogroup', twoGroup: T, level: 0.9 });
     state = historyReducer(state, { type: 'undo' });
     expect(state.present.analyses?.[0].twoGroup).toBeUndefined();
+  });
+});
+
+describe('tests of three or more groups', () => {
+  const T = { procedure: 'kruskal' as const, variances: 'classic' as const, postHoc: 'dunn' as const };
+  const withTest = () => {
+    const p = createExampleProject();
+    return addAnalysis('mg', p.dataTables[0].id, 'multigroup')(p);
+  };
+
+  it('take the settings of their window in one step; the same settings again do not make a step, and other analyses are untouched', () => {
+    const p = withTest();
+    const first = setMultiGroupTest('mg', T, 0.9)(p);
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'multigroup', multiGroup: T, level: 0.9 });
+    expect(setMultiGroupTest('mg', T, 0.9)(first)).toBe(first);
+    expect(setMultiGroupTest('mg', T, 1)(first)).toBe(first);
+    const os = addAnalysis('os', createExampleProject().dataTables[0].id, 'onesample')(createExampleProject());
+    expect(setMultiGroupTest('os', T, 0.9)(os)).toBe(os);
+  });
+
+  it('are undone in one step, and a copy has the same settings', () => {
+    let state = initialHistory(withTest());
+    state = historyReducer(state, { type: 'commit', label: 'Test settings', command: setMultiGroupTest('mg', T, 0.9), now: 0 });
+    expect(duplicateAnalysis('mg', 'mg2')(state.present).analyses?.[1]).toMatchObject({ id: 'mg2', kind: 'multigroup', multiGroup: T, level: 0.9 });
+    state = historyReducer(state, { type: 'undo' });
+    expect(state.present.analyses?.[0].multiGroup).toBeUndefined();
+  });
+});
+
+describe('correlations', () => {
+  const T = { method: 'spearman' as const, sides: 'greater' as const, adjust: 'holm' as const, pairs: 'all' as const };
+  const withTest = () => {
+    const p = addDataTable('xy', 'xy', { sample: true })(createExampleProject());
+    return addAnalysis('co', 'xy', 'correlation')(p);
+  };
+
+  it('start without settings (the view asks for them before the first run), on an XY, column or grouped table, not on a survival table', () => {
+    expect(withTest().analyses?.[0]).toMatchObject({ kind: 'correlation', level: 0.95, name: expect.stringMatching(/^Correlation of /) });
+    expect(withTest().analyses?.[0].correlation).toBeUndefined();
+    const p = createExampleProject();
+    expect(addAnalysis('co', p.dataTables[0].id, 'correlation')(p).analyses).toHaveLength(1);
+    const grouped = addDataTable('gr', 'grouped', { sample: true })(p);
+    expect(addAnalysis('co', 'gr', 'correlation')(grouped).analyses).toHaveLength(1);
+    const survival = addDataTable('sv', 'survival', { sample: true })(p);
+    expect(addAnalysis('co', 'sv', 'correlation')(survival).analyses).toBeUndefined();
+  });
+
+  it('take the settings of their window in one step; the same settings again do not make a step, and other analyses are untouched', () => {
+    const p = withTest();
+    const first = setCorrelationTest('co', T, 0.9)(p);
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'correlation', correlation: T, level: 0.9 });
+    expect(setCorrelationTest('co', T, 0.9)(first)).toBe(first);
+    expect(setCorrelationTest('co', T, 1)(first)).toBe(first);
+    const os = addAnalysis('os', createExampleProject().dataTables[0].id, 'onesample')(createExampleProject());
+    expect(setCorrelationTest('os', T, 0.9)(os)).toBe(os);
+  });
+
+  it('are undone in one step, and a copy has the same settings', () => {
+    let state = initialHistory(withTest());
+    state = historyReducer(state, { type: 'commit', label: 'Test settings', command: setCorrelationTest('co', T, 0.9), now: 0 });
+    expect(duplicateAnalysis('co', 'co2')(state.present).analyses?.[1]).toMatchObject({ id: 'co2', kind: 'correlation', correlation: T, level: 0.9 });
+    state = historyReducer(state, { type: 'undo' });
+    expect(state.present.analyses?.[0].correlation).toBeUndefined();
   });
 });

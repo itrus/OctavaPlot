@@ -12,10 +12,10 @@ import { exportPixels, fitsCanvas, GRAPH_PNG_DPI } from './pngDpi';
 
 export type BatchFormat = 'png' | 'svg' | 'pdf';
 
-/** The drawing of one graph: SVG text, the bytes of a PNG at the graph's own size, or the bytes of a PDF (vector, with no resolution). The browser ones are in export.tsx; tests pass their own. */
+/** The drawing of one graph: SVG text, the bytes of a PNG at a resolution, or the bytes of a PDF (vector, with no resolution). The browser ones are in export.tsx; tests pass their own. */
 export interface BatchRenderers {
   svg: (chart: Chart, table: DataTable, fit: FitSettings | undefined) => string;
-  raster: (chart: Chart, table: DataTable, fit: FitSettings | undefined) => Promise<Blob>;
+  raster: (chart: Chart, table: DataTable, fit: FitSettings | undefined, dpi: number) => Promise<Blob>;
   pdf: (chart: Chart, table: DataTable, fit: FitSettings | undefined) => Promise<Blob>;
 }
 
@@ -31,6 +31,8 @@ interface BatchItem {
 
 export interface BatchPlan {
   items: BatchItem[];
+  /** The resolution of the PNGs. */
+  dpi: number;
   /** Graphs that cannot be exported (their data table is gone), by name. */
   skipped: string[];
   /** The graphs whose picture is larger than a browser can make, by name with their size. */
@@ -52,9 +54,9 @@ export function uniqueFileNames(files: readonly string[]): string[] {
 
 /**
  * What a batch would write: the graphs picked (ids that are not graphs of the project are ignored), in the order given, each with
- * the name of its file. A PNG is at the size of its graph (GRAPH_PNG_DPI); an SVG and a PDF have no pixels.
+ * the name of its file. A PNG is at `dpi` (the resolution of Settings, as in the export of one graph); an SVG and a PDF have no pixels.
  */
-export function planBatch(project: Project, ids: readonly Id[], format: BatchFormat, stamped: boolean, now: Date = new Date()): BatchPlan {
+export function planBatch(project: Project, ids: readonly Id[], format: BatchFormat, stamped: boolean, now: Date = new Date(), dpi: number = GRAPH_PNG_DPI): BatchPlan {
   const skipped: string[] = [];
   const found: Array<{ chart: Chart; table: DataTable; fit: FitSettings | undefined }> = [];
   for (const id of ids) {
@@ -65,9 +67,9 @@ export function planBatch(project: Project, ids: readonly Id[], format: BatchFor
     else skipped.push(chart.name);
   }
   const files = uniqueFileNames(found.map((f) => exportFileName(f.chart.name, format, stamped, now)));
-  const items = found.map((f, i): BatchItem => ({ ...f, file: files[i], pixels: format === 'png' ? exportPixels(f.chart, GRAPH_PNG_DPI) : null }));
+  const items = found.map((f, i): BatchItem => ({ ...f, file: files[i], pixels: format === 'png' ? exportPixels(f.chart, dpi) : null }));
   const tooBig = items.flatMap((it) => (it.pixels && !fitsCanvas(it.pixels.width, it.pixels.height) ? [`${it.chart.name} (${it.pixels.width} × ${it.pixels.height} px)`] : []));
-  return { items, skipped, tooBig };
+  return { items, dpi, skipped, tooBig };
 }
 
 /**
@@ -79,7 +81,7 @@ export async function runBatch(plan: BatchPlan, format: BatchFormat, render: Bat
   for (const [i, item] of plan.items.entries()) {
     step(i + 1, plan.items.length, item.chart.name);
     try {
-      const data = format === 'svg' ? new TextEncoder().encode(render.svg(item.chart, item.table, item.fit)) : new Uint8Array(await (await (format === 'png' ? render.raster(item.chart, item.table, item.fit) : render.pdf(item.chart, item.table, item.fit))).arrayBuffer());
+      const data = format === 'svg' ? new TextEncoder().encode(render.svg(item.chart, item.table, item.fit)) : new Uint8Array(await (await (format === 'png' ? render.raster(item.chart, item.table, item.fit, plan.dpi) : render.pdf(item.chart, item.table, item.fit))).arrayBuffer());
       files.push({ name: item.file, data });
     } catch (err) {
       throw new Error(`${item.chart.name}: ${err instanceof Error ? err.message : String(err)}`);

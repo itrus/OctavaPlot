@@ -1,13 +1,12 @@
-import { useMemo, useState } from 'react';
-import { analysesOf } from '../../model/project/analysis';
+import { useMemo } from 'react';
 import { oneSampleInput, oneSampleRequest, oneSampleTestOf } from '../../model/inference/oneSample';
 import { readOneSampleReply } from '../../model/inference/oneSampleReply';
 import { interpretation, notesOf, oneSampleSheet } from '../../model/inference/oneSampleText';
 import { oneSampleRScript } from '../../model/inference/rScript';
-import { useCommands, useHistory, useNavigation, usePreferences, useProject } from '../../state/AppContext';
 import { composeCommands, patchAnalysis, setOneSampleTest } from '../../state/commands';
-import { displayPatch, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
+import { displayPatch } from '../../model/inference/display';
 import { OneSampleOptionsDialog } from './OneSampleOptionsDialog';
+import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useRRun } from './useRRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 
@@ -18,29 +17,17 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
  * of a run is stored in the project.
  */
 export function OneSampleView({ analysisId }: { analysisId: string }) {
-  const { project } = useProject();
-  const { run } = useCommands();
-  const { undo } = useHistory();
-  const { setView } = useNavigation();
-  const { settings } = usePreferences();
-  const analysis = analysesOf(project).find((a) => a.id === analysisId);
-  const table = analysis ? project.dataTables.find((t) => t.id === analysis.dataTableId) : undefined;
-  const configured = analysis?.test !== undefined;
-  const [optionsOpen, setOptionsOpen] = useState(!configured);
+  const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, normality, lognormality, convention, precision } = useAnalysisBase(analysisId);
   const test = analysis ? oneSampleTestOf(analysis) : null;
-  const normality = analysis ? normalityOf(analysis) : false;
-  const convention = analysis ? starsOf(analysis, settings) : 'three';
-  const precision = analysis ? precisionOf(analysis, settings) : settings.statsPrecision;
 
   const input = useMemo(() => (table ? oneSampleInput(table) : null), [table]);
   // The options are compared by value: oneSampleTestOf makes a new object at each render.
   const request = useMemo(
-    () => (configured && test && input && !input.refusal && analysis ? oneSampleRequest(test, analysis.level, input, normality) : null),
-    [configured, test?.procedure, test?.mu, test?.sides, test?.adjust, analysis?.level, normality, input],
+    () => (configured && test && input && !input.refusal && analysis ? oneSampleRequest(test, analysis.level, input, normality, lognormality) : null),
+    [configured, test?.procedure, test?.mu, test?.sides, test?.adjust, analysis?.level, normality, lognormality, input],
   );
   const r = useRRun(request);
-  const shown = r.status === 'done' ? r.reply : r.status === 'running' ? r.previous : undefined;
-  const read = useMemo(() => (shown === undefined ? null : readOneSampleReply(shown)), [shown]);
+  const read = useMemo(() => (r.shown === undefined ? null : readOneSampleReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);
   const counts = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, { missing: c.missing, excluded: c.excluded }])), [input]);
   const content = useMemo<RContent | null>(() => {
@@ -63,17 +50,7 @@ export function OneSampleView({ analysisId }: { analysisId: string }) {
   return (
     <RAnalysisView
       name={analysis.name}
-      className="one-sample-view"
-      blocked={
-        input.refusal ? (
-          <div className="field-error test-message">{input.refusal}</div>
-        ) : !configured ? (
-          <div className="test-message">
-            <p>Choose the options, and the test runs in R.</p>
-            <button onClick={openOptions}>Options…</button>
-          </div>
-        ) : undefined
-      }
+      blocked={blockedMessage(input.refusal, configured, openOptions)}
       run={r}
       readError={read && !read.ok ? read.error : undefined}
       content={content}
@@ -83,20 +60,13 @@ export function OneSampleView({ analysisId }: { analysisId: string }) {
           <OneSampleOptionsDialog
             test={test}
             level={analysis.level}
-            display={{ normality, stars: convention, precision }}
+            display={{ normality, lognormality, stars: convention, precision }}
             tableName={table.name}
             onApply={(next, level, display) => {
               run('Test options', composeCommands(setOneSampleTest(analysis.id, next, level), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
               setOptionsOpen(false);
             }}
-            onClose={() => {
-              setOptionsOpen(false);
-              // Cancelled before the options were ever chosen: the analysis was just made and has nothing in it, so it is taken back (no empty page is left) and the table is shown again.
-              if (!configured) {
-                undo();
-                setView({ kind: 'table', id: table.id });
-              }
-            }}
+            onClose={closeOptions}
           />
         )
       }

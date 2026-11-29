@@ -37,8 +37,25 @@ export function normalityNote(g: { normality?: NormalityResult; lognormality?: N
   return who === undefined ? [` Shapiro-Wilk test: ${parts.join('; ')}.`] : [' Shapiro-Wilk test of ', { bold: who }, `: ${parts.join('; ')}.`];
 }
 
-/** The sentence of the methods about the Shapiro-Wilk tests, or none when no column has a result. */
+/** Whether any column has a lognormality result or the reason for none: it is asked for on its own, apart from the normality test, so the rows of the sheet follow what came back. */
+export const hasLognormality = (gs: ReadonlyArray<{ lognormality?: NormalityResult }>): boolean => gs.some((g) => g.lognormality !== undefined);
+
+/** The sentence of the methods about the Shapiro-Wilk tests (of the values, of their logarithms, or both), or none when no column has a result. */
 export function normalityMethods(gs: ReadonlyArray<{ normality?: NormalityResult; lognormality?: NormalityResult }>): string[] {
-  if (!gs.some((g) => g.normality?.W || g.lognormality?.W)) return [];
-  return ['The Shapiro-Wilk test was used as a normality diagnostic, on the values and on their logarithms (lognormality).'];
+  const values = gs.some((g) => g.normality?.W);
+  const logs = gs.some((g) => g.lognormality?.W);
+  if (!values && !logs) return [];
+  return [`The Shapiro-Wilk test was used as a normality diagnostic, on ${values && logs ? 'the values and on their logarithms (lognormality)' : values ? 'the values' : 'the logarithms of the values (lognormality)'}.`];
+}
+
+/** What R said about the Shapiro-Wilk tests of a column (or of `which`, "first group", "differences"), as notes under the sheet. */
+export function normalityNotes(g: { normality?: NormalityResult; lognormality?: NormalityResult }, which?: string): string[] {
+  const of = which === undefined ? '' : ` of the ${which}`;
+  const by = which === undefined ? '' : `, ${which}`;
+  return [
+    ...(g.normality?.unavailable ? [`No Shapiro-Wilk test${of}: ${g.normality.unavailable}.`] : []),
+    ...(g.normality?.warnings ?? []).map((w) => `R (Shapiro-Wilk${by}): ${w}.`),
+    ...(g.lognormality?.unavailable && g.lognormality.unavailable !== g.normality?.unavailable ? [`No lognormality test${of}: ${g.lognormality.unavailable}.`] : []),
+    ...(g.lognormality?.warnings ?? []).map((w) => `R (lognormality${by}): ${w}.`),
+  ];
 }

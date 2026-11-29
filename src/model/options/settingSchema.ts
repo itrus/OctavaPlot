@@ -1,5 +1,6 @@
 /** Structural types of settings. Bounds and enum membership belong to the option sanitizers. */
 type SettingKind = 'number' | 'string' | 'boolean' | 'array' | 'nullableNumber' | 'nullableString' | 'nullableColor';
+import { isObj, type Obj } from '../../util/isObj';
 import { isHex } from '../sanitize';
 
 export interface SettingSchema { readonly [key: string]: SettingKind | SettingSchema }
@@ -12,8 +13,6 @@ type KindFor<T> = NonNullable<T> extends readonly unknown[] ? 'array'
   : NonNullable<T> extends object ? SchemaFor<NonNullable<T>> : never;
 export type SchemaFor<T> = { readonly [K in keyof T]?: KindFor<T[K]> };
 
-type Obj = Record<string, unknown>;
-const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const finite = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
 function accepts(kind: SettingKind, value: unknown): boolean {
   switch (kind) {
@@ -34,7 +33,7 @@ export function checkSettings(raw: Obj, schema: SettingSchema, path: string, not
   for (const [key, rule] of Object.entries(schema)) {
     if (!Object.hasOwn(raw, key)) continue;
     const value = raw[key];
-    const ok = typeof rule === 'string' ? accepts(rule, value) : isObject(value);
+    const ok = typeof rule === 'string' ? accepts(rule, value) : isObj(value);
     if (!ok) {
       delete out[key];
       notes.push(`${path}.${key} had an invalid value and was reset to the default.`);

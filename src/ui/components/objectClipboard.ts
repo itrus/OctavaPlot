@@ -1,7 +1,8 @@
 import { newId } from '../../model/ids';
 import type { Annotation, Drawing } from '../../model/types';
 import { cleanAnnotations, cleanDrawings } from '../../state/serialize';
-import { isObj } from '../../state/tableCodec';
+import { copyText } from '../../util/download';
+import { isObj } from '../../util/isObj';
 
 /**
  * Texts and shapes on the clipboard. They are written as plain text, JSON with a mark, so that a copy also works between tabs and
@@ -50,6 +51,19 @@ let lastPaste = { text: '', count: 0 };
 export function pasteStep(text: string): number {
   lastPaste = lastPaste.text === text ? { text, count: lastPaste.count + 1 } : { text, count: 1 };
   return 0.02 * lastPaste.count;
+}
+
+/**
+ * Puts texts and shapes on the clipboard and says so in the status line; `onCut` runs after a cut has been copied (it removes them).
+ * A new copy starts the steps of the pastes again.
+ */
+export function copyObjects(copied: CopiedObjects, cut: boolean, setStatus: (text: string) => void, onCut: () => void): void {
+  lastPaste = { text: '', count: 0 };
+  void copyText(objectsToText(copied)).then((ok) => {
+    if (!ok) return setStatus('The browser did not allow copying to the clipboard.');
+    setStatus(`${cut ? 'Cut' : 'Copied'} ${objectsCount(copied)}.`);
+    if (cut) onCut();
+  });
 }
 
 /** "2 texts and 1 shape": what a copy or paste holds, for the status line. */

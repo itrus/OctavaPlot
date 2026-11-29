@@ -966,7 +966,7 @@ export interface LayerStyle {
  * The analyses of the Results section: descriptive statistics of each column, curve fits of an XY table, the survival
  * summary, and one-sample tests (calculated by R on the server).
  */
-export type AnalysisKind = 'descriptive' | 'curvefit' | 'survival' | 'onesample' | 'twogroup';
+export type AnalysisKind = 'descriptive' | 'curvefit' | 'survival' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation';
 
 /** The procedures of a one-sample test: the t test (about the mean) and the Wilcoxon signed-rank test (about the location). */
 export type OneSampleProcedure = 'one_sample_t' | 'wilcoxon_signed_rank';
@@ -987,8 +987,8 @@ export interface OneSampleTest {
 export type TwoGroupProcedure = 'two_sample_t' | 'two_sample_wilcoxon';
 
 /**
- * The settings of a test of two groups. The confidence level is the analysis's `level`. The comparisons are of columns: A vs B,
- * C vs D and so on (`pairs`), or every column against every other (`all`). The estimate is the first group minus the second.
+ * The settings of a test of two groups: the first two columns of the table are the groups, the first minus the second. The
+ * confidence level is the analysis's `level`.
  */
 export interface TwoGroupTest {
   procedure: TwoGroupProcedure;
@@ -996,7 +996,7 @@ export interface TwoGroupTest {
   paired: boolean;
   /**
    * The variances of independent groups in the t test: Welch's test, which does not assume them equal; Student's, which does;
-   * or the one Levene's test of the variances chooses for each comparison (Student's when p is above 0.05, Welch's otherwise).
+   * or the one Levene's test of the variances chooses (Student's when p is above 0.05, Welch's otherwise).
    * Not used by paired groups or by the Wilcoxon test.
    */
   variances: 'welch' | 'student' | 'levene';
@@ -1004,9 +1004,37 @@ export interface TwoGroupTest {
   hedges: boolean;
   /** The alternative hypothesis: the first group differs from the second, is below it, or is above it. */
   sides: TestSides;
-  /** Holm's adjustment of the p-values over the comparisons, or none. */
+}
+
+/** The coefficients of a correlation: Pearson's r (linear), Spearman's rho and Kendall's tau (ranks). */
+export type CorrelationMethod = 'pearson' | 'spearman' | 'kendall';
+
+/** The settings of a correlation of X with each Y series of an XY table, or of every variable with every other. The confidence level is the analysis's `level`. */
+export interface CorrelationTest {
+  method: CorrelationMethod;
+  /** The alternative hypothesis: the correlation is not 0, is above 0 (positive) or is below 0 (negative). */
+  sides: TestSides;
+  /** Holm's adjustment of the p-values over the Y series (or the pairs) tested, or none. */
   adjust: 'none' | 'holm';
-  comparisons: 'pairs' | 'all';
+  /** XY tables: X against each Y series (`xy`), or every variable against every other (`all`). Column and grouped tables are always `all`. */
+  pairs: 'xy' | 'all';
+}
+
+/** The procedures of a test of three or more groups: one-way ANOVA (about the means) and the Kruskal-Wallis test (about the locations). */
+export type MultiGroupProcedure = 'anova' | 'kruskal';
+/** The test of every pair of groups that follows: Tukey HSD, Games-Howell or pairwise t tests (ANOVA), Dunn's test (Kruskal-Wallis), or none. */
+export type PostHoc = 'tukey' | 'games_howell' | 'pairwise_t' | 'dunn' | 'none';
+
+/**
+ * The settings of a test of three or more groups: every column of the table is a group. The confidence level (of the intervals
+ * of Tukey HSD and Games-Howell) is the analysis's `level`.
+ */
+export interface MultiGroupTest {
+  procedure: MultiGroupProcedure;
+  /** ANOVA: the classic F test (assumes equal variances) or Welch's (does not). Not used by the Kruskal-Wallis test. */
+  variances: 'classic' | 'welch';
+  /** The post-test of every pair of groups, one the procedure allows (see MULTI_GROUP_INFO). */
+  postHoc: PostHoc;
 }
 
 /**
@@ -1032,8 +1060,14 @@ export interface Analysis {
   test?: OneSampleTest;
   /** Tests of two groups: the settings; absent until they are chosen the first time (the test is not run before). */
   twoGroup?: TwoGroupTest;
-  /** Descriptive statistics and one-sample tests: the Shapiro-Wilk test of the values and of their logarithms. Absent = on for a test, off for descriptive statistics. */
+  /** Tests of three or more groups: the settings; absent until they are chosen the first time (the test is not run before). */
+  multiGroup?: MultiGroupTest;
+  /** Correlations: the settings; absent until they are chosen the first time (the test is not run before). */
+  correlation?: CorrelationTest;
+  /** The Shapiro-Wilk test of the values, for information. Absent = on for a test, off for descriptive statistics. */
   normality?: boolean;
+  /** The Shapiro-Wilk test of the logarithms of the values (lognormality), for information; needs all values above 0. Absent = off. */
+  lognormality?: boolean;
   /** The asterisks of the P values shown. Absent = four levels. */
   stars?: StarsConvention;
   /** The significant digits of the numbers shown in the results and the interpretation (2 to 10). Absent = the default of the Settings. */

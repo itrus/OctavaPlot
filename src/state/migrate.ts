@@ -1,4 +1,5 @@
 import { applyOrder } from '../model/table/groupOrder';
+import { isObj, type Obj } from '../util/isObj';
 import { foldGroupGaps } from '../model/options/columnOptions';
 import type { Project } from '../model/types';
 
@@ -16,8 +17,6 @@ import type { Project } from '../model/types';
 export const FILE_FORMAT = 'octavaplot-project';
 export const FILE_VERSION = 1;
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export interface VersionStep {
   /** The version this step reads; it writes `from + 1`. */

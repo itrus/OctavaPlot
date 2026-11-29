@@ -8,15 +8,15 @@ import { openApp, status } from './helpers';
  * statistics given to every column sent.
  */
 test('descriptive statistics run in R at once and again when the confidence level changes', async ({ page }) => {
-  const sent: Array<{ options: { level: number; normality: boolean }; input: { groups: Array<{ id: string }> } }> = [];
+  const sent: Array<{ options: { level: number; normality: boolean; lognormality?: boolean }; input: { groups: Array<{ id: string }> } }> = [];
   await page.route('**/api/stats/v1/run', async (route) => {
     const request = route.request().postDataJSON() as (typeof sent)[number];
     sent.push(request);
-    const reply = structuredClone(D_REPLY) as { options: { level: number; normality: boolean }; results: Array<{ id: string; stats: unknown; normality?: unknown; lognormality?: unknown }> };
+    const reply = structuredClone(D_REPLY) as { options: { level: number; normality: boolean; lognormality?: boolean }; results: Array<{ id: string; stats: unknown; normality?: unknown; lognormality?: unknown }> };
     reply.options.level = request.options.level;
     reply.options.normality = request.options.normality;
     const first = reply.results[0];
-    reply.results = request.input.groups.map((g) => ({ id: g.id, stats: first.stats, ...(request.options.normality ? { normality: first.normality, lognormality: first.lognormality } : {}) }));
+    reply.results = request.input.groups.map((g) => ({ id: g.id, stats: first.stats, ...(request.options.normality ? { normality: first.normality } : {}), ...(request.options.lognormality ? { lognormality: first.lognormality } : {}) }));
     await route.fulfill({ json: reply });
   });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -65,13 +65,15 @@ test('descriptive statistics run in R at once and again when the confidence leve
   await expect(options.getByRole('checkbox', { name: /Geometric mean/ })).not.toBeChecked();
   await options.getByLabel('Confidence level').fill('99');
   await options.getByRole('checkbox', { name: /Geometric mean/ }).check();
-  await options.getByRole('checkbox', { name: /Normality and lognormality/ }).check();
+  await options.getByRole('checkbox', { name: /Normality test/ }).check();
+  await options.getByRole('checkbox', { name: /Lognormality test/ }).check();
   await options.getByRole('button', { name: 'Run' }).click();
   await expect(table).toContainText('Lower 99% CI of mean');
   await expect(table).toContainText('Geometric SD factor');
   expect(sent).toHaveLength(2);
   expect(sent[1].options.level).toBe(0.99);
   expect(sent[1].options.normality).toBe(true);
+  expect(sent[1].options.lognormality).toBe(true);
   await expect(table).toContainText('Normality, Shapiro-Wilk P value summary');
   await expect(table).toContainText('Lognormality, Shapiro-Wilk W');
 
@@ -85,11 +87,11 @@ test('descriptive statistics run in R at once and again when the confidence leve
 
 test('the asterisks default of Settings is what a new analysis starts with, until it chooses its own', async ({ page }) => {
   await page.route('**/api/stats/v1/run', async (route) => {
-    const request = route.request().postDataJSON() as { options: { level: number; normality: boolean }; input: { groups: Array<{ id: string }> } };
+    const request = route.request().postDataJSON() as { options: { level: number; normality: boolean; lognormality?: boolean }; input: { groups: Array<{ id: string }> } };
     const reply = structuredClone(D_REPLY) as { options: Record<string, unknown>; results: Array<{ id: string; stats: unknown; normality?: unknown; lognormality?: unknown }> };
     reply.options = { level: request.options.level, normality: request.options.normality };
     const first = reply.results[0];
-    reply.results = request.input.groups.map((g) => ({ id: g.id, stats: first.stats, ...(request.options.normality ? { normality: first.normality, lognormality: first.lognormality } : {}) }));
+    reply.results = request.input.groups.map((g) => ({ id: g.id, stats: first.stats, ...(request.options.normality ? { normality: first.normality } : {}), ...(request.options.lognormality ? { lognormality: first.lognormality } : {}) }));
     await route.fulfill({ json: reply });
   });
   await openApp(page);
@@ -108,8 +110,9 @@ test('the asterisks default of Settings is what a new analysis starts with, unti
   await page.getByRole('button', { name: 'Options…' }).click();
   const options = page.getByRole('dialog', { name: 'Descriptive statistics' });
   await expect(options.getByLabel('Asterisks')).toHaveValue('four');
-  await expect(options.getByRole('checkbox', { name: /Normality and lognormality/ })).not.toBeChecked();
-  await options.getByRole('checkbox', { name: /Normality and lognormality/ }).check();
+  await expect(options.getByRole('checkbox', { name: /Normality test/ })).not.toBeChecked();
+  await expect(options.getByRole('checkbox', { name: /Lognormality test/ })).not.toBeChecked();
+  await options.getByRole('checkbox', { name: /Normality test/ }).check();
   await options.getByRole('button', { name: 'Run' }).click();
   // The Settings changed again: this analysis, which chose nothing for the asterisks, follows them.
   await expect(page.getByRole('table').first()).toContainText('Normality, Shapiro-Wilk P value summary');
@@ -121,7 +124,7 @@ test('the asterisks default of Settings is what a new analysis starts with, unti
 
 test('the significant digits default of Settings is what a new analysis starts with, until it chooses its own', async ({ page }) => {
   await page.route('**/api/stats/v1/run', async (route) => {
-    const request = route.request().postDataJSON() as { options: { level: number; normality: boolean }; input: { groups: Array<{ id: string }> } };
+    const request = route.request().postDataJSON() as { options: { level: number; normality: boolean; lognormality?: boolean }; input: { groups: Array<{ id: string }> } };
     const reply = structuredClone(D_REPLY) as { options: Record<string, unknown>; results: Array<{ id: string; stats: unknown }> };
     reply.options = { level: request.options.level, normality: request.options.normality };
     const first = reply.results[0];

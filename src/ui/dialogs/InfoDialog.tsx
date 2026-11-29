@@ -276,8 +276,8 @@ function BenchmarkTab() {
           ) : (
             <tr><td>Benchmark in R</td><td /><td>{pending(rBench)}</td></tr>
           )}
-          {/* The ping is not in the R total: R does not time it. */}
-          {rBench && <tr className="bench-total"><td>Total in R</td><td /><td>{timeText(totalOf(rSteps))}</td></tr>}
+          {/* The total of the R server part: the ping (timed here) and the workloads (timed by R). The benchmark is asked for only when the ping was answered. */}
+          {rBench && ping && <tr className="bench-total"><td>Total, with ping</td><td /><td>{timeText(totalOf([ping, ...rSteps]))}</td></tr>}
         </tbody>
       </table>
     </>

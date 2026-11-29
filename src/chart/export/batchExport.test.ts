@@ -154,7 +154,7 @@ describe('running a batch', () => {
     expect(steps).toEqual([[1, 3, p.charts[0].name], [2, 3, 'Fig 1']]);
   });
   it('makes an empty ZIP of an empty plan', async () => {
-    const zip = await bytesOf(await runBatch({ items: [], skipped: [], tooBig: [] }, 'svg', { svg: () => '', raster: () => Promise.reject(new Error('unused')), pdf: () => Promise.reject(new Error('unused')) }, undefined, WHEN));
+    const zip = await bytesOf(await runBatch({ items: [], dpi: 96, skipped: [], tooBig: [] }, 'svg', { svg: () => '', raster: () => Promise.reject(new Error('unused')), pdf: () => Promise.reject(new Error('unused')) }, undefined, WHEN));
     expect(zip.length).toBe(22);
   });
 });

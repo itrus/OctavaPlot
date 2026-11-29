@@ -220,15 +220,12 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .results-table .results-indent { padding-left: calc(28px * var(--z, 1)); }
 .results-table .results-spacer td { height: calc(10px * var(--z, 1)); padding: 0; background: #fbfcfd; }
 .results-note { margin: 12px 14px; max-width: 760px; }
-/* A one-sample test: its settings in one line, a message instead of results, the paragraph and R's output under the sheet. */
-.one-sample-view .toolbar button { white-space: nowrap; flex: none; }
-.test-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A test calculated by R: a message instead of results, the paragraph and R's output under the sheet. */
 .test-value { width: 9ch; }
 .test-options { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; align-items: flex-start; }
 .test-message { margin: 14px; max-width: 760px; }
 .test-running { margin: 8px 14px 0; color: var(--muted); }
 .test-updating { opacity: 0.55; }
-.test-heading { margin: 16px 14px 4px; font-size: 14px; }
 /* The top of an analysis calculated by R: its tabs, Options… at the right. */
 .result-bar { display: flex; align-items: flex-end; gap: 10px; padding: 8px 14px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
 .result-bar .format-tabs { border-bottom: 0; margin: 0; flex: 1; min-width: 0; overflow-x: auto; }
@@ -248,8 +245,6 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .interpretation-list li + li { margin-top: 4px; }
 .interpretation-refs { margin: 0; padding-left: 24px; font-size: 14px; line-height: 1.5; user-select: text; }
 .interpretation-refs li + li { margin-top: 6px; }
-.test-details { margin: 6px 14px; }
-.test-details summary { cursor: pointer; color: var(--muted); }
 .test-code { margin: 0; background: #f6f8fa; border: 1px solid var(--border-soft); border-radius: 4px; padding: 8px 10px; font: 13px/1.45 "Courier New", Courier, ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .modal.modal-xwide { width: min(900px, 96vw); max-height: 100%; }
 .gallery-top { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 4px; }

@@ -283,3 +283,17 @@ describe('a bin width that would make too many bins, or that is not a width', ()
     expect(sanitizeHistogram({ binWidth: 1e30 }, base).binWidth).toBe(1e12);
   });
 });
+
+describe('quantile6 of values near the largest number', () => {
+  it('interpolates without passing the largest number: the median of -1e308 and 1e308 is 0 (R: median 0), not Infinity', () => {
+    expect(quantile6([-1e308, 1e308], 0.5)).toBe(0);
+    expect(quantile6([1e308, 1e308], 0.5)).toBe(1e308);
+    expect(quantile6([-1e308, 1e308], 0.25)).toBe(-1e308);
+    expect(quantile6([-1.7e308, 1.7e308], 0.75)).toBe(1.7e308);
+  });
+
+  it('is the same as before for ordinary values: R type 6 of 1, 2, 3, 4, 9 at 0.3 is 1.8', () => {
+    expect(quantile6([1, 2, 3, 4, 9], 0.3)).toBeCloseTo(1.8, 12);
+    expect(quantile6([1, 2, 3, 4, 9], 0.5)).toBe(3);
+  });
+});

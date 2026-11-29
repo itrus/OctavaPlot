@@ -8,6 +8,8 @@ import { SvgIdPrefix } from '../../chart/shared/scene/idPrefix';
 import { analysisTypeInfo } from '../../model/project/analysis';
 import { oneSampleTestOf, PROCEDURE_INFO } from '../../model/inference/oneSample';
 import { TWO_GROUP_INFO, twoGroupTestOf } from '../../model/inference/twoGroup';
+import { MULTI_GROUP_INFO, multiGroupTestOf } from '../../model/inference/multiGroup';
+import { CORRELATION_INFO, correlationTestOf } from '../../model/inference/correlation';
 
 /** The small pictures of a folder overview: what a page looks like, drawn from the page itself. */
 
@@ -77,6 +79,8 @@ function AnalysisThumb({ analysis, project }: { analysis: Analysis; project: Pro
       <span>{table?.name ?? 'Table missing'}</span>
       {analysis.kind === 'curvefit' && <span className="muted">{analysis.model ?? 'linear'}</span>}
       {analysis.kind === 'twogroup' && <span className="muted">{analysis.twoGroup ? TWO_GROUP_INFO[twoGroupTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'multigroup' && <span className="muted">{analysis.multiGroup ? MULTI_GROUP_INFO[multiGroupTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'correlation' && <span className="muted">{analysis.correlation ? CORRELATION_INFO[correlationTestOf(analysis).method].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'onesample' && <span className="muted">{analysis.test ? PROCEDURE_INFO[oneSampleTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
     </div>
   );

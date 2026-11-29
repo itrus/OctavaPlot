@@ -1,5 +1,5 @@
 /**
- * Replies of scripts/plumber2.R (R 4.6.0 and rstatix 1.1.0 on Windows, protocol 1, contract 3), as R sent them, for the
+ * Replies of scripts/plumber2.R (R 4.6.0 and rstatix 1.1.0 on Windows, protocol 1; the contract of each reply is in its own `contract` field, 3 to 8, as the server was when it was captured), as R sent them, for the
  * tests. The data are Student's sleep data (Student, 1908; R's dataset sleep): the extra hours of sleep of ten patients
  * with each of two drugs. Captured by curl from POST /v1/run on 28 Nov 2026; do not edit by hand.
  */
@@ -1508,3 +1508,2515 @@ export const TG_W_PAIRED_REPLY: unknown = {
   }
 };
 
+
+// ---- Tests of three or more groups (contract 6; 29 Nov 2026; R 4.6.0, rstatix 1.1.0). The data are R's PlantGrowth: the dry weight of
+// ten plants in each of three conditions (Dobson, 1983).
+export const PLANT_CTRL = [4.17,5.58,5.18,6.11,4.5,4.61,5.17,4.53,5.33,5.14];
+export const PLANT_TRT1 = [4.81,4.17,4.41,3.59,5.87,3.83,6.03,4.89,4.32,4.69];
+export const PLANT_TRT2 = [6.31,5.12,5.54,5.5,5.37,5.29,4.92,6.15,5.8,5.26];
+
+/** PlantGrowth, classic one-way ANOVA with Tukey HSD, 95%, with the normality tests. */
+export const MG_ANOVA_TUKEY_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "anova",
+  "options": {
+    "level": 0.95,
+    "normality": true,
+    "postHoc": "tukey",
+    "variances": "classic"
+  },
+  "results": [
+    {
+      "id": "groups",
+      "groups": [
+        {
+          "id": "ctrl",
+          "n": 10,
+          "describe": {
+            "mean": 5.032,
+            "sd": 0.583091378392406,
+            "median": 5.155
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.956681490411735,
+            "p": 0.747473443829621,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.9608106008245,
+            "p": 0.795075162016738,
+            "warnings": []
+          }
+        },
+        {
+          "id": "trt1",
+          "n": 10,
+          "describe": {
+            "mean": 4.661,
+            "sd": 0.793675696434703,
+            "median": 4.55
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.930410693515037,
+            "p": 0.45194396031826,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.954886129078366,
+            "p": 0.726361401357015,
+            "warnings": []
+          }
+        },
+        {
+          "id": "trt2",
+          "n": 10,
+          "describe": {
+            "mean": 5.526,
+            "sd": 0.442573283322786,
+            "median": 5.435
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.94100519724202,
+            "p": 0.564251894771995,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.953018842873201,
+            "p": 0.70427235248384,
+            "warnings": []
+          }
+        }
+      ],
+      "method": "One-way ANOVA",
+      "statistic": {
+        "name": "F",
+        "value": 4.84608786238014,
+        "df": [
+          2,
+          27
+        ]
+      },
+      "p": {
+        "raw": 0.0159099583256229,
+        "calculation": "F distribution"
+      },
+      "effect": {
+        "name": "eta squared",
+        "definition": "SS(between) / SS(total)",
+        "value": 0.26414829683212
+      },
+      "warnings": [],
+      "output": "  Effect DFn DFd     F     p p<.05   ges\n1  group   2  27 4.846 0.016     * 0.264\n\nPost-test (Tukey HSD):\n   term group1 group2 null.value estimate   conf.low conf.high      p.adj\n1 group   ctrl   trt1          0   -0.371 -1.0622161 0.3202161 0.39087114\n2 group   ctrl   trt2          0    0.494 -0.1972161 1.1852161 0.19799599\n3 group   trt1   trt2          0    0.865  0.1737839 1.5562161 0.01200642\n  p.adj.signif\n1           ns\n2           ns\n3            *\n\nGroup ctrl:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95668, p-value = 0.7475\n\n\nLogarithms of group ctrl:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.96081, p-value = 0.7951\n\n\nGroup trt1:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.93041, p-value = 0.4519\n\n\nLogarithms of group trt1:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95489, p-value = 0.7264\n\n\nGroup trt2:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.94101, p-value = 0.5643\n\n\nLogarithms of group trt2:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95302, p-value = 0.7043\n",
+      "levene": {
+        "test": "Levene (centred on the medians)",
+        "statistic": 1.11918569487039,
+        "df": [
+          2,
+          27
+        ],
+        "p": 0.341226624125474,
+        "center": "median"
+      },
+      "postHoc": {
+        "method": "tukey",
+        "label": "Tukey HSD",
+        "adjustment": "Tukey's studentized range distribution (family-wise)",
+        "estimateName": "difference of the means (second - first)",
+        "level": 0.95,
+        "comparisons": [
+          {
+            "a": "ctrl",
+            "b": "trt1",
+            "n1": 10,
+            "n2": 10,
+            "estimate": -0.371,
+            "interval": [
+              -1.06221605141046,
+              0.320216051410458
+            ],
+            "p": {
+              "adjusted": 0.390871144202125
+            }
+          },
+          {
+            "a": "ctrl",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 0.494,
+            "interval": [
+              -0.197216051410459,
+              1.18521605141046
+            ],
+            "p": {
+              "adjusted": 0.197995991299708
+            }
+          },
+          {
+            "a": "trt1",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 0.865,
+            "interval": [
+              0.173783948589542,
+              1.55621605141046
+            ],
+            "p": {
+              "adjusted": 0.0120064239794527
+            }
+          }
+        ],
+        "warnings": [],
+        "output": "   term group1 group2 null.value estimate   conf.low conf.high      p.adj\n1 group   ctrl   trt1          0   -0.371 -1.0622161 0.3202161 0.39087114\n2 group   ctrl   trt2          0    0.494 -0.1972161 1.1852161 0.19799599\n3 group   trt1   trt2          0    0.865  0.1737839 1.5562161 0.01200642\n  p.adj.signif\n1           ns\n2           ns\n3            *"
+      }
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 6,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T10:05:01.844Z",
+    "durationMs": 211.3,
+    "requestId": "22460-1795946701844201",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** PlantGrowth, Welch's ANOVA with Games-Howell, 95%. */
+export const MG_WELCH_GAMES_HOWELL_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "anova",
+  "options": {
+    "level": 0.95,
+    "normality": false,
+    "postHoc": "games_howell",
+    "variances": "welch"
+  },
+  "results": [
+    {
+      "id": "groups",
+      "groups": [
+        {
+          "id": "ctrl",
+          "n": 10,
+          "describe": {
+            "mean": 5.032,
+            "sd": 0.583091378392406,
+            "median": 5.155
+          }
+        },
+        {
+          "id": "trt1",
+          "n": 10,
+          "describe": {
+            "mean": 4.661,
+            "sd": 0.793675696434703,
+            "median": 4.55
+          }
+        },
+        {
+          "id": "trt2",
+          "n": 10,
+          "describe": {
+            "mean": 5.526,
+            "sd": 0.442573283322786,
+            "median": 5.435
+          }
+        }
+      ],
+      "method": "Welch's one-way ANOVA",
+      "statistic": {
+        "name": "F",
+        "value": 5.18097240811319,
+        "df": [
+          2,
+          17.1284186166441
+        ]
+      },
+      "p": {
+        "raw": 0.01739282149017,
+        "calculation": "F distribution"
+      },
+      "effect": {
+        "name": "eta squared",
+        "definition": "SS(between) / SS(total) of the classic one-way ANOVA",
+        "value": 0.26414829683212
+      },
+      "warnings": [],
+      "output": "    .y.  n statistic DFn      DFd     p      method\n1 value 30      5.18   2 17.12842 0.017 Welch ANOVA\n\nPost-test (Games-Howell):\n    .y. group1 group2 estimate   conf.low conf.high      p.adj p.adj.signif\n1 value   ctrl   trt1   -0.371 -1.1720875 0.4300875 0.47455492           ns\n2 value   ctrl   trt2    0.494 -0.1005544 1.0885544 0.11288918           ns\n3 value   trt1   trt2    0.865  0.1135130 1.6164870 0.02370345            *",
+      "levene": {
+        "test": "Levene (centred on the medians)",
+        "statistic": 1.11918569487039,
+        "df": [
+          2,
+          27
+        ],
+        "p": 0.341226624125474,
+        "center": "median"
+      },
+      "postHoc": {
+        "method": "games_howell",
+        "label": "Games-Howell",
+        "adjustment": "Games-Howell (studentized range with Welch's degrees of freedom; family-wise)",
+        "estimateName": "difference of the means (second - first)",
+        "level": 0.95,
+        "comparisons": [
+          {
+            "a": "ctrl",
+            "b": "trt1",
+            "n1": 10,
+            "n2": 10,
+            "estimate": -0.371,
+            "interval": [
+              -1.17208750150176,
+              0.430087501501755
+            ],
+            "p": {
+              "adjusted": 0.47455492219398
+            }
+          },
+          {
+            "a": "ctrl",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 0.494,
+            "interval": [
+              -0.100554433333155,
+              1.08855443333315
+            ],
+            "p": {
+              "adjusted": 0.112889176854217
+            }
+          },
+          {
+            "a": "trt1",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 0.865,
+            "interval": [
+              0.113512993317195,
+              1.61648700668281
+            ],
+            "p": {
+              "adjusted": 0.0237034547392031
+            }
+          }
+        ],
+        "warnings": [],
+        "output": "    .y. group1 group2 estimate   conf.low conf.high      p.adj p.adj.signif\n1 value   ctrl   trt1   -0.371 -1.1720875 0.4300875 0.47455492           ns\n2 value   ctrl   trt2    0.494 -0.1005544 1.0885544 0.11288918           ns\n3 value   trt1   trt2    0.865  0.1135130 1.6164870 0.02370345            *"
+      }
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 6,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T10:05:02.281Z",
+    "durationMs": 164,
+    "requestId": "22460-1795946702281120",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** PlantGrowth, classic ANOVA with pairwise t tests (pooled SD, Holm). */
+export const MG_ANOVA_PAIRWISE_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "anova",
+  "options": {
+    "level": 0.95,
+    "normality": false,
+    "postHoc": "pairwise_t",
+    "variances": "classic"
+  },
+  "results": [
+    {
+      "id": "groups",
+      "groups": [
+        {
+          "id": "ctrl",
+          "n": 10,
+          "describe": {
+            "mean": 5.032,
+            "sd": 0.583091378392406,
+            "median": 5.155
+          }
+        },
+        {
+          "id": "trt1",
+          "n": 10,
+          "describe": {
+            "mean": 4.661,
+            "sd": 0.793675696434703,
+            "median": 4.55
+          }
+        },
+        {
+          "id": "trt2",
+          "n": 10,
+          "describe": {
+            "mean": 5.526,
+            "sd": 0.442573283322786,
+            "median": 5.435
+          }
+        }
+      ],
+      "method": "One-way ANOVA",
+      "statistic": {
+        "name": "F",
+        "value": 4.84608786238014,
+        "df": [
+          2,
+          27
+        ]
+      },
+      "p": {
+        "raw": 0.0159099583256229,
+        "calculation": "F distribution"
+      },
+      "effect": {
+        "name": "eta squared",
+        "definition": "SS(between) / SS(total)",
+        "value": 0.26414829683212
+      },
+      "warnings": [],
+      "output": "  Effect DFn DFd     F     p p<.05   ges\n1  group   2  27 4.846 0.016     * 0.264\n\nPost-test (Pairwise t tests (pooled SD)):\n    .y. group1 group2 n1 n2           p p.signif      p.adj p.adj.signif\n1 value   ctrl   trt1 10 10 0.194387880       ns 0.19438788           ns\n2 value   ctrl   trt2 10 10 0.087681675       ns 0.17536335           ns\n3 value   trt1   trt2 10 10 0.004459236       ** 0.01337771            *",
+      "levene": {
+        "test": "Levene (centred on the medians)",
+        "statistic": 1.11918569487039,
+        "df": [
+          2,
+          27
+        ],
+        "p": 0.341226624125474,
+        "center": "median"
+      },
+      "postHoc": {
+        "method": "pairwise_t",
+        "label": "Pairwise t tests (pooled SD)",
+        "adjustment": "Holm's method (family-wise)",
+        "estimateName": "difference of the means (second - first)",
+        "comparisons": [
+          {
+            "a": "ctrl",
+            "b": "trt1",
+            "n1": 10,
+            "n2": 10,
+            "estimate": -0.371,
+            "p": {
+              "raw": 0.194387880054301,
+              "adjusted": 0.194387880054301
+            }
+          },
+          {
+            "a": "ctrl",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 0.494,
+            "p": {
+              "raw": 0.0876816750626833,
+              "adjusted": 0.175363350125367
+            }
+          },
+          {
+            "a": "trt1",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 0.865,
+            "p": {
+              "raw": 0.00445923593820546,
+              "adjusted": 0.0133777078146164
+            }
+          }
+        ],
+        "warnings": [],
+        "output": "    .y. group1 group2 n1 n2           p p.signif      p.adj p.adj.signif\n1 value   ctrl   trt1 10 10 0.194387880       ns 0.19438788           ns\n2 value   ctrl   trt2 10 10 0.087681675       ns 0.17536335           ns\n3 value   trt1   trt2 10 10 0.004459236       ** 0.01337771            *"
+      }
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 6,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T10:05:02.483Z",
+    "durationMs": 74.9,
+    "requestId": "22460-1795946702483082",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** PlantGrowth, classic ANOVA without a post-test, with the normality tests. */
+export const MG_ANOVA_NONE_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "anova",
+  "options": {
+    "level": 0.95,
+    "normality": true,
+    "postHoc": "none",
+    "variances": "classic"
+  },
+  "results": [
+    {
+      "id": "groups",
+      "groups": [
+        {
+          "id": "ctrl",
+          "n": 10,
+          "describe": {
+            "mean": 5.032,
+            "sd": 0.583091378392406,
+            "median": 5.155
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.956681490411735,
+            "p": 0.747473443829621,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.9608106008245,
+            "p": 0.795075162016738,
+            "warnings": []
+          }
+        },
+        {
+          "id": "trt1",
+          "n": 10,
+          "describe": {
+            "mean": 4.661,
+            "sd": 0.793675696434703,
+            "median": 4.55
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.930410693515037,
+            "p": 0.45194396031826,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.954886129078366,
+            "p": 0.726361401357015,
+            "warnings": []
+          }
+        },
+        {
+          "id": "trt2",
+          "n": 10,
+          "describe": {
+            "mean": 5.526,
+            "sd": 0.442573283322786,
+            "median": 5.435
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.94100519724202,
+            "p": 0.564251894771995,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.953018842873201,
+            "p": 0.70427235248384,
+            "warnings": []
+          }
+        }
+      ],
+      "method": "One-way ANOVA",
+      "statistic": {
+        "name": "F",
+        "value": 4.84608786238014,
+        "df": [
+          2,
+          27
+        ]
+      },
+      "p": {
+        "raw": 0.0159099583256229,
+        "calculation": "F distribution"
+      },
+      "effect": {
+        "name": "eta squared",
+        "definition": "SS(between) / SS(total)",
+        "value": 0.26414829683212
+      },
+      "warnings": [],
+      "output": "  Effect DFn DFd     F     p p<.05   ges\n1  group   2  27 4.846 0.016     * 0.264\n\nGroup ctrl:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95668, p-value = 0.7475\n\n\nLogarithms of group ctrl:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.96081, p-value = 0.7951\n\n\nGroup trt1:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.93041, p-value = 0.4519\n\n\nLogarithms of group trt1:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95489, p-value = 0.7264\n\n\nGroup trt2:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.94101, p-value = 0.5643\n\n\nLogarithms of group trt2:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95302, p-value = 0.7043\n",
+      "levene": {
+        "test": "Levene (centred on the medians)",
+        "statistic": 1.11918569487039,
+        "df": [
+          2,
+          27
+        ],
+        "p": 0.341226624125474,
+        "center": "median"
+      }
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 6,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T10:05:02.581Z",
+    "durationMs": 28.7,
+    "requestId": "22460-1795946702581943",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** PlantGrowth, Kruskal-Wallis test with Dunn's test (Holm), with the normality tests. */
+export const MG_KRUSKAL_DUNN_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "kruskal",
+  "options": {
+    "level": 0.95,
+    "normality": true,
+    "postHoc": "dunn"
+  },
+  "results": [
+    {
+      "id": "groups",
+      "groups": [
+        {
+          "id": "ctrl",
+          "n": 10,
+          "describe": {
+            "mean": 5.032,
+            "sd": 0.583091378392406,
+            "median": 5.155
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.956681490411735,
+            "p": 0.747473443829621,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.9608106008245,
+            "p": 0.795075162016738,
+            "warnings": []
+          }
+        },
+        {
+          "id": "trt1",
+          "n": 10,
+          "describe": {
+            "mean": 4.661,
+            "sd": 0.793675696434703,
+            "median": 4.55
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.930410693515037,
+            "p": 0.45194396031826,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.954886129078366,
+            "p": 0.726361401357015,
+            "warnings": []
+          }
+        },
+        {
+          "id": "trt2",
+          "n": 10,
+          "describe": {
+            "mean": 5.526,
+            "sd": 0.442573283322786,
+            "median": 5.435
+          },
+          "normality": {
+            "test": "Shapiro-Wilk",
+            "W": 0.94100519724202,
+            "p": 0.564251894771995,
+            "warnings": []
+          },
+          "lognormality": {
+            "test": "Shapiro-Wilk (logarithms)",
+            "W": 0.953018842873201,
+            "p": 0.70427235248384,
+            "warnings": []
+          }
+        }
+      ],
+      "method": "Kruskal-Wallis rank sum test",
+      "statistic": {
+        "name": "H",
+        "value": 7.98822874944372,
+        "df": [
+          2
+        ]
+      },
+      "p": {
+        "raw": 0.018423755731472,
+        "calculation": "chi-squared distribution"
+      },
+      "effect": {
+        "name": "eta squared (H)",
+        "definition": "(H - k + 1) / (n - k)",
+        "value": 0.221786249979397,
+        "magnitude": "large"
+      },
+      "warnings": [],
+      "output": "    .y.  n statistic df          p         method\n1 value 30  7.988229  2 0.01842376 Kruskal-Wallis\n\nPost-test (Dunn's test):\n    .y. group1 group2 n1 n2 estimate estimate1 estimate2 statistic          p\n1 value   ctrl   trt1 10 10    -4.40     14.75     10.35 -1.117725 0.26368427\n2 value   ctrl   trt2 10 10     6.65     14.75     21.40  1.689290 0.09116394\n3 value   trt1   trt2 10 10    11.05     10.35     21.40  2.807015 0.00500029\n     method      p.adj p.adj.signif\n1 Dunn Test 0.26368427           ns\n2 Dunn Test 0.18232789           ns\n3 Dunn Test 0.01500087            *\n\nGroup ctrl:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95668, p-value = 0.7475\n\n\nLogarithms of group ctrl:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.96081, p-value = 0.7951\n\n\nGroup trt1:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.93041, p-value = 0.4519\n\n\nLogarithms of group trt1:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95489, p-value = 0.7264\n\n\nGroup trt2:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.94101, p-value = 0.5643\n\n\nLogarithms of group trt2:\n\n\tShapiro-Wilk normality test\n\ndata:  x\nW = 0.95302, p-value = 0.7043\n",
+      "postHoc": {
+        "method": "dunn",
+        "label": "Dunn's test",
+        "adjustment": "Holm's method (family-wise)",
+        "estimateName": "difference of the mean ranks (second - first)",
+        "comparisons": [
+          {
+            "a": "ctrl",
+            "b": "trt1",
+            "n1": 10,
+            "n2": 10,
+            "estimate": -4.4,
+            "statistic": {
+              "name": "z",
+              "value": -1.11772545437879
+            },
+            "p": {
+              "raw": 0.263684267891386,
+              "adjusted": 0.263684267891386
+            }
+          },
+          {
+            "a": "ctrl",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 6.65,
+            "statistic": {
+              "name": "z",
+              "value": 1.68928960718612
+            },
+            "p": {
+              "raw": 0.0911639440484998,
+              "adjusted": 0.182327888097
+            }
+          },
+          {
+            "a": "trt1",
+            "b": "trt2",
+            "n1": 10,
+            "n2": 10,
+            "estimate": 11.05,
+            "statistic": {
+              "name": "z",
+              "value": 2.80701506156491
+            },
+            "p": {
+              "raw": 0.0050002903702577,
+              "adjusted": 0.0150008711107731
+            }
+          }
+        ],
+        "warnings": [],
+        "output": "    .y. group1 group2 n1 n2 estimate estimate1 estimate2 statistic          p\n1 value   ctrl   trt1 10 10    -4.40     14.75     10.35 -1.117725 0.26368427\n2 value   ctrl   trt2 10 10     6.65     14.75     21.40  1.689290 0.09116394\n3 value   trt1   trt2 10 10    11.05     10.35     21.40  2.807015 0.00500029\n     method      p.adj p.adj.signif\n1 Dunn Test 0.26368427           ns\n2 Dunn Test 0.18232789           ns\n3 Dunn Test 0.01500087            *"
+      }
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 6,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T10:05:02.631Z",
+    "durationMs": 57.4,
+    "requestId": "22460-1795946702631319",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Two groups, one of a single value: the ANOVA and the Games-Howell comparison cannot be calculated. */
+export const MG_FEW_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "anova",
+  "options": {
+    "level": 0.95,
+    "normality": false,
+    "postHoc": "games_howell",
+    "variances": "classic"
+  },
+  "results": [
+    {
+      "id": "groups",
+      "groups": [
+        {
+          "id": "a",
+          "n": 3,
+          "describe": {
+            "mean": 2,
+            "sd": 1,
+            "median": 2
+          }
+        },
+        {
+          "id": "b",
+          "n": 1,
+          "describe": {
+            "mean": 4,
+            "sd": {
+              "special": "NA",
+              "reason": "needs 2 values"
+            },
+            "median": 4
+          }
+        }
+      ],
+      "unavailable": "not enough observations",
+      "warnings": [],
+      "levene": {
+        "test": "Levene (centred on the medians)",
+        "statistic": 1,
+        "df": [
+          1,
+          2
+        ],
+        "p": 0.422649730810374,
+        "center": "median"
+      },
+      "postHoc": {
+        "method": "games_howell",
+        "label": "Games-Howell",
+        "adjustment": "Games-Howell (studentized range with Welch's degrees of freedom; family-wise)",
+        "estimateName": "difference of the means (second - first)",
+        "level": 0.95,
+        "comparisons": [
+          {
+            "a": "a",
+            "b": "b",
+            "n1": 3,
+            "n2": 1,
+            "estimate": 2,
+            "interval": [
+              {
+                "special": "NA",
+                "reason": "not calculated"
+              },
+              {
+                "special": "NA",
+                "reason": "not calculated"
+              }
+            ],
+            "p": {
+              "adjusted": {
+                "special": "NA",
+                "reason": "not calculated"
+              }
+            }
+          }
+        ],
+        "warnings": "There was 1 warning in `mutate()`.\nℹ In argument: `data = map(.data$data, .f, ...)`.\nCaused by warning:\n! Some groups have zero or undefined variance (constant values or a single observation). The affected Games-Howell comparisons are undefined and are returned as NA.",
+        "output": "    .y. group1 group2 estimate conf.low conf.high p.adj p.adj.signif\n1 value      a      b        2       NA        NA    NA             "
+      },
+      "output": "Post-test (Games-Howell):\n    .y. group1 group2 estimate conf.low conf.high p.adj p.adj.signif\n1 value      a      b        2       NA        NA    NA             "
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 6,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T10:05:02.716Z",
+    "durationMs": 94.2,
+    "requestId": "22460-1795946702716793",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+// ---- Correlation (contract 8; 29 Nov 2026; R 4.6.0, rstatix 1.1.0): x = 1 to 10 against two series of ten values each.
+export const COR_X = [1,2,3,4,5,6,7,8,9,10];
+export const COR_Y1 = [2.1,2.9,4.2,3.8,6.1,7,6.5,8.8,9.1,9.9];
+export const COR_Y2 = [5,3,6,2,4,1,3,2,1,0];
+
+/** Pearson's r of x with two series and one of two pairs, two-sided, 95%, Holm. */
+export const COR_PEARSON_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "holm",
+    "normality": false,
+    "lognormality": false,
+    "method": "pearson"
+  },
+  "results": [
+    {
+      "id": "a",
+      "n": 10,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df            p  conf.low conf.high  method\n1    x    y 0.98  14.15896  8 6.022394e-07 0.9174712 0.9955634 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = 14.159, df = 8, p-value = 6.022e-07\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n 0.9174712 0.9955634\nsample estimates:\n      cor \n0.9806255 \n",
+      "statistic": {
+        "name": "t",
+        "value": 14.1589632392823,
+        "df": [
+          8
+        ]
+      },
+      "p": {
+        "raw": 6.02239428648338e-7,
+        "calculation": "t distribution",
+        "adjusted": 0.00000120447885729668
+      },
+      "estimate": {
+        "name": "r",
+        "value": 0.980625475144775,
+        "interval": [
+          0.917471217383104,
+          0.99556344006168
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.961626322502916
+      }
+    },
+    {
+      "id": "b",
+      "n": 10,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2   cor statistic df           p   conf.low  conf.high  method\n1    x    y -0.77 -3.387097  8 0.009540865 -0.9419623 -0.2669599 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = -3.3871, df = 8, p-value = 0.009541\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n -0.9419623 -0.2669599\nsample estimates:\n       cor \n-0.7675693 \n",
+      "statistic": {
+        "name": "t",
+        "value": -3.38709705656455,
+        "df": [
+          8
+        ]
+      },
+      "p": {
+        "raw": 0.0095408651886845,
+        "calculation": "t distribution",
+        "adjusted": 0.0095408651886845
+      },
+      "estimate": {
+        "name": "r",
+        "value": -0.767569315816634,
+        "interval": [
+          -0.941962335987772,
+          -0.26695986916238
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.589162654583215
+      }
+    },
+    {
+      "id": "c",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs"
+    }
+  ],
+  "adjustment": {
+    "method": "holm",
+    "controls": "family-wise error rate",
+    "family": [
+      "a",
+      "b"
+    ],
+    "size": 2
+  },
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 8,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T11:50:09.384Z",
+    "durationMs": 45.9,
+    "requestId": "18972-1795953009384142",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Spearman's rho of the same, two-sided, 95%, Holm (the second series has ties). */
+export const COR_SPEARMAN_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "holm",
+    "normality": false,
+    "lognormality": false,
+    "method": "spearman"
+  },
+  "results": [
+    {
+      "id": "a",
+      "n": 10,
+      "method": "Spearman's rank correlation rho",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic p   method\n1    x    y 0.98         4 0 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 4, p-value < 2.2e-16\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\n      rho \n0.9757576 \n",
+      "statistic": {
+        "name": "S",
+        "value": 4.00000000000003,
+        "df": []
+      },
+      "p": {
+        "raw": 0,
+        "calculation": "Edgeworth series approximation",
+        "adjusted": 0
+      },
+      "estimate": {
+        "name": "rho",
+        "value": 0.975757575757576,
+        "interval": [
+          0.86179686241573,
+          0.995951918487371
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "b",
+      "n": 10,
+      "method": "Spearman's rank correlation rho",
+      "warnings": "cannot compute exact p-value with ties",
+      "output": "  var1 var2   cor statistic           p   method\n1    x    y -0.78  293.1705 0.008212941 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 293.17, p-value = 0.008213\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\n       rho \n-0.7767911 \n",
+      "statistic": {
+        "name": "S",
+        "value": 293.170531656794,
+        "df": []
+      },
+      "p": {
+        "raw": 0.00821294103753817,
+        "calculation": "t approximation (ties or 1290 pairs or more)",
+        "adjusted": 0.00821294103753817
+      },
+      "estimate": {
+        "name": "rho",
+        "value": -0.776791100950265,
+        "interval": [
+          -0.954706786563449,
+          -0.189710677296813
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "c",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs"
+    }
+  ],
+  "adjustment": {
+    "method": "holm",
+    "controls": "family-wise error rate",
+    "family": [
+      "a",
+      "b"
+    ],
+    "size": 2
+  },
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 8,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T11:50:09.462Z",
+    "durationMs": 31.3,
+    "requestId": "18972-1795953009462055",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Kendall's tau of the same, two-sided, 95%, Holm. */
+export const COR_KENDALL_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "holm",
+    "normality": false,
+    "lognormality": false,
+    "method": "kendall"
+  },
+  "results": [
+    {
+      "id": "a",
+      "n": 10,
+      "method": "Kendall's rank correlation tau",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic           p  method\n1    x    y 0.91        43 2.97619e-05 Kendall\n\n\n\tKendall's rank correlation tau\n\ndata:  x and y\nT = 43, p-value = 2.976e-05\nalternative hypothesis: true tau is not equal to 0\nsample estimates:\n      tau \n0.9111111 \n",
+      "statistic": {
+        "name": "T",
+        "value": 43,
+        "df": []
+      },
+      "p": {
+        "raw": 0.0000297619047620046,
+        "calculation": "exact",
+        "adjusted": 0.0000595238095240092
+      },
+      "estimate": {
+        "name": "tau",
+        "value": 0.911111111111111,
+        "interval": [
+          {
+            "special": "NA",
+            "reason": "Kendall's tau has no confidence interval here"
+          },
+          {
+            "special": "NA",
+            "reason": "Kendall's tau has no confidence interval here"
+          }
+        ],
+        "level": 0.95,
+        "sides": "two"
+      }
+    },
+    {
+      "id": "b",
+      "n": 10,
+      "method": "Kendall's rank correlation tau",
+      "warnings": "cannot compute exact p-value with ties",
+      "output": "  var1 var2   cor statistic         p  method\n1    x    y -0.64 -2.535001 0.0112447 Kendall\n\n\n\tKendall's rank correlation tau\n\ndata:  x and y\nz = -2.535, p-value = 0.01124\nalternative hypothesis: true tau is not equal to 0\nsample estimates:\n       tau \n-0.6440612 \n",
+      "statistic": {
+        "name": "z",
+        "value": -2.53500088919052,
+        "df": []
+      },
+      "p": {
+        "raw": 0.0112447040618536,
+        "calculation": "normal approximation",
+        "adjusted": 0.0112447040618536
+      },
+      "estimate": {
+        "name": "tau",
+        "value": -0.644061188719531,
+        "interval": [
+          {
+            "special": "NA",
+            "reason": "Kendall's tau has no confidence interval here"
+          },
+          {
+            "special": "NA",
+            "reason": "Kendall's tau has no confidence interval here"
+          }
+        ],
+        "level": 0.95,
+        "sides": "two"
+      }
+    },
+    {
+      "id": "c",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs"
+    }
+  ],
+  "adjustment": {
+    "method": "holm",
+    "controls": "family-wise error rate",
+    "family": [
+      "a",
+      "b"
+    ],
+    "size": 2
+  },
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 8,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T11:50:09.516Z",
+    "durationMs": 40,
+    "requestId": "18972-1795953009516064",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Pearson's r of x with the first series, one-sided (greater), 95%, no adjustment. */
+export const COR_PEARSON_GREATER_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "greater",
+    "level": 0.95,
+    "adjust": "none",
+    "normality": false,
+    "lognormality": false,
+    "method": "pearson"
+  },
+  "results": [
+    {
+      "id": "a",
+      "n": 10,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df            p  conf.low conf.high  method\n1    x    y 0.98  14.15896  8 3.011197e-07 0.9343898         1 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = 14.159, df = 8, p-value = 3.011e-07\nalternative hypothesis: true correlation is greater than 0\n95 percent confidence interval:\n 0.9343898 1.0000000\nsample estimates:\n      cor \n0.9806255 \n",
+      "statistic": {
+        "name": "t",
+        "value": 14.1589632392823,
+        "df": [
+          8
+        ]
+      },
+      "p": {
+        "raw": 3.01119714324169e-7,
+        "calculation": "t distribution"
+      },
+      "estimate": {
+        "name": "r",
+        "value": 0.980625475144775,
+        "interval": [
+          0.934389826347838,
+          1
+        ],
+        "level": 0.95,
+        "sides": "greater"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.961626322502916
+      }
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 8,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T11:50:09.575Z",
+    "durationMs": 14.8,
+    "requestId": "18972-1795953009575546",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+// ---- Correlation of every variable with every other (contract 9; 29 Nov 2026; R 4.6.0, rstatix 1.1.0).
+export const COR_MATRIX = {"v1":[1,2,3,4,5,6,7,8],"v2":[2.1,2.9,4.2,3.8,6.1,7,6.5,8.8],"v3":[5,null,6,2,4,1,3,2],"v4":[1,null,2,null,3,null,4,null],"v5":[1,2,null,null,null,null,null,null]};
+
+/** Pearson's r of every variable against every other: five variables of eight rows with empty cells (the fifth has two values), two-sided, 95%, Holm. */
+export const COR_MATRIX_PEARSON_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "holm",
+    "normality": false,
+    "lognormality": false,
+    "method": "pearson",
+    "design": "matrix"
+  },
+  "results": [
+    {
+      "id": "v1~v2",
+      "a": "v1",
+      "b": "v2",
+      "n": 8,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df            p  conf.low conf.high  method\n1    x    y 0.96  8.973333  6 0.0001070469 0.8120881 0.9937945 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = 8.9733, df = 6, p-value = 0.000107\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n 0.8120881 0.9937945\nsample estimates:\n      cor \n0.9647033 \n",
+      "statistic": {
+        "name": "t",
+        "value": 8.97333327471858,
+        "df": [
+          6
+        ]
+      },
+      "p": {
+        "raw": 0.000107046922393665,
+        "calculation": "t distribution",
+        "adjusted": 0.000535234611968325
+      },
+      "estimate": {
+        "name": "r",
+        "value": 0.96470329196415,
+        "interval": [
+          0.812088076627318,
+          0.993794456722963
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.930652441526467
+      }
+    },
+    {
+      "id": "v1~v3",
+      "a": "v1",
+      "b": "v3",
+      "n": 7,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2   cor statistic df          p   conf.low conf.high  method\n1    x    y -0.68 -2.077778  5 0.09232227 -0.9478729 0.1484549 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = -2.0778, df = 5, p-value = 0.09232\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n -0.9478729  0.1484549\nsample estimates:\n       cor \n-0.6807025 \n",
+      "statistic": {
+        "name": "t",
+        "value": -2.07777785785555,
+        "df": [
+          5
+        ]
+      },
+      "p": {
+        "raw": 0.092322265553021,
+        "calculation": "t distribution",
+        "adjusted": 0.276966796659063
+      },
+      "estimate": {
+        "name": "r",
+        "value": -0.680702456391141,
+        "interval": [
+          -0.947872870712659,
+          0.148454894464134
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.463355834136933
+      }
+    },
+    {
+      "id": "v1~v4",
+      "a": "v1",
+      "b": "v4",
+      "n": 4,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2 cor statistic df p conf.low conf.high  method\n1    x    y   1       Inf  2 0        1         1 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = Inf, df = 2, p-value < 2.2e-16\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n 1 1\nsample estimates:\ncor \n  1 \n",
+      "statistic": {
+        "name": "t",
+        "value": {
+          "special": "Inf",
+          "reason": "not calculated"
+        },
+        "df": [
+          2
+        ]
+      },
+      "p": {
+        "raw": 0,
+        "calculation": "t distribution",
+        "adjusted": 0
+      },
+      "estimate": {
+        "name": "r",
+        "value": 1,
+        "interval": [
+          1,
+          1
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 1
+      }
+    },
+    {
+      "id": "v1~v5",
+      "a": "v1",
+      "b": "v5",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs"
+    },
+    {
+      "id": "v2~v3",
+      "a": "v2",
+      "b": "v3",
+      "n": 7,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df         p   conf.low conf.high  method\n1    x    y -0.6  -1.68798  5 0.1522173 -0.9324757  0.275614 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = -1.688, df = 5, p-value = 0.1522\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n -0.9324757  0.2756140\nsample estimates:\n       cor \n-0.6024937 \n",
+      "statistic": {
+        "name": "t",
+        "value": -1.68798022515571,
+        "df": [
+          5
+        ]
+      },
+      "p": {
+        "raw": 0.152217324493137,
+        "calculation": "t distribution",
+        "adjusted": 0.304434648986273
+      },
+      "estimate": {
+        "name": "r",
+        "value": -0.602493713924628,
+        "interval": [
+          -0.932475688892824,
+          0.275613979484876
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.362998675318692
+      }
+    },
+    {
+      "id": "v2~v4",
+      "a": "v2",
+      "b": "v4",
+      "n": 4,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df          p   conf.low conf.high  method\n1    x    y 0.97  5.315452  2 0.03361855 0.07433473 0.9993217 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = 5.3155, df = 2, p-value = 0.03362\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n 0.07433473 0.99932175\nsample estimates:\n      cor \n0.9663814 \n",
+      "statistic": {
+        "name": "t",
+        "value": 5.31545174575615,
+        "df": [
+          2
+        ]
+      },
+      "p": {
+        "raw": 0.0336185543456367,
+        "calculation": "t distribution",
+        "adjusted": 0.134474217382547
+      },
+      "estimate": {
+        "name": "r",
+        "value": 0.966381445654363,
+        "interval": [
+          0.0743347316949118,
+          0.999321748332382
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.933893098505017
+      }
+    },
+    {
+      "id": "v2~v5",
+      "a": "v2",
+      "b": "v5",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs"
+    },
+    {
+      "id": "v3~v4",
+      "a": "v3",
+      "b": "v4",
+      "n": 4,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df   p   conf.low conf.high  method\n1    x    y -0.8 -1.885618  2 0.2 -0.9956003 0.6969534 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = -1.8856, df = 2, p-value = 0.2\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n -0.9956003  0.6969534\nsample estimates:\n cor \n-0.8 \n",
+      "statistic": {
+        "name": "t",
+        "value": -1.88561808316413,
+        "df": [
+          2
+        ]
+      },
+      "p": {
+        "raw": 0.2,
+        "calculation": "t distribution",
+        "adjusted": 0.304434648986273
+      },
+      "estimate": {
+        "name": "r",
+        "value": -0.8,
+        "interval": [
+          -0.995600250466586,
+          0.696953445299322
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.64
+      }
+    },
+    {
+      "id": "v3~v5",
+      "a": "v3",
+      "b": "v5",
+      "n": 1,
+      "unavailable": "the correlation needs at least 3 pairs"
+    },
+    {
+      "id": "v4~v5",
+      "a": "v4",
+      "b": "v5",
+      "n": 1,
+      "unavailable": "the correlation needs at least 3 pairs"
+    }
+  ],
+  "adjustment": {
+    "method": "holm",
+    "controls": "family-wise error rate",
+    "family": [
+      "v1~v2",
+      "v1~v3",
+      "v1~v4",
+      "v2~v3",
+      "v2~v4",
+      "v3~v4"
+    ],
+    "size": 6
+  },
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 9,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T12:09:57.193Z",
+    "durationMs": 201.6,
+    "requestId": "19756-1795954197193445",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Spearman's rho of the same, two-sided, 95%, no adjustment. */
+export const COR_MATRIX_SPEARMAN_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "none",
+    "normality": false,
+    "lognormality": false,
+    "method": "spearman",
+    "design": "matrix"
+  },
+  "results": [
+    {
+      "id": "v1~v2",
+      "a": "v1",
+      "b": "v2",
+      "n": 8,
+      "method": "Spearman's rank correlation rho",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic           p   method\n1    x    y 0.95         4 0.001140873 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 4, p-value = 0.001141\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\n     rho \n0.952381 \n",
+      "statistic": {
+        "name": "S",
+        "value": 3.99999999999999,
+        "df": []
+      },
+      "p": {
+        "raw": 0.00114087301587302,
+        "calculation": "exact"
+      },
+      "estimate": {
+        "name": "rho",
+        "value": 0.952380952380953,
+        "interval": [
+          0.664056163040859,
+          0.994123946556469
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "v1~v3",
+      "a": "v1",
+      "b": "v3",
+      "n": 7,
+      "method": "Spearman's rank correlation rho",
+      "warnings": "cannot compute exact p-value with ties",
+      "output": "  var1 var2   cor statistic        p   method\n1    x    y -0.65   92.3258 0.114996 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 92.326, p-value = 0.115\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\n      rho \n-0.648675 \n",
+      "statistic": {
+        "name": "S",
+        "value": 92.3257984958849,
+        "df": []
+      },
+      "p": {
+        "raw": 0.114995981356126,
+        "calculation": "t approximation (ties or 1290 pairs or more)"
+      },
+      "estimate": {
+        "name": "rho",
+        "value": -0.648674973140802,
+        "interval": [
+          -0.95185521921957,
+          0.296014842182036
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "v1~v4",
+      "a": "v1",
+      "b": "v4",
+      "n": 4,
+      "method": "Spearman's rank correlation rho",
+      "warnings": [],
+      "output": "  var1 var2 cor statistic          p   method\n1    x    y   1         0 0.08333333 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 0, p-value = 0.08333\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\nrho \n  1 \n",
+      "statistic": {
+        "name": "S",
+        "value": 0,
+        "df": []
+      },
+      "p": {
+        "raw": 0.0833333333333333,
+        "calculation": "exact"
+      },
+      "estimate": {
+        "name": "rho",
+        "value": 1,
+        "interval": [
+          1,
+          1
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "v1~v5",
+      "a": "v1",
+      "b": "v5",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs"
+    },
+    {
+      "id": "v2~v3",
+      "a": "v2",
+      "b": "v3",
+      "n": 7,
+      "method": "Spearman's rank correlation rho",
+      "warnings": "cannot compute exact p-value with ties",
+      "output": "  var1 var2   cor statistic       p   method\n1    x    y -0.59  89.29865 0.15909 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 89.299, p-value = 0.1591\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\n       rho \n-0.5946187 \n",
+      "statistic": {
+        "name": "S",
+        "value": 89.2986486212279,
+        "df": []
+      },
+      "p": {
+        "raw": 0.159089993701185,
+        "calculation": "t approximation (ties or 1290 pairs or more)"
+      },
+      "estimate": {
+        "name": "rho",
+        "value": -0.594618725379069,
+        "interval": [
+          -0.941131833250027,
+          0.361231169405968
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "v2~v4",
+      "a": "v2",
+      "b": "v4",
+      "n": 4,
+      "method": "Spearman's rank correlation rho",
+      "warnings": [],
+      "output": "  var1 var2 cor statistic          p   method\n1    x    y   1         0 0.08333333 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 0, p-value = 0.08333\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\nrho \n  1 \n",
+      "statistic": {
+        "name": "S",
+        "value": 0,
+        "df": []
+      },
+      "p": {
+        "raw": 0.0833333333333333,
+        "calculation": "exact"
+      },
+      "estimate": {
+        "name": "rho",
+        "value": 1,
+        "interval": [
+          1,
+          1
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "v2~v5",
+      "a": "v2",
+      "b": "v5",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs"
+    },
+    {
+      "id": "v3~v4",
+      "a": "v3",
+      "b": "v4",
+      "n": 4,
+      "method": "Spearman's rank correlation rho",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic         p   method\n1    x    y -0.8        18 0.3333333 Spearman\n\n\n\tSpearman's rank correlation rho\n\ndata:  x and y\nS = 18, p-value = 0.3333\nalternative hypothesis: true rho is not equal to 0\nsample estimates:\n rho \n-0.8 \n",
+      "statistic": {
+        "name": "S",
+        "value": 18,
+        "df": []
+      },
+      "p": {
+        "raw": 0.333333333333333,
+        "calculation": "exact"
+      },
+      "estimate": {
+        "name": "rho",
+        "value": -0.8,
+        "interval": [
+          -0.99754336027754,
+          0.818816304971491
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "approximation: Fisher z with the Bonett-Wright standard error"
+    },
+    {
+      "id": "v3~v5",
+      "a": "v3",
+      "b": "v5",
+      "n": 1,
+      "unavailable": "the correlation needs at least 3 pairs"
+    },
+    {
+      "id": "v4~v5",
+      "a": "v4",
+      "b": "v5",
+      "n": 1,
+      "unavailable": "the correlation needs at least 3 pairs"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 9,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T12:09:57.464Z",
+    "durationMs": 204.2,
+    "requestId": "19756-1795954197464104",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+// ---- A matrix with a constant variable of 100 rows (v3) and a variable with two values (v4) (contract 10; 29 Nov 2026).
+export const COR_MATRIX_CONSTANT_ROWS = 100;
+
+/** Pearson's r of every variable against every other, two-sided, 95%, Holm: v3 is 5 in every row, v4 has two values. */
+export const COR_MATRIX_CONSTANT_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "holm",
+    "normality": false,
+    "lognormality": false,
+    "method": "pearson",
+    "design": "matrix"
+  },
+  "results": [
+    {
+      "id": "v1~v2",
+      "a": "v1",
+      "b": "v2",
+      "n": 100,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df            p  conf.low conf.high  method\n1    x    y 0.99  63.38916 98 2.345154e-81 0.9822216 0.9919404 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = 63.389, df = 98, p-value < 2.2e-16\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n 0.9822216 0.9919404\nsample estimates:\n      cor \n0.9880241 \n",
+      "statistic": {
+        "name": "t",
+        "value": 63.3891592801455,
+        "df": [
+          98
+        ]
+      },
+      "p": {
+        "raw": 2.34515429084255e-81,
+        "calculation": "t distribution",
+        "adjusted": 7.03546287252764e-81
+      },
+      "estimate": {
+        "name": "r",
+        "value": 0.988024063104119,
+        "interval": [
+          0.982221590356727,
+          0.99194043938104
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.976191549272772
+      }
+    },
+    {
+      "id": "v1~v3",
+      "a": "v1",
+      "b": "v3",
+      "n": 100,
+      "unavailable": "every y value is the same",
+      "unavailableCode": "constant_y"
+    },
+    {
+      "id": "v1~v4",
+      "a": "v1",
+      "b": "v4",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs",
+      "unavailableCode": "too_few_pairs"
+    },
+    {
+      "id": "v1~v5",
+      "a": "v1",
+      "b": "v5",
+      "n": 100,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2    cor  statistic df         p   conf.low conf.high  method\n1    x    y -0.018 -0.1826503 98 0.8554498 -0.2140897  0.178618 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = -0.18265, df = 98, p-value = 0.8554\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n -0.2140897  0.1786180\nsample estimates:\n        cor \n-0.01844732 \n",
+      "statistic": {
+        "name": "t",
+        "value": -0.182650264854974,
+        "df": [
+          98
+        ]
+      },
+      "p": {
+        "raw": 0.855449760163694,
+        "calculation": "t distribution",
+        "adjusted": 1
+      },
+      "estimate": {
+        "name": "r",
+        "value": -0.0184473233327462,
+        "interval": [
+          -0.214089710813262,
+          0.178617996749144
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.000340303738142881
+      }
+    },
+    {
+      "id": "v2~v3",
+      "a": "v2",
+      "b": "v3",
+      "n": 100,
+      "unavailable": "every y value is the same",
+      "unavailableCode": "constant_y"
+    },
+    {
+      "id": "v2~v4",
+      "a": "v2",
+      "b": "v4",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs",
+      "unavailableCode": "too_few_pairs"
+    },
+    {
+      "id": "v2~v5",
+      "a": "v2",
+      "b": "v5",
+      "n": 100,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2    cor  statistic df         p   conf.low conf.high  method\n1    x    y -0.017 -0.1674163 98 0.8673875 -0.2126211 0.1801071 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = -0.16742, df = 98, p-value = 0.8674\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n -0.2126211  0.1801071\nsample estimates:\n        cor \n-0.01690918 \n",
+      "statistic": {
+        "name": "t",
+        "value": -0.167416311197787,
+        "df": [
+          98
+        ]
+      },
+      "p": {
+        "raw": 0.867387475293026,
+        "calculation": "t distribution",
+        "adjusted": 1
+      },
+      "estimate": {
+        "name": "r",
+        "value": -0.0169091834161484,
+        "interval": [
+          -0.212621128925988,
+          0.180107118631872
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.000285920483800948
+      }
+    },
+    {
+      "id": "v3~v4",
+      "a": "v3",
+      "b": "v4",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs",
+      "unavailableCode": "too_few_pairs"
+    },
+    {
+      "id": "v3~v5",
+      "a": "v3",
+      "b": "v5",
+      "n": 100,
+      "unavailable": "every x value is the same",
+      "unavailableCode": "constant_x"
+    },
+    {
+      "id": "v4~v5",
+      "a": "v4",
+      "b": "v5",
+      "n": 2,
+      "unavailable": "the correlation needs at least 3 pairs",
+      "unavailableCode": "too_few_pairs"
+    }
+  ],
+  "adjustment": {
+    "method": "holm",
+    "controls": "family-wise error rate",
+    "family": [
+      "v1~v2",
+      "v1~v5",
+      "v2~v5"
+    ],
+    "size": 3
+  },
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 10,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T12:41:00.558Z",
+    "durationMs": 224.9,
+    "requestId": "16032-1795956060558818",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+// ---- Values of extreme magnitude and a Wilcoxon test with ties (contract 11; 29 Nov 2026; R 4.6.0).
+
+/** Two-sample Wilcoxon of 1, 1, 2 against 2, 3, 4: ties, under 50 values in each group: R 4.6 gives the exact test conditional on the ranks (p = 0.2). */
+export const TG_W_TIES_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "two_sample_wilcoxon",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "none",
+    "normality": false,
+    "lognormality": false,
+    "paired": false,
+    "variances": "welch",
+    "hedges": false
+  },
+  "results": [
+    {
+      "id": "a:b",
+      "a": {
+        "id": "a",
+        "n": 3,
+        "describe": {
+          "mean": 1.33333333333333,
+          "sd": 0.577350269189626,
+          "median": 1
+        }
+      },
+      "b": {
+        "id": "b",
+        "n": 3,
+        "describe": {
+          "mean": 3,
+          "sd": 1,
+          "median": 3
+        }
+      },
+      "method": "Wilcoxon rank sum test",
+      "statistic": {
+        "name": "W",
+        "value": 0.5,
+        "df": []
+      },
+      "p": {
+        "raw": 0.2,
+        "calculation": "exact, conditional on the ranks"
+      },
+      "estimate": {
+        "name": "location shift (Hodges-Lehmann)",
+        "value": -2,
+        "interval": [
+          {
+            "special": "-Inf",
+            "reason": "one-sided interval: no lower limit"
+          },
+          {
+            "special": "Inf",
+            "reason": "one-sided interval: no upper limit"
+          }
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "effect": {
+        "name": "rank-biserial r",
+        "definition": "2 U / (n A * n B) - 1, U = W: the pairs where A is above B, ties half",
+        "value": -0.888888888888889
+      },
+      "warnings": [],
+      "output": "  estimate   .y. group1 group2 n1 n2 statistic   p conf.low conf.high\n1       -2 value      a      b  3  3       0.5 0.2     -Inf       Inf\n                  method alternative\n1 Wilcoxon rank sum test   two.sided"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 11,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T12:51:30.474Z",
+    "durationMs": 36.1,
+    "requestId": "19624-1795956690474295",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Two-sample Wilcoxon of 60 values with ties against 60 others: from 50 values the normal approximation with a continuity correction. */
+export const TG_W_MANY_TIES_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "two_sample_wilcoxon",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "none",
+    "normality": false,
+    "lognormality": false,
+    "paired": false,
+    "variances": "welch",
+    "hedges": false
+  },
+  "results": [
+    {
+      "id": "a:b",
+      "a": {
+        "id": "a",
+        "n": 60,
+        "describe": {
+          "mean": 10.5,
+          "sd": 5.81494276171605,
+          "median": 10.5
+        }
+      },
+      "b": {
+        "id": "b",
+        "n": 60,
+        "describe": {
+          "mean": 13.75,
+          "sd": 7.30828413166542,
+          "median": 12.5
+        }
+      },
+      "method": "Wilcoxon rank sum test",
+      "statistic": {
+        "name": "W",
+        "value": 1362,
+        "df": []
+      },
+      "p": {
+        "raw": 0.0215404292936552,
+        "calculation": "normal approximation with continuity correction"
+      },
+      "estimate": {
+        "name": "location shift (Hodges-Lehmann)",
+        "value": -3.00003552653311,
+        "interval": [
+          -5.99997656594107,
+          -0.0000411498344376662
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "effect": {
+        "name": "rank-biserial r",
+        "definition": "2 U / (n A * n B) - 1, U = W: the pairs where A is above B, ties half",
+        "value": -0.243333333333333
+      },
+      "warnings": [],
+      "output": "   estimate   .y. group1 group2 n1 n2 statistic          p  conf.low\n1 -3.000036 value      a      b 60 60      1362 0.02154043 -5.999977\n      conf.high                 method alternative\n1 -4.114983e-05 Wilcoxon rank sum test   two.sided"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 11,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T12:51:30.651Z",
+    "durationMs": 99.1,
+    "requestId": "19624-1795956690651487",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Descriptive statistics of five distinct values scaled by 1e-200 and by 1e200, of -1e308 and 1e308, of four equal values, and of the plain values 1, 2, 3, 4, 9. */
+export const D_EXTREME_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "descriptive",
+  "options": {
+    "level": 0.95,
+    "normality": false,
+    "lognormality": false
+  },
+  "results": [
+    {
+      "id": "tiny",
+      "stats": {
+        "n": 5,
+        "min": 1e-200,
+        "q1": 1.5e-200,
+        "median": 3e-200,
+        "q3": 6.5e-200,
+        "max": 9e-200,
+        "range": 8e-200,
+        "mean": 3.8e-200,
+        "sd": 3.11448230047949e-200,
+        "sem": 1.39283882771841e-200,
+        "ciLow": -6.71405455482175e-202,
+        "ciHigh": 7.66714054554822e-200,
+        "cv": 81.9600605389339,
+        "geoMean": 2.93015605158339e-200,
+        "geoSdFactor": 2.25965600642971,
+        "geoCiLow": 1.06485171526655e-200,
+        "geoCiHigh": 8.06292027663359e-200,
+        "skewness": 1.54913138125667,
+        "kurtosis": 2.6750983101286,
+        "sum": 1.9e-199
+      }
+    },
+    {
+      "id": "big",
+      "stats": {
+        "n": 5,
+        "min": 1e+200,
+        "q1": 1.5e+200,
+        "median": 3e+200,
+        "q3": 6.5e+200,
+        "max": 9e+200,
+        "range": 8e+200,
+        "mean": 3.8e+200,
+        "sd": 3.11448230047949e+200,
+        "sem": 1.39283882771841e+200,
+        "ciLow": -6.71405455482166e+198,
+        "ciHigh": 7.66714054554822e+200,
+        "cv": 81.9600605389339,
+        "geoMean": 2.93015605158352e+200,
+        "geoSdFactor": 2.25965600642971,
+        "geoCiLow": 1.0648517152666e+200,
+        "geoCiHigh": 8.06292027663394e+200,
+        "skewness": 1.54913138125667,
+        "kurtosis": 2.6750983101286,
+        "sum": 1.9e+201
+      }
+    },
+    {
+      "id": "opposite",
+      "stats": {
+        "n": 2,
+        "min": -1e+308,
+        "q1": -1e+308,
+        "median": 0,
+        "q3": 1e+308,
+        "max": 1e+308,
+        "range": {
+          "special": "Inf",
+          "reason": "not calculated"
+        },
+        "mean": 0,
+        "sd": 1.4142135623731e+308,
+        "sem": 1e+308,
+        "ciLow": {
+          "special": "-Inf",
+          "reason": "not calculated"
+        },
+        "ciHigh": {
+          "special": "Inf",
+          "reason": "not calculated"
+        },
+        "cv": {
+          "special": "NA",
+          "reason": "the mean is 0"
+        },
+        "geoMean": {
+          "special": "NA",
+          "reason": "needs all values above 0"
+        },
+        "geoSdFactor": {
+          "special": "NA",
+          "reason": "needs all values above 0"
+        },
+        "geoCiLow": {
+          "special": "NA",
+          "reason": "needs all values above 0"
+        },
+        "geoCiHigh": {
+          "special": "NA",
+          "reason": "needs all values above 0"
+        },
+        "skewness": {
+          "special": "NA",
+          "reason": "needs 3 values"
+        },
+        "kurtosis": {
+          "special": "NA",
+          "reason": "needs 4 values"
+        },
+        "sum": 0
+      }
+    },
+    {
+      "id": "equal",
+      "stats": {
+        "n": 4,
+        "min": 0.1,
+        "q1": 0.1,
+        "median": 0.1,
+        "q3": 0.1,
+        "max": 0.1,
+        "range": 0,
+        "mean": 0.1,
+        "sd": 0,
+        "sem": 0,
+        "ciLow": 0.1,
+        "ciHigh": 0.1,
+        "cv": 0,
+        "geoMean": 0.1,
+        "geoSdFactor": 1,
+        "geoCiLow": 0.1,
+        "geoCiHigh": 0.1,
+        "skewness": {
+          "special": "NA",
+          "reason": "all values are equal"
+        },
+        "kurtosis": {
+          "special": "NA",
+          "reason": "all values are equal"
+        },
+        "sum": 0.4
+      }
+    },
+    {
+      "id": "plain",
+      "stats": {
+        "n": 5,
+        "min": 1,
+        "q1": 1.5,
+        "median": 3,
+        "q3": 6.5,
+        "max": 9,
+        "range": 8,
+        "mean": 3.8,
+        "sd": 3.11448230047949,
+        "sem": 1.39283882771841,
+        "ciLow": -0.0671405455482175,
+        "ciHigh": 7.66714054554822,
+        "cv": 81.9600605389339,
+        "geoMean": 2.93015605158352,
+        "geoSdFactor": 2.25965600642971,
+        "geoCiLow": 1.06485171526657,
+        "geoCiHigh": 8.06292027663417,
+        "skewness": 1.54913138125667,
+        "kurtosis": 2.6750983101286,
+        "sum": 19
+      }
+    }
+  ],
+  "output": "                         tiny            big             opposite      \nNumber of values                 5               5               2     \nMinimum                     1e-200          1e+200         -1e+308     \n25% Percentile            1.5e-200        1.5e+200         -1e+308     \nMedian                      3e-200          3e+200               0     \n75% Percentile            6.5e-200        6.5e+200          1e+308     \nMaximum                     9e-200          9e+200          1e+308     \nRange                       8e-200          8e+200              NA     \nMean                      3.8e-200        3.8e+200               0     \nStd. Deviation           3.1144823e-200  3.1144823e+200  1.4142136e+308\nStd. Error of Mean       1.3928388e-200  1.3928388e+200     1e+308     \nLower CI of mean         -6.7140546e-202 -6.7140546e+198        NA     \nUpper CI of mean         7.6671405e-200  7.6671405e+200         NA     \nCoefficient of variation 81.960061       81.960061              NA     \nGeometric mean           2.9301561e-200  2.9301561e+200         NA     \nGeometric SD factor       2.259656        2.259656              NA     \nLower CI of geo. mean    1.0648517e-200  1.0648517e+200         NA     \nUpper CI of geo. mean    8.0629203e-200  8.0629203e+200         NA     \nSkewness                 1.5491314       1.5491314              NA     \nKurtosis                 2.6750983       2.6750983              NA     \nSum                       1.9e-199        1.9e+201               0     \n                         equal     plain       \nNumber of values                 4         5   \nMinimum                        0.1         1   \n25% Percentile                 0.1       1.5   \nMedian                         0.1         3   \n75% Percentile                 0.1       6.5   \nMaximum                        0.1         9   \nRange                            0         8   \nMean                           0.1       3.8   \nStd. Deviation                   0 3.1144823   \nStd. Error of Mean               0 1.3928388   \nLower CI of mean               0.1 -0.067140546\nUpper CI of mean               0.1 7.6671405   \nCoefficient of variation         0 81.960061   \nGeometric mean                 0.1 2.9301561   \nGeometric SD factor              1  2.259656   \nLower CI of geo. mean          0.1 1.0648517   \nUpper CI of geo. mean          0.1 8.0629203   \nSkewness                        NA 1.5491314   \nKurtosis                        NA 2.6750983   \nSum                            0.4        19   ",
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 11,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T12:51:30.074Z",
+    "durationMs": 57,
+    "requestId": "19624-1795956690074001",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Pearson's r of x = 1, 2, 3, 4, 9 times 1e-200 with 2, 4, 3, 6, 9 (series a), and of a series whose y is 5 in every row (series b). */
+export const COR_TINY_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "correlation",
+  "options": {
+    "mu": 0,
+    "sides": "two",
+    "level": 0.95,
+    "adjust": "none",
+    "normality": false,
+    "lognormality": false,
+    "method": "pearson",
+    "design": "xy"
+  },
+  "results": [
+    {
+      "id": "a",
+      "n": 5,
+      "method": "Pearson's product-moment correlation",
+      "warnings": [],
+      "output": "  var1 var2  cor statistic df          p  conf.low conf.high  method\n1    x    y 0.95  5.203509  3 0.01379289 0.4085629 0.9967199 Pearson\n\n\n\tPearson's product-moment correlation\n\ndata:  x and y\nt = 5.2035, df = 3, p-value = 0.01379\nalternative hypothesis: true correlation is not equal to 0\n95 percent confidence interval:\n 0.4085629 0.9967199\nsample estimates:\n      cor \n0.9488174 \n",
+      "statistic": {
+        "name": "t",
+        "value": 5.2035093991569,
+        "df": [
+          3
+        ]
+      },
+      "p": {
+        "raw": 0.0137928890156106,
+        "calculation": "t distribution"
+      },
+      "estimate": {
+        "name": "r",
+        "value": 0.948817361134622,
+        "interval": [
+          0.408562917376176,
+          0.996719893750089
+        ],
+        "level": 0.95,
+        "sides": "two"
+      },
+      "intervalMethod": "Fisher z transformation",
+      "effect": {
+        "name": "r squared",
+        "definition": "r squared",
+        "value": 0.900254384790467
+      }
+    },
+    {
+      "id": "b",
+      "n": 4,
+      "unavailable": "every y value is the same",
+      "unavailableCode": "constant_y"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 11,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T12:53:08.121Z",
+    "durationMs": 192.6,
+    "requestId": "17500-1795956788121966",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};

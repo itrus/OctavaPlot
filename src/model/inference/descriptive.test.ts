@@ -3,7 +3,7 @@ import { describeValues } from '../../stats/summary';
 import { createColumnTable } from '../defaults';
 import { descriptiveInput, descriptiveInterpretation, descriptiveRequest, descriptiveRScript, descriptiveSheet, readDescriptiveReply, type DescriptiveReply } from './descriptive';
 import { plain } from './methods';
-import { D_REPLY, SLEEP_1 } from './__tests__/rReplies';
+import { D_EXTREME_REPLY, D_REPLY, SLEEP_1 } from './__tests__/rReplies';
 
 const read = (): DescriptiveReply => {
   const r = readDescriptiveReply(D_REPLY);
@@ -96,13 +96,43 @@ describe('descriptive statistics from R', () => {
   it('send the columns of the table by ID, with the confidence level, and write an R script with the names', () => {
     const t = createColumnTable('T', true);
     const input = descriptiveInput(t);
-    const request = descriptiveRequest(input, 0.9, true);
+    const request = descriptiveRequest(input, 0.9, true, true);
     expect(request?.procedure).toBe('descriptive');
-    expect(request?.options).toEqual({ level: 0.9, normality: true });
+    expect(request?.options).toEqual({ level: 0.9, normality: true, lognormality: true });
     expect(JSON.stringify(request)).not.toContain(t.groups[0].name);
     const script = descriptiveRScript(request!, Object.fromEntries(input.columns.map((c) => [c.id, c.label])));
     expect(script).toContain(`"${t.groups[0].name}" = c(`);
     expect(script).toContain('qt(0.95, df = n - 1)');
     expect(readDescriptiveReply({ procedure: 'other' }).ok).toBe(false);
+  });
+});
+
+// The reference values are plain R's, at the scale of 1, 2, 3, 4, 9: SD 3.114482, SEM 1.392839, skewness G1 1.549131, kurtosis G2 2.675098.
+describe('descriptive statistics of values of any magnitude, from R', () => {
+  const reply = (() => {
+    const r = readDescriptiveReply(D_EXTREME_REPLY);
+    if (!r.ok) throw new Error(r.error);
+    return r.reply;
+  })();
+  const stats = (id: string) => reply.results.find((g) => g.id === id)!.stats;
+
+  it('gives the same SD, SEM, CV, skewness and kurtosis for values times 1e-200 (not an SD of 0 and equal values) and times 1e200 (not Infinity)', () => {
+    for (const [id, scale] of [['plain', 1], ['tiny', 1e-200], ['big', 1e200]] as const) {
+      const s = stats(id);
+      expect(s.sd.value / scale).toBeCloseTo(3.114482, 5);
+      expect(s.sem.value / scale).toBeCloseTo(1.392839, 5);
+      expect(s.cv.value).toBeCloseTo(81.96006, 4);
+      expect(s.skewness.value).toBeCloseTo(1.549131, 5);
+      expect(s.kurtosis.value).toBeCloseTo(2.675098, 5);
+    }
+  });
+
+  it('gives the SD of -1e308 and 1e308 (1e308 times the root of 2), and says "all values are equal" only for values that are', () => {
+    expect(stats('opposite').sd.value).toBeCloseTo(Math.SQRT2 * 1e308, -302);
+    expect(stats('opposite').mean.value).toBe(0);
+    expect(stats('opposite').median.value).toBe(0);
+    expect(stats('equal').sd.value).toBe(0);
+    expect(stats('equal').skewness.reason).toBe('all values are equal');
+    expect(stats('tiny').skewness.reason).toBeUndefined();
   });
 });

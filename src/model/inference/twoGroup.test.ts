@@ -20,9 +20,14 @@ function table(columns: Array<Array<number | null>>, excluded: Array<[number, nu
   };
 }
 
-const UNPAIRED = { paired: false, comparisons: 'pairs' } as const;
+const UNPAIRED = { paired: false } as const;
 
 describe('twoGroupInput', () => {
+  it('names the columns after the first two, which are not compared', () => {
+    expect(twoGroupInput(table([[1, 2], [3, 4], [5, 6], [7, 8]])).unused).toEqual(['Column 3', 'Column 4']);
+    expect(twoGroupInput(table([[1, 2], [3, 4]])).unused).toEqual([]);
+  });
+
   it('refuses a table that is not a column table, with one column, or without values, with the reason', () => {
     expect(twoGroupInput(createXyTable('XY', false)).refusal).toMatch(/needs a column table/);
     expect(twoGroupInput(table([[1, 2, 3]])).refusal).toMatch(/at least 2 columns/);
@@ -34,9 +39,9 @@ describe('twoGroupInput', () => {
 describe('twoGroupComparisons', () => {
   const input = twoGroupInput(table([[1, null, 3, 4], [5, 6, 7], [8, 9], [10], [11, 12]], [[0, 3]]));
 
-  it('compares the columns two at a time: A vs B, C vs D and so on; a last column without a partner is left out', () => {
+  it('compares the first two columns only, whatever the others hold', () => {
     const cs = twoGroupComparisons(input, UNPAIRED);
-    expect(cs.map((c) => [c.a.label, c.b.label])).toEqual([['Column 1', 'Column 2'], ['Column 3', 'Column 4']]);
+    expect(cs.map((c) => [c.a.label, c.b.label])).toEqual([['Column 1', 'Column 2']]);
     expect(cs[0].id).toBe('g1~g2');
   });
 
@@ -47,14 +52,8 @@ describe('twoGroupComparisons', () => {
     expect(first.pairsLeftOut).toBe(0);
   });
 
-  it('compares every column with every other when asked', () => {
-    const cs = twoGroupComparisons(input, { paired: false, comparisons: 'all' });
-    expect(cs).toHaveLength(10);
-    expect(cs.map((c) => c.id).slice(0, 4)).toEqual(['g1~g2', 'g1~g3', 'g1~g4', 'g1~g5']);
-  });
-
   it('pairs the rows when paired: a row with a value empty or excluded in either column is left out whole, and counted', () => {
-    const [first] = twoGroupComparisons(input, { paired: true, comparisons: 'pairs' });
+    const [first] = twoGroupComparisons(input, { paired: true });
     // Column 1: 1, empty, 3, excluded; column 2: 5, 6, 7. Row 1 (empty / 6) and row 3 (excluded / empty) are left out.
     expect(first.a.values).toEqual([1, 3]);
     expect(first.b.values).toEqual([5, 7]);
@@ -64,27 +63,27 @@ describe('twoGroupComparisons', () => {
 
 describe('twoGroupRequest', () => {
   const input = twoGroupInput(table([[1, 2, 3], [4, 5, 6]]));
-  const test = { ...DEFAULT_TWO_GROUP_TEST, sides: 'greater', adjust: 'holm' } as const;
+  const test = { ...DEFAULT_TWO_GROUP_TEST, sides: 'greater' } as const;
 
   it('sends the comparisons by ID with the options of protocol 1, and no names', () => {
-    const request = twoGroupRequest(test, 0.9, twoGroupComparisons(input, test), true);
+    const request = twoGroupRequest(test, 0.9, twoGroupComparisons(input, test), true, true);
     expect(request).toEqual({
       protocol: 1,
       procedure: 'two_sample_t',
-      options: { sides: 'greater', level: 0.9, adjust: 'holm', normality: true, paired: false, variances: 'welch', hedges: false },
+      options: { sides: 'greater', level: 0.9, normality: true, lognormality: true, paired: false, variances: 'welch', hedges: false },
       input: { design: 'two-group', comparisons: [{ id: 'g1~g2', a: { id: 'g1', values: [1, 2, 3] }, b: { id: 'g2', values: [4, 5, 6] } }] },
     });
     expect(JSON.stringify(request)).not.toContain('Column 1');
   });
 
   it('has no request when there is no comparison', () => {
-    expect(twoGroupRequest(test, 0.95, [], false)).toBeNull();
+    expect(twoGroupRequest(test, 0.95, [], false, false)).toBeNull();
   });
 });
 
 describe('the settings and the name of the test', () => {
-  it('start as Welch\'s t test of the columns in pairs, two-sided, not adjusted, and keep what the analysis chose', () => {
-    expect(twoGroupTestOf({})).toEqual({ procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two', adjust: 'none', comparisons: 'pairs' });
+  it('start as Welch\'s t test of the first two columns, two-sided, and keep what the analysis chose', () => {
+    expect(twoGroupTestOf({})).toEqual({ procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two' });
     expect(twoGroupTestOf({ twoGroup: { ...DEFAULT_TWO_GROUP_TEST, paired: true } }).paired).toBe(true);
   });
 

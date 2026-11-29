@@ -4,8 +4,7 @@ import { buildAnyModelCached, ChartCanvas, fitsPendingOf, previewDotCount } from
 import { useFitsVersion, fitScale, useAvailableSize } from '../components/hooks';
 import { CHROME_STOPS, type ChromeStop, describeFocus, extendAnnotations, extendGroups, extendPoints, nextFocus, selectableMarks } from '../../chart/selectionOrder';
 import { toggleGroupSelection, selectedAnnotationIds, selectedPoints, selectionOfAnnotations, toggleAnnotationSelection, togglePointSelection } from '../../model/selection';
-import { objectsCount, objectsFromText, objectsToText, pasteStep } from '../components/objectClipboard';
-import { copyText } from '../../util/download';
+import { copyObjects as copyToClipboard, objectsCount, objectsFromText, pasteStep } from '../components/objectClipboard';
 import { usePasteCatcher } from '../components/pasteCatcher';
 import { dragLabelPatch } from '../inspector/common/pointOverrideUi';
 import { densePreviewNote, isDense, nearestDot } from '../../chart/shared/scene/denseDots';
@@ -258,10 +257,7 @@ export function GraphView({ prepared }: { prepared: PreparedChart }) {
       return { ...d, from: { ...d.from, xFrac: a.x / model.widthPt, yFrac: a.y / model.heightPt }, to: { ...d.to, xFrac: b.x / model.widthPt, yFrac: b.y / model.heightPt } };
     });
     const copied = { annotations, drawings: shapes };
-    void copyText(objectsToText(copied)).then((ok) => {
-      if (!ok) return setStatus('The browser did not allow copying to the clipboard.');
-      setStatus(`${cut ? 'Cut' : 'Copied'} ${objectsCount(copied)}.`);
-      if (!cut) return;
+    copyToClipboard(copied, cut, setStatus, () => {
       if (selectedShapes.length > 0) run(selectedShapes.length === 1 ? 'Cut shape' : 'Cut shapes', removeDrawings(owner, selectedShapes.map((d) => d.id)));
       else run(selectedNotes.length === 1 ? 'Cut annotation' : 'Cut annotations', composeCommands(...selectedNotes.map((a) => removeAnnotation(chart.id, a.id))));
       setSelection({ kind: 'chart' });

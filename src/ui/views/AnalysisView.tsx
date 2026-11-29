@@ -19,6 +19,8 @@ import { survivalSheet } from './survivalSheet';
 import { OneSampleView } from '../inference/OneSampleView';
 import { DescriptiveView } from '../inference/DescriptiveView';
 import { TwoGroupView } from '../inference/TwoGroupView';
+import { MultiGroupView } from '../inference/MultiGroupView';
+import { CorrelationView } from '../inference/CorrelationView';
 
 const LEVELS = [0.9, 0.95, 0.99] as const;
 
@@ -26,7 +28,7 @@ const LEVELS = [0.9, 0.95, 0.99] as const;
 export function AnalysisView({ analysisId }: { analysisId: string }) {
   const { project } = useProject();
   const kind = analysesOf(project).find((a) => a.id === analysisId)?.kind;
-  return kind === 'onesample' ? <OneSampleView analysisId={analysisId} /> : kind === 'twogroup' ? <TwoGroupView analysisId={analysisId} /> : kind === 'descriptive' ? <DescriptiveView analysisId={analysisId} /> : <CalculatedAnalysisView analysisId={analysisId} />;
+  return kind === 'onesample' ? <OneSampleView analysisId={analysisId} /> : kind === 'twogroup' ? <TwoGroupView analysisId={analysisId} /> : kind === 'multigroup' ? <MultiGroupView analysisId={analysisId} /> : kind === 'correlation' ? <CorrelationView analysisId={analysisId} /> : kind === 'descriptive' ? <DescriptiveView analysisId={analysisId} /> : <CalculatedAnalysisView analysisId={analysisId} />;
 }
 
 /**

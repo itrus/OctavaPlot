@@ -25,6 +25,7 @@ import { type CellBounds, blockToText, formatCellFor, parseCellFor, planPaste, s
 import { planFill, planSeries, suggestSeries } from '../data/fillSeries';
 import { gridJump } from '../data/gridKeys';
 import { useCommand } from '../components/appCommands';
+import { usePasteCatcher } from '../components/pasteCatcher';
 import { ADD_COLUMN_LABEL, type TableAction } from './tableMenu';
 import { UndoRedo } from '../components/UndoRedo';
 
@@ -624,15 +625,8 @@ export function DataTableView({ table }: { table: DataTable }) {
     e.preventDefault();
     pasteText(e.clipboardData.getData('text/plain'));
   };
-  // Browsers do not reliably send a paste event to a focused element that is not a text field (a selected cell is
-  // not one), so Ctrl+V hands focus to this hidden textarea first; the paste then lands there and is applied to the cells.
-  const catcherRef = useRef<HTMLTextAreaElement>(null);
-  const onCatcherPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    pasteText(e.clipboardData.getData('text/plain'));
-    focusGrid();
-  };
+  // Ctrl+V hands focus to the hidden textarea of the paste catcher (see usePasteCatcher), and the grid gets it back.
+  const paste = usePasteCatcher(pasteText);
 
   // ---- keyboard (grid, not editing)
   const onKeyDown = (e: KeyboardEvent) => {
@@ -640,11 +634,7 @@ export function DataTableView({ table }: { table: DataTable }) {
     const mod = e.ctrlKey || e.metaKey;
     const f = { r: sel.fr, c: sel.fc };
     if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyV') {
-      catcherRef.current?.focus({ preventScroll: true });
-      // If no paste arrives (empty clipboard, blocked), the grid takes focus back.
-      setTimeout(() => {
-        if (document.activeElement === catcherRef.current) focusGrid();
-      }, 400);
+      paste.arm();
       return; // no preventDefault: the browser's paste goes to the textarea
     }
     // Browsers do not fire a copy event for a focused grid that has no text selected, so Ctrl+C/X are handled here.
@@ -852,13 +842,7 @@ export function DataTableView({ table }: { table: DataTable }) {
         aria-colcount={nCols + 2}
         aria-activedescendant={`grid-cell-${sel.fr}-${sel.fc}`}
       >
-        <textarea
-          ref={catcherRef}
-          className="paste-catcher"
-          tabIndex={-1}
-          aria-hidden="true"
-          onPaste={onCatcherPaste}
-        />
+        {paste.catcher}
         <div className="grid-inner" style={{ width: STICKY_W + nCols * COL_W, height: HEADER_H + nRows * ROW_H }}>
           <div className="grid-header" style={{ height: HEADER_H }} role="row" aria-rowindex={1}>
             <div className="corner" aria-hidden="true" style={{ width: ROWNUM_W }} onClick={() => setSel({ ar: 0, ac: 0, fr: nRows - 1, fc: nCols - 1 })} title="Select all" />

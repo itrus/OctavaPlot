@@ -3,7 +3,7 @@ import { interpretationText, plain } from './methods';
 import { twoGroupHeading } from './twoGroup';
 import { readTwoGroupReply, type TwoGroupReply } from './twoGroupReply';
 import { twoGroupInterpretation, twoGroupNotes, twoGroupSheet } from './twoGroupText';
-import { TG_T_LEVENE_REPLY, TG_T_PAIRED_REPLY, TG_T_REPLY, TG_T_STUDENT_LESS_REPLY, TG_W_PAIRED_REPLY, TG_W_REPLY } from './__tests__/rReplies';
+import { TG_T_LEVENE_REPLY, TG_T_PAIRED_REPLY, TG_T_REPLY, TG_T_STUDENT_LESS_REPLY, TG_W_PAIRED_REPLY, TG_W_REPLY, TG_W_TIES_REPLY } from './__tests__/rReplies';
 
 const read = (reply: unknown): TwoGroupReply => {
   const r = readTwoGroupReply(reply);
@@ -12,7 +12,7 @@ const read = (reply: unknown): TwoGroupReply => {
 };
 const LABELS = { a: 'Drug 1', b: 'Drug 2', c: 'C', d: 'D', e: 'E', f: 'F' };
 const heading = (reply: TwoGroupReply) => twoGroupHeading({ procedure: reply.procedure, paired: reply.options.paired, variances: reply.options.variances });
-const interpret = (reply: TwoGroupReply, precision = 4) => twoGroupInterpretation(reply, LABELS, heading(reply), 'pairs', precision);
+const interpret = (reply: TwoGroupReply, precision = 4) => twoGroupInterpretation(reply, LABELS, heading(reply), precision);
 
 describe('twoGroupSheet', () => {
   it('has one column for each comparison, named as in the table, and the rows of a t test of independent groups', () => {
@@ -71,6 +71,8 @@ describe('twoGroupSheet', () => {
 describe('twoGroupNotes', () => {
   it('say why a comparison has no result and what R said about the Shapiro-Wilk tests, and what was done with differences equal to 0', () => {
     expect(read(TG_T_REPLY).results.flatMap(twoGroupNotes)).toEqual([
+      'No lognormality test of the first group: needs all values above 0.',
+      'No lognormality test of the second group: needs all values above 0.',
       'No test: the t test needs at least 2 values in each group.',
       'No Shapiro-Wilk test of the first group: needs 3 to 5000 values; there are 1.',
       'No Shapiro-Wilk test of the second group: needs 3 to 5000 values; there are 2.',
@@ -147,10 +149,10 @@ describe('twoGroupInterpretation', () => {
   it('has the methods: the test and its options in bold, the variances, Cohen\'s d, the adjustment, the Shapiro-Wilk diagnostic and the software cited', () => {
     const { methods, references } = interpret(read(TG_T_REPLY));
     const text = plain(methods);
-    expect(text).toMatch(/^The means of two groups were compared by Welch's t test, two-sided, with 95% confidence intervals of the difference between the means \(first group minus second\); the columns were compared in pairs: the first with the second, the third with the fourth, and so on\./);
+    expect(text).toMatch(/^The means of two groups were compared by Welch's t test, two-sided, with 95% confidence intervals of the difference between the means \(first group minus second\); the first two columns of the table were compared\./);
     expect(text).toContain("The test does not assume equal variances. Levene's test of equal variances (centred on the medians) is reported for information.");
     expect(text).toContain("Cohen's d was calculated as the difference between the means divided by the root mean square of the two standard deviations. The confidence interval of d was calculated by the normal approximation of Hedges and Olkin.");
-    expect(text).toContain("adjusted for the 2 comparisons by Holm's method");
+    expect(text).toContain("adjusted for the 2 comparisons tested by Holm's method");
     expect(text).toContain('The Shapiro-Wilk test was used as a normality diagnostic');
     expect(text).toMatch(/using R version 4\.6\.0 \[1\] and the rstatix package version 1\.1\.0 \[2\]\.$/);
     expect(methods.filter((s) => typeof s !== 'string')).toEqual([{ bold: "Welch's t test" }, { bold: 'two-sided' }, { bold: '95%' }, { bold: "Holm's method" }]);
@@ -168,5 +170,18 @@ describe('twoGroupInterpretation', () => {
     const text = interpretationText(interpret(read(TG_T_REPLY)));
     expect(text).toContain("Results\nWelch's t test\n- Drug 1 (M = 0.75");
     expect(text).toMatch(/\n\nMethods\nThe means of two groups/);
+  });
+});
+
+describe('how the p-value of a Wilcoxon test was obtained, in the text', () => {
+  it('says what R did: the sheet and the bullet have the calculation of the reply, and the methods say exact, conditional on the ranks, with ties', () => {
+    const reply = read(TG_W_TIES_REPLY);
+    const sheet = twoGroupSheet(reply, LABELS, {}, 'none');
+    expect(sheet.rows.find((r) => r.label === 'Calculation of P')?.cells).toEqual(['exact, conditional on the ranks']);
+    expect(plain(interpret(reply).results[0].items[0])).toContain('exact, conditional on the ranks');
+    const methods = plain(interpret(reply).methods);
+    expect(methods).toContain('exact below 50 values in each group (with ties, exact conditional on the ranks)');
+    expect(methods).not.toContain('without ties');
+    expect(plain(interpret(read(TG_W_PAIRED_REPLY)).methods)).toContain('exact below 50 pairs (with ties or differences equal to 0, exact conditional on the ranks)');
   });
 });

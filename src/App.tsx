@@ -348,10 +348,10 @@ function Shell() {
       {hasInspector && inspectorOpen && <Splitter side="insp" width={inspW} min={260} max={640} onWidth={setInspW} label="Resize the inspector" />}
       <main className="workspace">
         <Suspense fallback={<div className="empty">Loading…</div>}>
-          {/* Keyed: the selection, the open dialog and the message of one table do not carry over to the next. */}
+          {/* Keyed (the tables and the analyses): the selection, the open dialog and the message of one do not carry over to the next. */}
           {table && <DataTableView key={table.id} table={table} />}
           {chart && prepared && <GraphView prepared={prepared} />}
-          {view.kind === 'analysis' && <AnalysisView analysisId={view.id} />}
+          {view.kind === 'analysis' && <AnalysisView key={view.id} analysisId={view.id} />}
           {view.kind === 'layout' && <LayoutView layoutId={view.id} />}
           {view.kind === 'folder' && <FolderView folder={view.id} />}
           {!table && !chart && view.kind !== 'analysis' && view.kind !== 'layout' && view.kind !== 'folder' && <div className="empty">Select an item in the navigator.</div>}

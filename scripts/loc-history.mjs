@@ -2,14 +2,15 @@
 // date, commit, source, tests, kloc (the size after the commit), added, deleted (lines changed by the commit itself).
 // Incremental: a commit already in the file is never counted again; rows of commits that are no longer in the history
 // (after a rebase or amend) are dropped; a file with another header is counted again from the start.
-// Source = .ts .tsx .css .html .rs; tests = the same files named *.test.*. added/deleted cover both, against the first parent.
+// Source = .ts .tsx .css .html .rs .R; tests = the same files named *.test.*. added/deleted cover both, against the first parent.
+// R (scripts/plumber2.R) counts from the commit that first ran this version of the script: rows already in the file are not recounted.
 // Usage: node scripts/loc-history.mjs [--chart]   (npm run loc)
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const FILE = 'docs/loc-history.csv';
 const HEADER = 'date,commit,source,tests,kloc,added,deleted';
-const PATTERNS = ['*.ts', '*.tsx', '*.css', '*.html', '*.rs'];
+const PATTERNS = ['*.ts', '*.tsx', '*.css', '*.html', '*.rs', '*.R'];
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 

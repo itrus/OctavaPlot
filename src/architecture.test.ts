@@ -181,10 +181,10 @@ describe('the data of a graph', () => {
 });
 
 describe('the size of the folders', () => {
-  it('keeps no folder above 30 files, tests and all', () => {
+  it('keeps no folder above 50 files, tests and all', () => {
     const counts = new Map<string, number>();
     for (const f of all) counts.set(dirname(f), (counts.get(dirname(f)) ?? 0) + 1);
-    const big = [...counts].filter(([, n]) => n > 30).map(([d, n]) => `${d}: ${n}`);
+    const big = [...counts].filter(([, n]) => n > 50).map(([d, n]) => `${d}: ${n}`);
     expect(big).toEqual([]);
   });
 

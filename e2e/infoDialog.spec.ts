@@ -34,7 +34,7 @@ test('the Benchmark tab times this browser, then pings the R server and shows th
   await openApp(page);
   await openInfoTab(page, 'Benchmark');
   const panel = page.getByRole('tabpanel');
-  await expect(panel.getByRole('row', { name: /Total in R/ })).toContainText('108 ± 2.1 ms', { timeout: 30_000 });
+  await expect(panel.getByRole('row', { name: /Total, with ping/ })).toContainText(' ms', { timeout: 30_000 });
   expect(await rowLabels(page)).toEqual([
     'This browser',
     'JavaScript: drawing a scatter graph of 1,000 dots as SVG',
@@ -45,10 +45,13 @@ test('the Benchmark tab times this browser, then pings the R server and shows th
     'Cross-product of a 500 × 500 matrix · 2.33 GFLOP/s',
     'Sort of 500,000 random numbers',
     'Bootstrap of a mean: 2,000 resamples of 100 values',
-    'Total in R',
+    'Total, with ping',
   ]);
   await expect(panel.getByRole('row', { name: /Bootstrap/ })).toContainText('20 ± 1.2 ms');
   await expect(panel.getByRole('row', { name: /Ping/ })).toContainText(' ms');
+  // The total is the ping plus the three workloads (53.5 + 34.1 + 20.4 = 108 ms), so it is above 108.
+  const total = Number(((await panel.getByRole('row', { name: /Total, with ping/ }).textContent()) ?? '').match(/([0-9.]+) ±/)?.[1]);
+  expect(total).toBeGreaterThanOrEqual(108);
   await expect(panel).not.toContainText('at most once');
 });
 

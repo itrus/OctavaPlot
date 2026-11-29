@@ -7,7 +7,7 @@ import { openApp } from './helpers';
  * when its settings change. The browser tests run without R: the route answers with a reply R gave (the sleep data), its
  * groups renamed to the columns sent and its test value set to the one sent.
  */
-type Sent = { options: { mu: number; normality: boolean }; input: { groups: Array<{ id: string; values: number[] }> } };
+type Sent = { options: { mu: number; normality: boolean; lognormality: boolean }; input: { groups: Array<{ id: string; values: number[] }> } };
 const answerLikeR = (sent: Sent[]) => async (route: Route) => {
   const request = route.request().postDataJSON() as Sent;
   sent.push(request);
@@ -18,7 +18,7 @@ const answerLikeR = (sent: Sent[]) => async (route: Route) => {
   // The Shapiro-Wilk results are in the reply only when the request asked for them.
   reply.results = request.input.groups.map((g, i) => {
     const { normality, lognormality, ...rest } = pattern[i % 2];
-    return { ...rest, ...(request.options.normality ? { normality, lognormality } : {}), id: g.id, n: g.values.length };
+    return { ...rest, ...(request.options.normality ? { normality } : {}), ...(request.options.lognormality ? { lognormality } : {}), id: g.id, n: g.values.length };
   });
   await route.fulfill({ json: reply });
 };
@@ -44,10 +44,11 @@ test('a one-sample test asks for its settings, runs in R at once, and runs again
   // The tabs are on top: the numbers first, then the interpretation (results, methods, references) and the R script with what R printed.
   await expect(page.getByRole('table').first()).toContainText("Cohen's d");
   expect(sent).toHaveLength(1);
-  // A one-sample test asks for the normality tests by default, and shows the asterisks of the P values and of both tests.
+  // A one-sample test asks for the normality test by default, and shows the asterisks of the P values and of the test; the lognormality test is its own option, off to start with.
   expect(sent[0].options.normality).toBe(true);
+  expect(sent[0].options.lognormality).toBe(false);
   await expect(page.getByRole('table').first()).toContainText('Normality, Shapiro-Wilk P value summary');
-  await expect(page.getByRole('table').first()).toContainText('Lognormality, Shapiro-Wilk W');
+  await expect(page.getByRole('table').first()).not.toContainText('Lognormality');
   await page.getByRole('tab', { name: 'Interpretation' }).click();
   await expect(paragraph(page)).toContainText('was compared with the test value of 0 using a two-sided one-sample t test');
   await page.getByRole('tab', { name: 'R input' }).click();
@@ -70,14 +71,23 @@ test('a one-sample test asks for its settings, runs in R at once, and runs again
   await settings(page).getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('table').first()).not.toContainText('P value summary');
   expect(sent).toHaveLength(2);
-  // The normality tests off: R is asked again, without them.
+  // The lognormality test on: R is asked again, and the sheet has its rows beside those of the normality test.
   await page.getByRole('button', { name: 'Options…' }).click();
-  await settings(page).getByRole('checkbox', { name: /Normality and lognormality/ }).uncheck();
+  await settings(page).getByRole('checkbox', { name: /Lognormality test/ }).check();
+  await settings(page).getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByRole('table').first()).toContainText('Lognormality, Shapiro-Wilk W');
+  expect(sent).toHaveLength(3);
+  expect(sent[2].options).toMatchObject({ normality: true, lognormality: true });
+  // Both off: R is asked again, without them.
+  await page.getByRole('button', { name: 'Options…' }).click();
+  await settings(page).getByRole('checkbox', { name: /Normality test/ }).uncheck();
+  await settings(page).getByRole('checkbox', { name: /Lognormality test/ }).uncheck();
   await settings(page).getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('table').first()).not.toContainText('Shapiro-Wilk');
-  expect(sent).toHaveLength(3);
-  expect(sent[2].options.normality).toBe(false);
+  expect(sent).toHaveLength(4);
+  expect(sent[3].options).toMatchObject({ normality: false, lognormality: false });
   await page.locator('.results-scroller').focus();
+  await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await page.getByRole('tab', { name: 'Interpretation' }).click();
@@ -86,7 +96,7 @@ test('a one-sample test asks for its settings, runs in R at once, and runs again
   await page.locator('.results-scroller').focus();
   await page.keyboard.press('Control+z');
   await expect(paragraph(page)).toContainText('was compared with the test value of 0 using a two-sided');
-  expect(sent).toHaveLength(3);
+  expect(sent).toHaveLength(4);
 });
 
 test('cancelling the first options window leaves no empty analysis; an error of R is shown with Try again', async ({ page }) => {
@@ -100,7 +110,7 @@ test('cancelling the first options window leaves no empty analysis; an error of 
 
   await newOneSampleTest(page);
   await settings(page).getByRole('button', { name: 'Run' }).click();
-  await expect(page.getByRole('alert')).toContainText('The R server refused the test (HTTP 503). R said: try later');
+  await expect(page.getByRole('alert')).toContainText('R could not finish the test (HTTP 503). R said: try later');
   up = true;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('table').first()).toContainText("Cohen's d");

@@ -26,31 +26,29 @@ export type RRunState =
  * Runs a request in R whenever it changes (null: nothing to run), and gives its state: running (with the reply of the
  * request before, to keep on screen meanwhile), done, or failed with the reason. `retry` asks again after a failure.
  */
-export function useRRun(request: unknown): RRunState & { retry: () => void } {
+export function useRRun(request: unknown): RRunState & { retry: () => void; shown: unknown } {
   const key = request === null ? null : JSON.stringify(request);
-  const [state, setState] = useState<RRunState>(() => (key !== null && replies.has(key) ? { status: 'done', reply: replies.get(key) } : { status: 'idle' }));
+  // The state belongs to the request it was made for: when the request changes, the first render already shows the right
+  // thing (idle, the reply remembered, or running), not the reply of the request before.
+  const [held, setHeld] = useState<{ key: string | null; run: RRunState }>({ key: null, run: { status: 'idle' } });
   const [round, setRound] = useState(0);
   const last = useRef<unknown>(undefined);
+  const state: RRunState =
+    key === null ? { status: 'idle' } : held.key === key ? held.run : replies.has(key) ? { status: 'done', reply: replies.get(key) } : { status: 'running', previous: last.current };
   if (state.status === 'done') last.current = state.reply;
+  if (key === null) last.current = undefined;
 
   useEffect(() => {
-    if (key === null) {
-      setState({ status: 'idle' });
-      return;
-    }
-    if (replies.has(key)) {
-      setState({ status: 'done', reply: replies.get(key) });
-      return;
-    }
-    setState({ status: 'running', previous: last.current });
+    if (key === null || replies.has(key)) return;
+    setHeld({ key, run: { status: 'running', previous: last.current } });
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void postStatsRun(JSON.parse(key) as unknown, controller.signal).then((answer) => {
         if (controller.signal.aborted) return;
         if (answer.ok) {
           remember(key, answer.reply);
-          setState({ status: 'done', reply: answer.reply });
-        } else setState({ status: 'error', message: answer.message });
+          setHeld({ key, run: { status: 'done', reply: answer.reply } });
+        } else setHeld({ key, run: { status: 'error', message: answer.message } });
       });
     }, DELAY_MS);
     return () => {
@@ -59,5 +57,7 @@ export function useRRun(request: unknown): RRunState & { retry: () => void } {
     };
   }, [key, round]);
 
-  return { ...state, retry: () => setRound((r) => r + 1) };
+  // What the results show: the reply, or while running the reply before (nothing when there is none).
+  const shown = state.status === 'done' ? state.reply : state.status === 'running' ? state.previous : undefined;
+  return { ...state, shown, retry: () => setRound((r) => r + 1) };
 }

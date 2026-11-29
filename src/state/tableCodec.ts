@@ -1,4 +1,5 @@
 import { leadingColumns } from '../model/graph/chartTypes';
+import { isObj, type Obj } from '../util/isObj';
 import { MAX_PROJECT_CELLS, MAX_TABLE_CELLS, MAX_TABLE_ROWS, canonicalObservationId, canonicalRowId, sanitizeRowTitle } from '../model/table/rows';
 import { MAX_REPLICATES, MIN_REPLICATES, seriesWidth, SUMMARY_FORMATS } from '../model/table/tableLayout';
 import type { DataRow, DataTable, Group, Observation, Project, ReplicateLayout, SummaryFormat, TableKind } from '../model/types';
@@ -279,8 +280,6 @@ export function parseTable(raw: unknown, path: string): DataTable {
 
 /** The checks of the shape of a project file, which refuse it with the path of what is wrong. Shared by the reader (serialize.ts) and the reading of the data tables (tableFile/tableCodec.ts). */
 
-export type Obj = Record<string, unknown>;
-export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function fail(path: string, what: string): never {
   throw new Error(`Invalid project file: ${path} ${what}.`);

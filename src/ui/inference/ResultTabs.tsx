@@ -10,18 +10,18 @@ const TABS = [
 ] as const;
 export type ResultTab = (typeof TABS)[number]['id'];
 
+const COPY_TITLE: Record<ResultTab, string> = {
+  results: 'Copy the selected cells, or all the results, as tab-separated text',
+  interpretation: 'Copy the results, the methods and the references as text',
+  input: 'Copy the R script',
+  output: 'Copy what R printed',
+};
+
 /**
  * The top of an analysis calculated by R: its tabs (the table of numbers, the interpretation, the R script, what R printed),
  * with Options… in front of them and Copy after them, which copies what the tab chosen shows. The panel of the tab chosen is
  * drawn by the view, under it.
  */
-const COPY_TITLE: Record<ResultTab, string> = {
-  results: 'Copy the selected cells, or all the results, as tab-separated text',
-  interpretation: 'Copy the results, the methods and the references as text',
-  input: 'Copy the R script',
-  output: "Copy what R printed",
-};
-
 export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy }: { tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions: () => void; onCopy: () => void; canCopy: boolean }) {
   const roving = useRoving(TABS.map(() => true), TABS.findIndex((t) => t.id === tab), (i) => onTab(TABS[i].id));
   return (

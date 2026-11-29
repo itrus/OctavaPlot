@@ -33,7 +33,6 @@ export interface RContent {
 interface Props {
   /** The name of the analysis, for the file of Export CSV. */
   name: string;
-  className?: string;
   /** Shown instead of the results when there is nothing to run (a refusal, options not chosen yet, no column). */
   blocked?: ReactNode;
   /** The state of the run in R and the results read from its reply (null until there is one). */
@@ -50,7 +49,7 @@ interface Props {
  * the panel of the tab chosen, the state of the run (running dimmed, failed with Try again) and the commands Export CSV,
  * Copy results and Options… of the menus. The views of the tests only make their content and their Options window.
  */
-export function RAnalysisView({ name, className, blocked, run, readError, content, onOptions, dialog }: Props) {
+export function RAnalysisView({ name, blocked, run, readError, content, onOptions, dialog }: Props) {
   const { setStatus } = useCommands();
   const { settings } = usePreferences();
   const { resultsZoom } = useResultsViewport();
@@ -77,7 +76,7 @@ export function RAnalysisView({ name, className, blocked, run, readError, conten
   useCommand('analysis-options', onOptions);
 
   return (
-    <div className={`analysis-view${className ? ` ${className}` : ''}`}>
+    <div className="analysis-view">
       <ResultTabBar tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} />
       <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={selection.onKeyDown} onCopy={selection.onCopy} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (

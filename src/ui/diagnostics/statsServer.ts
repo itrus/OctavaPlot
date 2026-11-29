@@ -1,3 +1,4 @@
+import { isObj } from '../../util/isObj';
 /**
  * The R statistics server (plumber2), reached on the app's own origin: Caddy on the VPS and Vite in development forward
  * /api/stats/<route> to R with the prefix removed (vite.config.ts, scripts/plumber2.R).
@@ -36,13 +37,16 @@ export interface StatsVersion {
 /**
  * Asks `url` and reads the answer as JSON: the HTTP status and the body (undefined when it is not JSON); null for a
  * network error, the timeout or `signal` aborting (nothing is sent if it had already aborted). `body`, when given, is
- * sent as JSON in a POST.
+ * sent as JSON in a POST. `why.timedOut` is set when it was the timeout that gave up.
  */
-async function askJson(url: string, signal: AbortSignal | undefined, timeoutMs: number, body?: unknown): Promise<{ status: number; body: unknown } | null> {
+async function askJson(url: string, signal: AbortSignal | undefined, timeoutMs: number, body?: unknown, why: { timedOut?: boolean } = {}): Promise<{ status: number; body: unknown } | null> {
   if (signal?.aborted) return null;
   const controller = new AbortController();
   const stop = () => controller.abort();
-  const timer = setTimeout(stop, timeoutMs);
+  const timer = setTimeout(() => {
+    why.timedOut = true;
+    stop();
+  }, timeoutMs);
   signal?.addEventListener('abort', stop, { once: true });
   try {
     const response = await fetch(url, {
@@ -80,18 +84,30 @@ export type RunAnswer = { ok: true; reply: unknown } | { ok: false; message: str
 
 /**
  * Sends a statistical test to R (POST /v1/run) and waits for its reply. Only an OK status with a JSON body is a reply;
- * otherwise the message says what went wrong, with R's own error message when there is one.
+ * otherwise the message says what went wrong, in one of four ways: R cannot be reached (the network failed, or the proxy
+ * in front of R answered with an error of its own: no JSON `errors` from R), R took too long, R answered with an error
+ * (its own message is added), or R refused the request.
  */
 export async function postStatsRun(request: unknown, signal?: AbortSignal, timeoutMs = RUN_TIMEOUT_MS): Promise<RunAnswer> {
-  const answer = await askJson(RUN_URL, signal, timeoutMs, request);
-  if (!answer) return { ok: false, message: signal?.aborted ? 'The run was stopped.' : 'The R server did not answer (it may be off, or the network is down).' };
-  const errors = isRecord(answer.body) && Array.isArray(answer.body.errors) ? answer.body.errors.filter(isRecord).map((e) => text(e.message)).filter((m): m is string => m !== null) : [];
+  const why: { timedOut?: boolean } = {};
+  const answer = await askJson(RUN_URL, signal, timeoutMs, request, why);
+  if (!answer) {
+    if (signal?.aborted) return { ok: false, message: 'The run was stopped.' };
+    if (why.timedOut) return { ok: false, message: `R did not answer within ${Math.round(timeoutMs / 1000)} seconds. The statistics server may be busy.` };
+    return { ok: false, message: 'The statistics server (R) is not reachable. It may be switched off, or the connection may be down.' };
+  }
+  const errors = isObj(answer.body) && Array.isArray(answer.body.errors) ? answer.body.errors.filter(isObj).map((e) => text(e.message)).filter((m): m is string => m !== null) : [];
   if (answer.status >= 200 && answer.status < 300 && answer.body !== undefined) return { ok: true, reply: answer.body };
-  const what = answer.status === 409 ? 'The R server speaks another version of the protocol: reload the page.' : `The R server refused the test (HTTP ${answer.status}).`;
+  // An error of the server in front of R (Vite in development, Caddy on the VPS) when R is off or restarting: R's own errors have a JSON body.
+  if (answer.status >= 500 && errors.length === 0) return { ok: false, message: `The statistics server (R) is not answering (HTTP ${answer.status}). It may be switched off or restarting.` };
+  const what =
+    answer.status === 409 ? 'The R server speaks another version of the protocol: reload the page.'
+    : answer.status >= 200 && answer.status < 300 ? 'The answer of the R server could not be read.'
+    : answer.status >= 500 ? `R could not finish the test (HTTP ${answer.status}).`
+    : `The R server refused the test (HTTP ${answer.status}).`;
   return { ok: false, message: errors.length > 0 ? `${what} R said: ${errors.join('; ')}` : what };
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
 const positive = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
 
@@ -101,19 +117,19 @@ const positive = (v: unknown): number | null => (typeof v === 'number' && Number
  */
 export async function checkStatsServer(signal?: AbortSignal, timeoutMs = HEALTH_TIMEOUT_MS): Promise<boolean> {
   const body = await getJson(HEALTH_URL, signal, timeoutMs);
-  return isRecord(body) && body.status === 'ok';
+  return isObj(body) && body.status === 'ok';
 }
 
 /** Reads the body of GET /version; null unless it names at least the version of R. Unknown fields are ignored. */
 export function parseStatsVersion(body: unknown): StatsVersion | null {
-  if (!isRecord(body) || !isRecord(body.r)) return null;
+  if (!isObj(body) || !isObj(body.r)) return null;
   const r = body.r;
   const version = text(r.version);
   if (version === null) return null;
-  const packages = isRecord(body.packages)
+  const packages = isObj(body.packages)
     ? Object.entries(body.packages).flatMap(([name, v]) => (text(v) !== null ? [{ name, version: v as string }] : []))
     : [];
-  const m = isRecord(body.machine) ? body.machine : {};
+  const m = isObj(body.machine) ? body.machine : {};
   return {
     r: version,
     date: text(r.date),
@@ -160,9 +176,9 @@ export interface RBenchmark { steps: RBenchStep[] }
 
 /** Reads the body of GET /benchmark; null unless it has at least one step with a label and a time. */
 export function parseStatsBenchmark(body: unknown): RBenchmark | null {
-  if (!isRecord(body) || !Array.isArray(body.steps)) return null;
+  if (!isObj(body) || !Array.isArray(body.steps)) return null;
   const steps = body.steps.flatMap((s): RBenchStep[] => {
-    if (!isRecord(s)) return [];
+    if (!isObj(s)) return [];
     const label = text(s.label);
     const mean = typeof s.mean === 'number' && Number.isFinite(s.mean) && s.mean >= 0 ? s.mean : null;
     if (label === null || mean === null) return [];

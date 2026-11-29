@@ -1,4 +1,5 @@
 import type { TestSides } from '../types';
+import { isObj, type Obj } from '../../util/isObj';
 
 /**
  * Reading what every reply of R has in common (protocol 1, scripts/plumber2.R). A number is a JSON number or a typed
@@ -24,7 +25,7 @@ export interface NormalityResult {
 }
 
 /** What R said about itself in a reply: the versions, the platform and the times. */
-export interface Provenance {
+interface Provenance {
   r?: string;
   platform?: string;
   lapack?: string;
@@ -39,19 +40,17 @@ export interface Provenance {
 }
 
 /** What a test says about itself in a reply: how its p-values were adjusted, and the errors. */
-export interface RAdjustment {
+interface RAdjustment {
   method: string;
   controls: string;
   family: string[];
   size: number;
 }
 
-export type Obj = Record<string, unknown>;
-export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 export const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 /** R writes a vector of one string as a string and an empty one as []: both are read as a list. */
-export const strings = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+const strings = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 export class ShapeError extends Error {}
 export const need = <T>(v: T | undefined, what: string): T => {
@@ -69,12 +68,12 @@ export function readNum(v: unknown, what = 'a number'): RNum {
   throw new ShapeError(what);
 }
 const optNum = (v: unknown, what: string): RNum | undefined => (v === undefined ? undefined : readNum(v, what));
-const readInterval = (v: unknown, what: string): RInterval => {
+export const readInterval = (v: unknown, what: string): RInterval => {
   if (!Array.isArray(v) || v.length !== 2) throw new ShapeError(what);
   return [readNum(v[0], what), readNum(v[1], what)];
 };
 const SIDES: readonly TestSides[] = ['two', 'less', 'greater'];
-export const sidesOf = (v: unknown, what: string): TestSides => need(SIDES.find((s) => s === v), what);
+const sidesOf = (v: unknown, what: string): TestSides => need(SIDES.find((s) => s === v), what);
 
 /** Reads a normality or lognormality result of R's reply; `at` names the place for a message. */
 export function readNormality(s: Record<string, unknown>, at: string): NormalityResult {
@@ -87,17 +86,30 @@ export function readNormality(s: Record<string, unknown>, at: string): Normality
   return out;
 }
 
-/** The status of a reply: ok when every group has its result, partial when some have none, failed when none do. */
-export const readStatus = (reply: Obj): 'ok' | 'partial' | 'failed' => need((['ok', 'partial', 'failed'] as const).find((s) => s === reply.status), 'status');
+/** Levene's test of equal variances as R sent it: F, its degrees of freedom and P, or why there is none. */
+export interface LeveneResult {
+  statistic?: RNum;
+  df: RNum[];
+  p?: RNum;
+  unavailable?: string;
+}
 
-export function readAdjustment(v: unknown): RAdjustment | null {
+export function readLevene(l: Obj, at: string): LeveneResult {
+  if (typeof l.unavailable === 'string') return { df: [], unavailable: l.unavailable };
+  return { statistic: readNum(l.statistic, `${at}.statistic`), df: (Array.isArray(l.df) ? l.df : []).map((x) => readNum(x, `${at}.df`)), p: readNum(l.p, `${at}.p`) };
+}
+
+/** The status of a reply: ok when every group has its result, partial when some have none, failed when none do. */
+const readStatus = (reply: Obj): 'ok' | 'partial' | 'failed' => need((['ok', 'partial', 'failed'] as const).find((s) => s === reply.status), 'status');
+
+function readAdjustment(v: unknown): RAdjustment | null {
   return isObj(v) ? { method: str(v.method) ?? '', controls: str(v.controls) ?? '', family: strings(v.family), size: num(v.size) ?? 0 } : null;
 }
 
-export const readErrors = (v: unknown): Array<{ code: string; message: string }> =>
+const readErrors = (v: unknown): Array<{ code: string; message: string }> =>
   (Array.isArray(v) ? v : []).filter(isObj).map((e) => ({ code: str(e.code) ?? '', message: str(e.message) ?? '' }));
 
-export function readProvenance(raw: unknown): Provenance {
+function readProvenance(raw: unknown): Provenance {
   const p = isObj(raw) ? raw : {};
   const packages: Record<string, string> = {};
   if (isObj(p.packages)) for (const [k, v] of Object.entries(p.packages)) if (typeof v === 'string') packages[k] = v;
@@ -117,12 +129,12 @@ export function readProvenance(raw: unknown): Provenance {
 }
 
 /** The statistic of a result: its name, value and degrees of freedom. */
-export function readStatistic(s: Obj, at: string): { name: string; value: RNum; df: RNum[] } {
+function readStatistic(s: Obj, at: string): { name: string; value: RNum; df: RNum[] } {
   return { name: str(s.name) ?? '', value: readNum(s.value, `${at}.value`), df: (Array.isArray(s.df) ? s.df : []).map((x) => readNum(x, `${at}.df`)) };
 }
 
 /** The p-value of a result: raw, how it was calculated, and the adjusted one when there is one. */
-export function readP(p: Obj, at: string): { raw: RNum; adjusted?: RNum; calculation: string } {
+function readP(p: Obj, at: string): { raw: RNum; adjusted?: RNum; calculation: string } {
   const out: { raw: RNum; adjusted?: RNum; calculation: string } = { raw: readNum(p.raw, `${at}.raw`), calculation: str(p.calculation) ?? '' };
   const adjusted = optNum(p.adjusted, `${at}.adjusted`);
   if (adjusted) out.adjusted = adjusted;
@@ -130,7 +142,7 @@ export function readP(p: Obj, at: string): { raw: RNum; adjusted?: RNum; calcula
 }
 
 /** The estimate of a result: its name, value, interval at the level and sides, and its standard error when there is one. */
-export function readEstimate(e: Obj, at: string): { name: string; value: RNum; interval: RInterval; level: number; reachedLevel?: RNum; sides: TestSides; se?: RNum } {
+function readEstimate(e: Obj, at: string): { name: string; value: RNum; interval: RInterval; level: number; reachedLevel?: RNum; sides: TestSides; se?: RNum } {
   const out: { name: string; value: RNum; interval: RInterval; level: number; reachedLevel?: RNum; sides: TestSides; se?: RNum } = {
     name: str(e.name) ?? '',
     value: readNum(e.value, `${at}.value`),
@@ -144,10 +156,114 @@ export function readEstimate(e: Obj, at: string): { name: string; value: RNum; i
 }
 
 /** The effect size of a result; `magnitude` is rstatix's word for a Cohen's d (negligible, small, moderate, large); `interval` and how it was calculated when there is one. */
-export function readEffect(e: Obj, at: string): { name: string; definition: string; value: RNum; magnitude?: string; interval?: RInterval; intervalMethod?: string } {
+function readEffect(e: Obj, at: string): { name: string; definition: string; value: RNum; magnitude?: string; interval?: RInterval; intervalMethod?: string } {
   const out: { name: string; definition: string; value: RNum; magnitude?: string; interval?: RInterval; intervalMethod?: string } = { name: str(e.name) ?? '', definition: str(e.definition) ?? '', value: readNum(e.value, `${at}.value`) };
   if (typeof e.magnitude === 'string') out.magnitude = e.magnitude;
   if (e.interval !== undefined) out.interval = readInterval(e.interval, `${at}.interval`);
   if (typeof e.intervalMethod === 'string') out.intervalMethod = e.intervalMethod;
   return out;
+}
+
+/** The protocol of the requests to R (scripts/plumber2.R refuses another with 409). */
+export const STATS_PROTOCOL = 1;
+
+/** What a test of one group or comparison has in common in every reply: the test result, or why there is none, and R's words. */
+export interface TestFields {
+  /** Wilcoxon: the values (or differences) equal to the test value, and what the test did with them (ranked, or left out). */
+  zeros?: number;
+  zerosHandling?: string;
+  /** Why there is no test result (then only the description and the Shapiro-Wilk tests are there). */
+  unavailable?: string;
+  method?: string;
+  statistic?: ReturnType<typeof readStatistic>;
+  p?: ReturnType<typeof readP>;
+  estimate?: ReturnType<typeof readEstimate>;
+  effect?: ReturnType<typeof readEffect>;
+  warnings: string[];
+  /** R's printed output, word for word. */
+  output: string;
+}
+
+export function readTestFields(g: Obj, at: string): TestFields {
+  const out: TestFields = { warnings: strings(g.warnings), output: str(g.output) ?? '' };
+  if (typeof g.zeros === 'number') out.zeros = g.zeros;
+  if (typeof g.zerosHandling === 'string') out.zerosHandling = g.zerosHandling;
+  if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
+  if (typeof g.method === 'string') out.method = g.method;
+  if (isObj(g.statistic)) out.statistic = readStatistic(g.statistic, `${at}.statistic`);
+  if (isObj(g.p)) out.p = readP(g.p, `${at}.p`);
+  if (isObj(g.estimate)) out.estimate = readEstimate(g.estimate, `${at}.estimate`);
+  if (isObj(g.effect)) out.effect = readEffect(g.effect, `${at}.effect`);
+  return out;
+}
+
+/** A group as described by R: its ID, number of values, mean, SD and median, and its Shapiro-Wilk tests when asked for. */
+export interface Described {
+  id: string;
+  n: number;
+  describe: { mean: RNum; sd: RNum; median: RNum };
+  normality?: NormalityResult;
+  lognormality?: NormalityResult;
+}
+
+export function readDescribed(g: Obj, at: string): Described {
+  const d = isObj(g.describe) ? g.describe : {};
+  const na = (v: unknown) => readNum(v ?? { special: 'NA' });
+  const out: Described = { id: need(str(g.id), `${at}.id`), n: need(num(g.n), `${at}.n`), describe: { mean: na(d.mean), sd: na(d.sd), median: na(d.median) } };
+  if (isObj(g.normality)) out.normality = readNormality(g.normality, `${at}.normality`);
+  if (isObj(g.lognormality)) out.lognormality = readNormality(g.lognormality, `${at}.lognormality`);
+  return out;
+}
+
+/** The options every test has: the sides, the confidence level, the adjustment and the Shapiro-Wilk tests. */
+export interface CommonOptions {
+  sides: TestSides;
+  level: number;
+  adjust: 'none' | 'holm';
+  normality: boolean;
+}
+
+export const readCommonOptions = (o: Obj): CommonOptions => ({
+  sides: sidesOf(o.sides, 'options.sides'),
+  level: need(num(o.level), 'options.level'),
+  adjust: o.adjust === 'holm' ? 'holm' : 'none',
+  normality: o.normality === true,
+});
+
+/** The reply of any test: what it has in common, with the options and results of the test itself. */
+export interface TestReply<P extends string, O, R> {
+  status: 'ok' | 'partial' | 'failed';
+  procedure: P;
+  options: O;
+  results: R[];
+  adjustment: RAdjustment | null;
+  errors: Array<{ code: string; message: string }>;
+  provenance: Provenance;
+}
+
+/** Reads a reply on its shape: `readOptions` and `readResult` read what is the test's own. What cannot be read is said, not guessed. */
+export function readTestReply<P extends string, O, R>(
+  reply: unknown,
+  procedures: readonly P[],
+  readOptions: (o: Obj) => O,
+  readResult: (g: unknown, i: number) => R,
+): { ok: true; reply: TestReply<P, O, R> } | { ok: false; error: string } {
+  try {
+    if (!isObj(reply)) throw new ShapeError('the reply');
+    return {
+      ok: true,
+      reply: {
+        status: readStatus(reply),
+        procedure: need(procedures.find((x) => x === reply.procedure), 'procedure'),
+        options: readOptions(isObj(reply.options) ? reply.options : {}),
+        results: (Array.isArray(reply.results) ? reply.results : []).map(readResult),
+        adjustment: readAdjustment(reply.adjustment),
+        errors: readErrors(reply.errors),
+        provenance: readProvenance(reply.provenance),
+      },
+    };
+  } catch (e) {
+    if (e instanceof ShapeError) return { ok: false, error: `This version cannot read ${e.message} of the reply.` };
+    throw e;
+  }
 }

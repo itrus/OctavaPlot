@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readTwoGroupReply, type TwoGroupReply } from './twoGroupReply';
-import { TG_T_LEVENE_REPLY, TG_T_PAIRED_REPLY, TG_T_REPLY, TG_W_PAIRED_REPLY, TG_W_REPLY } from './__tests__/rReplies';
+import { TG_T_LEVENE_REPLY, TG_T_PAIRED_REPLY, TG_T_REPLY, TG_W_MANY_TIES_REPLY, TG_W_PAIRED_REPLY, TG_W_REPLY, TG_W_TIES_REPLY } from './__tests__/rReplies';
 
 const read = (reply: unknown): TwoGroupReply => {
   const r = readTwoGroupReply(reply);
@@ -79,5 +79,21 @@ describe('the reply of R to a test of two groups', () => {
     expect(readTwoGroupReply('x')).toEqual({ ok: false, error: 'This version cannot read the reply of the reply.' });
     expect(readTwoGroupReply({ ...(TG_T_REPLY as object), procedure: 'one_sample_t' })).toMatchObject({ ok: false });
     expect(readTwoGroupReply({ ...(TG_T_REPLY as object), results: [{ id: 'x' }] })).toMatchObject({ ok: false });
+  });
+});
+
+// The reference values are R 4.6.0's: wilcox.test(c(1, 1, 2), c(2, 3, 4)) is W = 0.5, p = 0.2 by the exact test (the default for under 50 values in each group, ties too); with exact = FALSE it is p = 0.1157.
+describe('the Wilcoxon rank-sum test with ties', () => {
+  it('is the exact test conditional on the ranks under 50 values in each group, as R 4.6 gives it, not a normal approximation', () => {
+    const g = read(TG_W_TIES_REPLY).results[0];
+    expect(g.statistic?.value.value).toBe(0.5);
+    expect(g.p?.raw.value).toBeCloseTo(0.2, 12);
+    expect(g.p?.calculation).toBe('exact, conditional on the ranks');
+  });
+
+  it('is the normal approximation with a continuity correction from 50 values in a group', () => {
+    const g = read(TG_W_MANY_TIES_REPLY).results[0];
+    expect(g.p?.calculation).toBe('normal approximation with continuity correction');
+    expect(g.p?.raw.value).toBeCloseTo(0.02154043, 7);
   });
 });

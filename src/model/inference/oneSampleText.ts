@@ -1,10 +1,9 @@
 import type { Id, StarsConvention } from '../types';
 import type { Sheet, SheetRow } from '../project/resultSheet';
 import { PROCEDURE_INFO } from './oneSample';
-import { stars } from './display';
-import { ALPHA, blankRow, exact, fineDigits, fmt, n, pCell, PRECISION_DEFAULT, pText, pUsed, pct, SIDE_WORDS, span, spanExact } from './report';
-import { normalityNote, normalityRows } from './normality';
-import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
+import { ALPHA, ciText, effectText, fineDigits, fmt, n, exact, PRECISION_DEFAULT, pct, pRows, pSentence, pUsed, sheetRows, sidesPhrase, span, spanExact } from './report';
+import { hasLognormality, normalityNote, normalityNotes, normalityRows } from './normality';
+import { adjustmentMethods, b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
 import type { GroupResult, OneSampleReply } from './oneSampleReply';
 
 /** The results of a one-sample test as R sent them, as a sheet and as a paragraph to read. */
@@ -17,14 +16,7 @@ export function oneSampleSheet(reply: OneSampleReply, labels: Record<Id, string>
   const t = reply.procedure === 'one_sample_t';
   const gs = reply.results;
   const level = reply.options.level;
-  const row = (key: string, label: string, cell: (g: GroupResult) => string, full: (g: GroupResult) => string = cell, more: Partial<SheetRow> = {}): SheetRow => ({
-    key,
-    label,
-    cells: gs.map((g) => cell(g)),
-    exact: gs.map((g) => full(g)),
-    ...more,
-  });
-  const gap = (key: string): SheetRow => blankRow(key, gs.length);
+  const { row, gap } = sheetRows(gs);
   const holm = reply.options.adjust === 'holm';
   const rows: SheetRow[] = [
     row('n', 'Number of values', (g) => String(g.n)),
@@ -45,10 +37,7 @@ export function oneSampleSheet(reply: OneSampleReply, labels: Record<Id, string>
     gap('g2'),
     row('stat', t ? 't' : 'V', (g) => n(g.statistic?.value, precision), (g) => exact(g.statistic?.value)),
     ...(t ? [row('df', 'df', (g) => n(g.statistic?.df[0], precision), (g) => exact(g.statistic?.df[0]))] : []),
-    row('p', `P value (${SIDE_WORDS[reply.options.sides]})`, (g) => (g.p ? pCell(g.p.raw.value) : ''), (g) => exact(g.p?.raw)),
-    ...(holm ? [row('padj', 'P value, Holm-adjusted', (g) => (g.p?.adjusted ? pCell(g.p.adjusted.value) : ''), (g) => exact(g.p?.adjusted))] : []),
-    ...(convention === 'none' ? [] : [row('stars', `P value summary${holm ? ' (adjusted)' : ''}`, (g) => (g.p ? stars(pUsed(g), convention) : ''))]),
-    ...(t ? [] : [row('calc', 'Calculation of P', (g) => g.p?.calculation ?? '')]),
+    ...pRows(row, { sides: reply.options.sides, holm, convention, calculation: !t }),
     gap('g3'),
     ...(t
       ? [
@@ -56,7 +45,8 @@ export function oneSampleSheet(reply: OneSampleReply, labels: Record<Id, string>
           row('magnitude', 'Magnitude of d', (g) => g.effect?.magnitude ?? ''),
         ]
       : [row('r', 'Rank-biserial r', (g) => n(g.effect?.value, precision), (g) => exact(g.effect?.value))]),
-    ...(reply.options.normality ? [gap('g4'), ...normalityRows(gs, 'normality', convention, precision), gap('g5'), ...normalityRows(gs, 'lognormality', convention, precision)] : []),
+    ...(reply.options.normality ? [gap('g4'), ...normalityRows(gs, 'normality', convention, precision)] : []),
+    ...(hasLognormality(gs) ? [gap('g5'), ...normalityRows(gs, 'lognormality', convention, precision)] : []),
   ];
   // The notes (notesOf) are listed under the sheet: a cell of the sheet does not wrap, and a note is a sentence.
   return {
@@ -72,15 +62,10 @@ export function notesOf(g: GroupResult): string[] {
     ...(g.unavailable ? [`No test: ${g.unavailable}.`] : []),
     ...(g.zeros && g.zerosHandling ? [`${g.zeros} value${g.zeros === 1 ? '' : 's'} equal to the test value: ${g.zerosHandling}.`] : []),
     ...g.warnings.map((w) => `R: ${w}.`),
-    ...(g.normality?.unavailable ? [`No Shapiro-Wilk test: ${g.normality.unavailable}.`] : []),
-    ...(g.normality?.warnings ?? []).map((w) => `R (Shapiro-Wilk): ${w}.`),
-    ...(g.lognormality?.unavailable && g.lognormality.unavailable !== g.normality?.unavailable ? [`No lognormality test: ${g.lognormality.unavailable}.`] : []),
-    ...(g.lognormality?.warnings ?? []).map((w) => `R (lognormality): ${w}.`),
+    ...normalityNotes(g),
   ];
 }
 
-
-const sidesWords = (sides: 'two' | 'less' | 'greater', centre: string, m: string) => (sides === 'two' ? 'two-sided' : `one-sided (alternative: the ${centre} is ${sides === 'less' ? 'below' : 'above'} ${m})`);
 
 /** How the centre compared with the test value, in words: significant or not (the adjusted p-value when there is one). */
 const relationWords = (sides: 'two' | 'less' | 'greater', significant: boolean) =>
@@ -94,7 +79,6 @@ const relationWords = (sides: 'two' | 'less' | 'greater', significant: boolean) 
  */
 export function interpretation(reply: OneSampleReply, labels: Record<Id, string>, precision = PRECISION_DEFAULT): Interpretation {
   const F = (v: number) => fmt(v, precision);
-  const fine = (v: number) => fmt(v, fineDigits(precision));
   const t = reply.procedure === 'one_sample_t';
   const { mu, sides, level } = reply.options;
   const gs = reply.results;
@@ -113,30 +97,24 @@ export function interpretation(reply: OneSampleReply, labels: Record<Id, string>
     const e = g.estimate;
     const p = g.p;
     const relation = relationWords(sides, pUsed(g) <= ALPHA);
-    // The p-value, then in one bracket how it was calculated (Wilcoxon) and the adjusted p-value.
-    const pNotes = [...(t ? [] : [p.calculation]), ...(p.adjusted ? [`Holm-adjusted ${pText(p.adjusted.value)}`] : [])];
-    const pWords = `${pText(p.raw.value)}${pNotes.length > 0 ? ` (${pNotes.join('; ')})` : ''}`;
-    const ci = `${pct(level)} CI [${F(e.interval[0].value)}, ${F(e.interval[1].value)}]`;
+    const pWords = pSentence(p, !t);
+    const ci = ciText(level, e.interval, precision);
     if (t) {
-      const d = g.effect ? `, d = ${fine(g.effect.value.value)}` : '';
-      items.push(r`${b(name(g))} (n = ${g.n}): the mean was ${relation} the test value of ${b(m)} (M = ${F(e.value.value)}, SD = ${F(g.describe.sd.value)}, ${ci}), t(${F(g.statistic.df[0]?.value ?? NaN)}) = ${fmt(g.statistic.value.value, 3)}, ${pWords}${d}.`);
+      const d = effectText(g.effect, 'd', fineDigits(precision));
+      items.push(r`${b(name(g))} (n = ${g.n}): the mean was ${relation} the test value of ${b(m)} (M = ${F(e.value.value)}, SD = ${F(g.describe.sd.value)}, ${ci}), t${g.statistic.df[0] ? `(${F(g.statistic.df[0].value)})` : ''} = ${F(g.statistic.value.value)}, ${pWords}${d}.`);
     } else {
       const zeros = g.zeros ? `; ${g.zeros} value${g.zeros === 1 ? '' : 's'} equal to ${m}, ${g.zerosHandling ?? 'left out'}` : '';
-      const rb = g.effect ? `, r = ${fine(g.effect.value.value)}` : '';
+      const rb = effectText(g.effect, 'r', fineDigits(precision));
       items.push(r`${b(name(g))} (n = ${g.n}${zeros}): the location was ${relation} the test value of ${b(m)} (pseudo-median = ${F(e.value.value)}, ${ci}), V = ${F(g.statistic.value.value)}, ${pWords}${rb}.`);
     }
   }
   const methods: Rich[] = [];
   methods.push(
     t
-      ? r`The mean of ${many ? 'each column' : 'the column'} was compared with the test value of ${b(m)} using a ${b(sidesWords(sides, centre, m))} one-sample t test, with ${b(pct(level))} confidence intervals. Cohen's d was calculated as the difference between the mean and the test value divided by the standard deviation.`
-      : r`The location of ${many ? 'each column' : 'the column'} was compared with the test value of ${b(m)} using a ${b(sidesWords(sides, centre, m))} Wilcoxon signed-rank test, with the pseudo-median (the Hodges-Lehmann estimator) and its ${b(pct(level))} confidence interval; the p-value is exact under 50 values and the normal approximation with a continuity correction from 50 values. The rank-biserial correlation r was calculated as (R+ - R-) / (R+ + R-) from the ranks used.`,
+      ? r`The mean of ${many ? 'each column' : 'the column'} was compared with the test value of ${b(m)} using a ${b(sidesPhrase(sides, `the ${centre}`, m))} one-sample t test, with ${b(pct(level))} confidence intervals. Cohen's d was calculated as the difference between the mean and the test value divided by the standard deviation.`
+      : r`The location of ${many ? 'each column' : 'the column'} was compared with the test value of ${b(m)} using a ${b(sidesPhrase(sides, `the ${centre}`, m))} Wilcoxon signed-rank test, with the pseudo-median (the Hodges-Lehmann estimator) and its ${b(pct(level))} confidence interval; the p-value is exact under 50 values and the normal approximation with a continuity correction from 50 values. The rank-biserial correlation r was calculated as (R+ - R-) / (R+ + R-) from the ranks used.`,
   );
-  if (reply.options.adjust === 'holm' && tested.length > 1) {
-    methods.push(r`The p-values were adjusted for the ${tested.length} columns tested by ${b("Holm's method")}, which controls the family-wise error rate, and the verdicts use the adjusted p-values.`);
-  } else if (tested.length > 1) {
-    methods.push([`The p-values were not adjusted for testing ${tested.length} columns.`]);
-  }
+  methods.push(...adjustmentMethods(reply.options.adjust === 'holm', tested.length, 'column'));
 
   return buildInterpretation({ heading: t ? 'One-sample t test' : 'Wilcoxon signed-rank test', items: items.map((item, i) => [...item, ...normalityNote(gs[i], precision)]), tested: gs, methods, software: reply.provenance, usesRstatix: true });
 }

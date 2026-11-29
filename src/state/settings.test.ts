@@ -60,7 +60,7 @@ it('reads the page background of new graphs, and turns it into the start of a ne
     expect(sanitizeSettings({ exportDpi: 150 }).exportDpi).toBe(300);
     expect(sanitizeSettings({ exportDpi: 123 }).exportDpi).toBe(300);
     expect(sanitizeSettings({ exportDpi: '600' }).exportDpi).toBe(300);
-    // The graph PNG resolution of earlier builds is gone: a graph's PNG is at its own size.
+    // The graph PNG resolution of earlier builds is gone: the one resolution of Settings serves graphs, pages and batches.
     expect('pngDpi' in sanitizeSettings({ pngDpi: 300 })).toBe(false);
     expect(s.defaultChartWidthPx).toBe(100);
     expect(s.defaultChartHeightPx).toBe(DEFAULT_SETTINGS.defaultChartHeightPx);

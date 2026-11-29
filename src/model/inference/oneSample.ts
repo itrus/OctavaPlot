@@ -1,4 +1,6 @@
 import type { Analysis, DataTable, Id, OneSampleProcedure, OneSampleTest, TestSides } from '../types';
+import { scanColumn } from './columns';
+import { STATS_PROTOCOL } from './rReply';
 
 /**
  * The input of a one-sample test, and the request sent to R (protocol 1). What is sent and what it means:
@@ -8,7 +10,6 @@ import type { Analysis, DataTable, Id, OneSampleProcedure, OneSampleTest, TestSi
  * Other table kinds are refused with a reason, never guessed.
  */
 
-const PROTOCOL = 1;
 
 export const DEFAULT_ONE_SAMPLE_TEST: OneSampleTest = { procedure: 'one_sample_t', mu: 0, sides: 'two', adjust: 'none' };
 
@@ -49,26 +50,19 @@ export function oneSampleInput(table: DataTable): OneSampleInput {
     return { columns: [], refusal: 'A one-sample test needs a column table: each column holds the values of one sample, one value per independent unit.' };
   }
   const columns = table.groups.map((g): OneSampleColumn => {
-    const last = g.observations.reduce((at, o, i) => (o.value !== null ? i : at), -1);
-    const cells = g.observations.slice(0, last + 1);
-    return {
-      id: g.id,
-      label: g.name,
-      values: cells.flatMap((o) => (o.value !== null && !o.excluded && Number.isFinite(o.value) ? [o.value] : [])),
-      missing: cells.filter((o) => o.value === null).length,
-      excluded: cells.filter((o) => o.value !== null && o.excluded).length,
-    };
+    const { cells, missing, excluded } = scanColumn(g);
+    return { id: g.id, label: g.name, values: cells.filter((v): v is number => v !== null), missing, excluded };
   });
   if (columns.every((c) => c.values.length === 0)) return { columns, refusal: 'The table has no values to test.' };
   return { columns, refusal: null };
 }
 
 /** The request of protocol 1. Columns without a value are not sent (there is nothing to test). */
-export function oneSampleRequest(test: OneSampleTest, level: number, input: OneSampleInput, normality: boolean) {
+export function oneSampleRequest(test: OneSampleTest, level: number, input: OneSampleInput, normality: boolean, lognormality: boolean) {
   return {
-    protocol: PROTOCOL,
+    protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { mu: test.mu, sides: test.sides, level, adjust: test.adjust, normality },
+    options: { mu: test.mu, sides: test.sides, level, adjust: test.adjust, normality, lognormality },
     input: {
       design: 'one-sample',
       groups: input.columns.filter((c) => c.values.length > 0).map((c) => ({ id: c.id, values: c.values })),
