@@ -1,5 +1,4 @@
-import { useEffect, type RefObject, useRef, useState, useSyncExternalStore } from 'react';
-import { fitsVersion, subscribeFits } from '../../stats/fitService';
+import { useEffect, type RefObject, useRef, useState } from 'react';
 
 /**
  * A popup that is open closes when the pointer goes down outside it (outside the control that opened it and outside the popup, which may
@@ -51,6 +50,3 @@ export function fitScale(avail: { w: number; h: number }, w: number, h: number):
   if (avail.w <= 0 || avail.h <= 0) return 1;
   return Math.max(0.05, Math.min((avail.w - 2 * CANVAS_PAD) / w, (avail.h - 2 * CANVAS_PAD) / h));
 }
-
-/** Changes when a fit made off the main thread is done: a view that shows a fit depends on it, so it is drawn again with the fit. */
-export const useFitsVersion = (): number => useSyncExternalStore(subscribeFits, fitsVersion, fitsVersion);

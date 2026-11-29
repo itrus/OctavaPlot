@@ -117,14 +117,37 @@ PROTOCOL <- 1L
 # 11 (29 Nov 2026): the p-value of a two-sample Wilcoxon test with ties is exact (conditional on the ranks) under 50 values in each
 # group, as R 4.6 calculates it, and says so; SD, SEM, intervals, CV, skewness and kurtosis of values of any magnitude (not 0 for
 # 1e-200, not Inf for 1e200, not "all equal" for five distinct small values).
-CONTRACT_VERSION <- 11L
+# 18 (29 Nov 2026): linear regression of y on x for each series (procedure lm: stats::lm, its coefficients, analysis of variance table and
+# the fitted line with its confidence and prediction bands on a grid of x), replacing the fits made in the browser.
+# 17 (29 Nov 2026): tests of three or more groups may come in several families (input.families: one family of groups for each category of a
+# grouped table); the reply has one result for each family, with the id of the family. input.groups is one family with the id "groups".
+# 16 (29 Nov 2026): McNemar's test also takes the counts of the four kinds of pair (input.design "pairs": both, firstOnly, secondOnly,
+# neither), as a 2 x 2 table of pair counts; the reply is the same as for subject-level values.
+# 15 (29 Nov 2026): matched binary outcomes, one value 0 or 1 per subject and condition (input.design "matched"): McNemar's test of two
+# conditions (procedure mcnemar: chi-squared with continuity correction or exact binomial, the discordant pairs and their odds ratio)
+# and Cochran's Q test of two or more conditions (procedure cochran_q: rstatix::cochran_qtest).
+# 14 (29 Nov 2026): tests of a whole outcomes x groups table (procedure table_test: Pearson chi-squared or Fisher-Freeman-Halton, Cramer's V,
+# expected counts) and the trend of a proportion over ordered groups (procedure proportion_trend: stats::prop.trend.test, scores 1, 2, 3...).
+# 13 (29 Nov 2026): two groups of a contingency table as a 2 x 2 table (procedure two_by_two): risk difference (prop.test), odds ratio
+# (fisher.test), and Fisher's exact or the chi-squared test of the two proportions; the request names exactly two groups.
+# 12 (29 Nov 2026): response rate of each group of a contingency table (procedure response_rate): the proportion x / n with a
+# Clopper-Pearson, Wilson score or Agresti-Coull interval, from base R (binom.test, prop.test) and a short function.
+CONTRACT_VERSION <- 18L
+LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon")
 MULTI_GROUP <- c("anova", "kruskal")
 # The post-tests each procedure allows (the first is the default of the browser).
 POST_HOC <- list(anova = c("tukey", "games_howell", "pairwise_t", "none"), kruskal = c("dunn", "none"))
 CORRELATION_METHODS <- c("pearson", "spearman", "kendall")
-PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", TWO_GROUP, MULTI_GROUP, "correlation", "descriptive")
+RESPONSE_INTERVALS <- c("clopper_pearson", "wilson", "agresti_coull")
+MAX_COUNT_GROUPS <- 100L
+MAX_TABLE_SIDE <- 50L
+MAX_FAMILIES <- 100L
+MAX_FAMILY_GROUPS <- 1000L
+MAX_COUNT <- 2147483647
+MCNEMAR_TESTS <- c("chisq", "exact")
+PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", TWO_GROUP, MULTI_GROUP, "correlation", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "cochran_q", "descriptive", "lm")
 SIDES <- c(two = "two.sided", less = "less", greater = "greater")
 
 # JSON at full precision (15 significant digits) for the replies of the tests; plumber2's own JSON keeps 4 decimals.
@@ -511,13 +534,13 @@ multi_group_post_hoc <- function(kind, data, level, groups) {
   c(base, list(comparisons = rows, warnings = run$warnings, output = printed(run$value)))
 }
 
-run_multi_group <- function(r, started) {
-  ids <- r$ids
-  values <- r$values[ids]
+# The groups of one family (the whole table, or one category of a grouped table): the overall test, Levene's test and the post-test.
+multi_group_family <- function(r, ids, values, family_id) {
+  values <- values[ids]
   groups <- lapply(ids, function(id) list(id = id, n = length(values[[id]]), describe = basic_describe(values[[id]])))
   k <- length(ids)
   n <- sum(lengths(values))
-  entry <- list(id = "groups", groups = groups)
+  entry <- list(id = family_id, groups = groups)
   enough <- k >= 2L && n > k
   data <- if (enough) data.frame(value = unlist(values, use.names = FALSE), group = factor(rep(ids, lengths(values)), levels = ids))
   omnibus <- if (k < 2L) list(unavailable = "needs at least 2 groups with values")
@@ -545,11 +568,267 @@ run_multi_group <- function(r, started) {
   entry$output <- paste(c(entry$output, post_output, extra), collapse = "\n\n")
   done <- is.null(omnibus$unavailable)
   post_done <- !is.null(entry$postHoc) && is.null(entry$postHoc$unavailable)
+  list(entry = entry, ok = done && (is.null(entry$postHoc) || post_done), some = done || post_done)
+}
+
+run_multi_group <- function(r, started) {
+  families <- lapply(r$families, function(f) multi_group_family(r, f$ids, f$values, f$id))
   list(
-    status = if (done && (is.null(entry$postHoc) || post_done)) "ok" else if (done || post_done) "partial" else "failed",
+    status = if (all(vapply(families, function(f) f$ok, logical(1)))) "ok" else if (any(vapply(families, function(f) f$some, logical(1)))) "partial" else "failed",
     procedure = r$procedure,
     options = c(list(level = r$level, normality = r$normality, lognormality = r$lognormality, postHoc = r$post_hoc), if (r$procedure == "anova") list(variances = r$variances)),
+    results = lapply(families, function(f) f$entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- Response rate of the groups of a contingency table: for each group (a column), x subjects with the outcome out of n, the
+# proportion x / n and its confidence interval, base R only: Clopper-Pearson (exact: stats::binom.test), Wilson score
+# (stats::prop.test without the continuity correction) or Agresti-Coull (the interval of the adjusted proportion, below). The
+# groups are those the browser sent (a column with no subject is left out there).
+agresti_coull <- function(x, n, conf.level = 0.95) {
+  z <- stats::qnorm((1 + conf.level) / 2)
+  n_adj <- n + z^2
+  p_adj <- (x + z^2 / 2) / n_adj
+  margin <- z * sqrt(p_adj * (1 - p_adj) / n_adj)
+  data.frame(estimate = x / n, conf.low = max(0, p_adj - margin), conf.high = min(1, p_adj + margin))
+}
+
+RESPONSE_INTERVAL_LABELS <- c(clopper_pearson = "Clopper-Pearson (exact)", wilson = "Wilson score", agresti_coull = "Agresti-Coull")
+
+response_rate_group <- function(id, x, n, method, level) {
+  base <- list(id = id, n = n, events = x, method = unname(RESPONSE_INTERVAL_LABELS[method]))
+  run <- catching(switch(method,
+    clopper_pearson = stats::binom.test(x, n, conf.level = level),
+    wilson = stats::prop.test(x, n, conf.level = level, correct = FALSE),
+    agresti_coull = agresti_coull(x, n, level)))
+  if (is.null(run$value)) return(c(base, list(unavailable = run$error, warnings = run$warnings)))
+  ci <- if (method == "agresti_coull") c(run$value$conf.low, run$value$conf.high) else as.numeric(run$value$conf.int)
+  # prop.test also tests p = 0.5 and warns when its chi-squared approximation is poor; only its interval is used here.
+  warnings <- run$warnings[!grepl("Chi-squared approximation", run$warnings, fixed = TRUE)]
+  c(base, list(
+    estimate = list(name = "proportion", value = num(x / n), interval = interval(ci), level = level),
+    warnings = warnings,
+    output = if (method == "agresti_coull") paste0("Agresti-Coull ", level * 100, "% interval, ", x, " of ", n, "\n", printed(run$value)) else paste(utils::capture.output(print(run$value)), collapse = "\n")))
+}
+
+# ---- Two groups of a contingency table as a 2 x 2 table (group a then group b; with the outcome, without it): the risk
+# difference a - b with the interval of stats::prop.test (correct = FALSE; Wald-type, as R gives it), the odds ratio a / b with
+# stats::fisher.test's conditional maximum-likelihood estimate and exact interval, and a test of the two proportions: Fisher's
+# exact test (two-sided) or the chi-squared test of stats::chisq.test (with Yates' continuity correction, R's default for a
+# 2 x 2 table). Each part is calculated on its own: one that R cannot give is marked unavailable and the others go on.
+COMPARISON_TESTS <- c("fisher", "chisq")
+
+two_by_two_part <- function(run, build) {
+  if (is.null(run$value)) return(list(unavailable = run$error, warnings = run$warnings))
+  build(run$value)
+}
+
+run_two_by_two <- function(r, started) {
+  a <- list(id = r$ids[[1]], events = r$events[[r$ids[[1]]]], n = r$sizes[[r$ids[[1]]]])
+  b <- list(id = r$ids[[2]], events = r$events[[r$ids[[2]]]], n = r$sizes[[r$ids[[2]]]])
+  tab <- matrix(c(a$events, a$n - a$events, b$events, b$n - b$events), nrow = 2, byrow = TRUE,
+                dimnames = list(group = c(a$id, b$id), outcome = c("with", "without")))
+  level <- r$level
+  side <- function(g) list(id = g$id, n = g$n, events = g$events, proportion = num(g$events / g$n))
+  rd_run <- catching(stats::prop.test(c(a$events, b$events), c(a$n, b$n), conf.level = level, correct = FALSE))
+  fe_run <- catching(stats::fisher.test(tab, conf.level = level))
+  rd <- two_by_two_part(rd_run, function(v) list(
+    name = "risk difference", definition = "proportion of group A minus proportion of group B",
+    value = num(a$events / a$n - b$events / b$n), interval = interval(as.numeric(v$conf.int)), level = level,
+    method = "prop.test, no continuity correction"))
+  test_run <- if (r$test == "fisher") fe_run else catching(stats::chisq.test(tab))
+  # With no subject having the outcome (or all of them having it) the odds ratio and the tests are not defined: R would give 0 or
+  # NaN without saying so.
+  if (min(colSums(tab)) == 0) {
+    why <- "needs subjects with the outcome and subjects without it (one of the two is empty in both groups)"
+    fe_run <- list(value = NULL, error = why, warnings = character())
+    if (r$test == "chisq") test_run <- fe_run
+  }
+  or <- two_by_two_part(fe_run, function(v) list(
+    name = "odds ratio", definition = "odds of the outcome in group A over the odds in group B",
+    value = num(unname(v$estimate)), interval = interval(as.numeric(v$conf.int)), level = level,
+    method = "conditional maximum-likelihood estimate and exact interval (fisher.test)"))
+  test <- two_by_two_part(test_run, function(v) if (r$test == "fisher") list(
+    name = "Fisher's exact test", method = v$method, p = num(v$p.value), calculation = "exact, two-sided") else list(
+    name = "Chi-squared test", method = v$method, statistic = list(name = "chi-squared", value = num(unname(v$statistic)), df = list(num(unname(v$parameter)))),
+    p = num(v$p.value), calculation = "chi-squared distribution"))
+  out <- paste(c(
+    if (!is.null(rd_run$value)) paste0("Risk difference (prop.test):\n", paste(utils::capture.output(print(rd_run$value)), collapse = "\n")),
+    if (!is.null(fe_run$value)) paste0("Odds ratio (fisher.test):\n", paste(utils::capture.output(print(fe_run$value)), collapse = "\n")),
+    if (r$test == "chisq" && !is.null(test_run$value)) paste0("Chi-squared test:\n", paste(utils::capture.output(print(test_run$value)), collapse = "\n"))),
+    collapse = "\n\n")
+  # prop.test's chi-squared warning is about its own test of equal proportions, which is not used here.
+  warnings <- unique(c(rd_run$warnings[!grepl("Chi-squared approximation", rd_run$warnings, fixed = TRUE)], fe_run$warnings,
+                       if (r$test == "chisq") test_run$warnings))
+  entry <- list(id = "comparison", a = side(a), b = side(b), riskDifference = rd, oddsRatio = or, test = test, warnings = warnings, output = out)
+  parts <- c(is.null(rd$unavailable), is.null(or$unavailable), is.null(test$unavailable))
+  list(
+    status = if (all(parts)) "ok" else if (any(parts)) "partial" else "failed",
+    procedure = "two_by_two",
+    options = list(level = level, test = r$test),
     results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- A whole table of counts (rows are outcomes, columns are groups): the test of independence of outcome and group, Pearson's
+# chi-squared (stats::chisq.test; R applies Yates' continuity correction only to a 2 x 2 table) or Fisher's exact test for an
+# r x c table (Freeman-Halton, stats::fisher.test), Cramer's V from the uncorrected chi-squared, and the expected counts (the
+# smallest, and how many cells are under 5), which say whether the chi-squared approximation can be trusted.
+run_table_test <- function(r, started) {
+  tab <- do.call(cbind, unname(r$counts[r$ids]))
+  dimnames(tab) <- list(outcome = r$rows, group = r$ids)
+  total <- sum(tab)
+  raw <- catching(stats::chisq.test(tab, correct = FALSE))
+  effect <- if (is.null(raw$value)) list(unavailable = raw$error) else list(
+    name = "Cramer's V", definition = "sqrt(chi-squared / (n * (min(rows, columns) - 1))), chi-squared without continuity correction",
+    value = num(sqrt(unname(raw$value$statistic) / (total * (min(dim(tab)) - 1)))))
+  expected <- if (is.null(raw$value)) list(unavailable = raw$error) else list(
+    min = num(min(raw$value$expected)), below5 = sum(raw$value$expected < 5), cells = length(raw$value$expected))
+  run <- if (r$test == "fisher") catching(stats::fisher.test(tab, workspace = 2e7)) else catching(stats::chisq.test(tab))
+  if (r$test == "fisher" && !is.null(run$error) && grepl("FEXACT", run$error, fixed = TRUE)) {
+    run$error <- "the exact test cannot be calculated for a table this large (R's algorithm ran out of room); the chi-squared test can be used"
+  }
+  test <- if (is.null(run$value)) list(unavailable = run$error) else if (r$test == "fisher") list(
+    name = "Fisher's exact test", method = run$value$method, p = num(run$value$p.value),
+    calculation = if (all(dim(tab) == 2L)) "exact, two-sided" else "exact (Freeman-Halton), r x c table") else list(
+    name = "Chi-squared test", method = run$value$method, statistic = list(name = "chi-squared", value = num(unname(run$value$statistic)), df = list(num(unname(run$value$parameter)))),
+    p = num(run$value$p.value), calculation = "chi-squared distribution")
+  entry <- list(id = "table", n = total, rows = as.list(r$rows), groups = lapply(r$ids, function(id) list(id = id, n = sum(r$counts[[id]]))),
+                test = test, effect = effect, expected = expected, warnings = run$warnings,
+                output = if (is.null(run$value)) "" else paste(utils::capture.output(print(run$value)), collapse = "\n"))
+  parts <- c(is.null(test$unavailable), is.null(effect$unavailable))
+  list(
+    status = if (all(parts)) "ok" else if (any(parts)) "partial" else "failed",
+    procedure = "table_test",
+    options = list(level = r$level, test = r$test),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- The trend of the response over ordered groups: stats::prop.trend.test of the counts with the outcome and the group sizes, with
+# scores 1, 2, 3... for the groups in the order of the columns (a chi-squared on 1 df); and the slope of the proportion per step,
+# from the weighted least squares line that the test is based on, to show the direction.
+run_proportion_trend <- function(r, started) {
+  x <- unlist(r$events[r$ids], use.names = FALSE)
+  n <- unlist(r$sizes[r$ids], use.names = FALSE)
+  score <- seq_along(x)
+  # With no subject having the outcome, or all of them, the proportions are all alike and the test is not defined (R fails with NaN).
+  run <- if (sum(x) == 0 || sum(x) == sum(n)) list(value = NULL, error = "needs subjects with the outcome and subjects without it (nobody has it, or everybody)", warnings = character()) else catching(stats::prop.trend.test(x, n, score))
+  fit <- catching(unname(stats::coef(stats::lm(x / n ~ score, weights = n))[2]))
+  test <- if (is.null(run$value)) list(unavailable = run$error) else list(
+    name = "Chi-squared test for trend in proportions", method = run$value$method,
+    statistic = list(name = "chi-squared", value = num(unname(run$value$statistic)), df = list(num(unname(run$value$parameter)))),
+    p = num(run$value$p.value), calculation = "chi-squared distribution")
+  entry <- list(
+    id = "trend",
+    groups = lapply(seq_along(r$ids), function(i) list(id = r$ids[[i]], n = n[[i]], events = x[[i]], proportion = num(x[[i]] / n[[i]]), score = score[[i]])),
+    test = test,
+    slope = if (is.null(fit$value)) list(unavailable = fit$error) else list(value = num(fit$value), definition = "change of the proportion per step, weighted least squares"),
+    warnings = unique(c(run$warnings, fit$warnings)),
+    output = if (is.null(run$value)) "" else paste(utils::capture.output(print(run$value)), collapse = "\n"))
+  list(
+    status = if (is.null(test$unavailable)) "ok" else "failed",
+    procedure = "proportion_trend",
+    options = list(level = r$level),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- Matched binary outcomes: each subject has a 0 or 1 under each condition (1 = the outcome). McNemar's test compares two
+# conditions through the subjects whose outcomes differ (b: outcome under the first only, c: under the second only), by the
+# chi-squared test of stats::mcnemar.test (with R's continuity correction) or the exact binomial test of b against b + c at 0.5
+# (stats::binom.test); the odds ratio of the discordant pairs b / c has the exact interval of binom.test (Clopper-Pearson for
+# b / (b + c), turned into odds). Cochran's Q compares two or more conditions (rstatix::cochran_qtest, which has the statistic,
+# df and p of the chi-squared distribution).
+run_mcnemar <- function(r, started) {
+  both <- r$counts[["both"]]; only_a <- r$counts[["firstOnly"]]; only_b <- r$counts[["secondOnly"]]; neither <- r$counts[["neither"]]
+  subjects <- both + only_a + only_b + neither
+  tab <- matrix(c(both, only_a, only_b, neither), nrow = 2, byrow = TRUE, dimnames = list(first = c("1", "0"), second = c("1", "0")))
+  discordant <- only_a + only_b
+  none <- "no discordant pairs: the two conditions agree for every subject"
+  tst <- if (discordant == 0) list(unavailable = none) else NULL
+  run <- NULL
+  if (is.null(tst)) {
+    run <- if (r$test == "exact") catching(stats::binom.test(only_a, discordant, 0.5)) else catching(stats::mcnemar.test(tab))
+    tst <- if (is.null(run$value)) list(unavailable = run$error) else if (r$test == "exact") list(
+      name = "McNemar's exact test", method = run$value$method, p = num(run$value$p.value),
+      calculation = "exact binomial test of the discordant pairs against 0.5, two-sided") else list(
+      name = "McNemar's test", method = run$value$method, statistic = list(name = "chi-squared", value = num(unname(run$value$statistic)), df = list(num(unname(run$value$parameter)))),
+      p = num(run$value$p.value), calculation = "chi-squared distribution, with continuity correction")
+  }
+  bt <- if (discordant == 0) NULL else catching(stats::binom.test(only_a, discordant, 0.5, conf.level = r$level))
+  orr <- if (is.null(bt)) list(unavailable = none) else if (is.null(bt$value)) list(unavailable = bt$error) else {
+    p <- as.numeric(bt$value$conf.int)
+    list(name = "odds ratio of the discordant pairs", definition = "pairs with the outcome under the first condition only over pairs with it under the second only",
+         value = num(only_a / only_b), interval = list(num(p[1] / (1 - p[1])), num(p[2] / (1 - p[2]))), level = r$level,
+         method = "exact interval (Clopper-Pearson for the share of the first among the discordant pairs)")
+  }
+  side <- function(id, events) list(id = id, n = subjects, events = events, proportion = num(events / subjects))
+  entry <- list(id = "mcnemar", n = subjects, a = side(r$ids[[1]], both + only_a), b = side(r$ids[[2]], both + only_b),
+                table = list(both = both, firstOnly = only_a, secondOnly = only_b, neither = neither),
+                test = tst, oddsRatio = orr,
+                warnings = unique(c(run$warnings, bt$warnings)),
+                output = paste(c(paste(utils::capture.output(print(tab)), collapse = "\n"),
+                                 if (!is.null(run$value)) paste(utils::capture.output(print(run$value)), collapse = "\n")), collapse = "\n"))
+  list(
+    status = if (is.null(tst$unavailable)) (if (is.null(orr$unavailable)) "ok" else "partial") else "failed",
+    procedure = "mcnemar",
+    options = list(level = r$level, test = r$test),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+run_cochran_q <- function(r, started) {
+  k <- length(r$ids)
+  n <- length(r$values[[r$ids[[1]]]])
+  data <- data.frame(id = factor(rep(seq_len(n), k)), group = factor(rep(r$ids, each = n), levels = r$ids),
+                     value = unlist(r$values[r$ids], use.names = FALSE))
+  # With every subject having the same outcome under every condition Q is 0 / 0 (R and rstatix give NaN without saying why).
+  m <- do.call(cbind, unname(r$values[r$ids]))
+  undefined <- k * sum(m) - sum(rowSums(m)^2) == 0
+  run <- if (undefined) list(value = NULL, error = "the outcome is the same under every condition for every subject, so Q is not defined", warnings = character()) else catching(rstatix::cochran_qtest(data, value ~ group | id))
+  tst <- if (is.null(run$value)) list(unavailable = run$error) else list(
+    name = "Cochran's Q test", method = as.character(run$value$method),
+    statistic = list(name = "Q", value = num(run$value$statistic), df = list(num(run$value$df))),
+    p = num(run$value$p), calculation = "chi-squared distribution")
+  entry <- list(id = "cochran_q", n = n,
+                groups = lapply(r$ids, function(id) list(id = id, n = n, events = sum(r$values[[id]] == 1), proportion = num(mean(r$values[[id]])))),
+                test = tst, warnings = run$warnings,
+                output = if (is.null(run$value)) "" else paste(utils::capture.output(print(as.data.frame(run$value), digits = 7)), collapse = "\n"))
+  list(
+    status = if (is.null(tst$unavailable)) "ok" else "failed",
+    procedure = "cochran_q",
+    options = list(level = r$level),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+run_response_rate <- function(r, started) {
+  results <- lapply(r$ids, function(id) response_rate_group(id, r$events[[id]], r$sizes[[id]], r$interval, r$level))
+  done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
+  list(
+    status = if (all(done)) "ok" else if (any(done)) "partial" else "failed",
+    procedure = "response_rate",
+    options = list(level = r$level, interval = r$interval),
+    results = results,
     adjustment = NULL,
     errors = list(),
     provenance = provenance(started)
@@ -607,6 +886,58 @@ correlation_series <- function(id, x, y, method, sides, level) {
     out$estimate <- list(name = "tau", value = num(r), interval = interval(NULL, "Kendall's tau has no confidence interval here"), level = level, sides = sides)
   }
   c(base, out)
+}
+
+# ---- Linear regression of y on x (stats::lm), for one series: the coefficients with their t tests and intervals, the analysis of
+# variance table, R squared and the residual standard error, and the fitted line with the confidence and prediction limits on a grid
+# of x that runs over the data and half of its range beyond each end (the graph draws what it needs of it).
+lm_series <- function(id, x, y, level) {
+  n <- length(x)
+  base <- list(id = id, n = n)
+  if (n < 3L) return(c(base, list(unavailable = "a line needs at least 3 points", unavailableCode = "too_few_points")))
+  if (all(x == x[1])) return(c(base, list(unavailable = "every x value is the same", unavailableCode = "constant_x")))
+  data <- data.frame(x = x, y = y)
+  fit <- catching(lm(y ~ x, data = data))
+  if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
+  m <- fit$value
+  s <- summary(m)
+  co <- stats::coef(s)
+  ci <- stats::confint(m, level = level)
+  coefficient <- function(i, name) list(name = name, estimate = num(co[i, 1]), se = num(co[i, 2]), statistic = num(co[i, 3]), p = num(co[i, 4]), interval = interval(ci[i, ]))
+  av <- stats::anova(m)
+  anova_row <- function(i, name) list(source = name, df = as.integer(av[i, "Df"]), sumSq = num(av[i, "Sum Sq"]), meanSq = num(av[i, "Mean Sq"]),
+                                      statistic = num(av[i, "F value"]), p = num(av[i, "Pr(>F)"]))
+  span <- diff(range(x))
+  grid <- seq(min(x) - span / 2, max(x) + span / 2, length.out = LM_GRID)
+  nd <- data.frame(x = grid)
+  conf <- stats::predict(m, nd, interval = "confidence", level = level)
+  pred <- suppressWarnings(stats::predict(m, nd, interval = "prediction", level = level))
+  column <- function(v) lapply(unname(v), num)
+  out <- list(
+    df = as.integer(m$df.residual),
+    coefficients = list(coefficient(1L, "Intercept"), coefficient(2L, "Slope")),
+    anova = list(anova_row(1L, "x"), anova_row(2L, "Residuals")),
+    rSquared = num(s$r.squared), adjustedRSquared = num(s$adj.r.squared), sigma = num(s$sigma),
+    curve = list(x = column(grid), fit = column(conf[, "fit"]), confLower = column(conf[, "lwr"]), confUpper = column(conf[, "upr"]),
+                 predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(min(x)), to = num(max(x))),
+    warnings = fit$warnings,
+    output = paste(c(paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n")), collapse = "\n\n")
+  )
+  c(base, out)
+}
+
+run_lm <- function(r, started) {
+  results <- lapply(r$ids, function(id) lm_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level))
+  done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
+  list(
+    status = if (all(done)) "ok" else if (any(done)) "partial" else "failed",
+    procedure = "lm",
+    options = list(level = r$level),
+    results = results,
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
 }
 
 # ---- Descriptive statistics of each column, in base R (stats only). Percentiles are of type 6 (the (n + 1) p kind);
@@ -730,20 +1061,148 @@ read_request <- function(b) {
     if (!is.character(variances) || length(variances) != 1L || !(variances %in% c("classic", "welch"))) return(problem("options.variances", "variances must be classic or welch"))
     if (!is.character(post_hoc) || length(post_hoc) != 1L || !(post_hoc %in% POST_HOC[[b$procedure]])) return(problem("options.postHoc", paste("postHoc must be one of:", paste(POST_HOC[[b$procedure]], collapse = ", "))))
     if (!is.list(input) || !identical(input$design, "multi-group")) return(problem("input.design", "the design must be multi-group"))
-    groups <- input$groups
-    if (!is.list(groups) || length(groups) == 0L) return(problem("input.groups", "there must be at least one group"))
+    # One family of groups (input.groups), or several (input.families: a category of a grouped table each).
+    raw_families <- if (!is.null(input$families)) input$families else list(list(id = "groups", groups = input$groups))
+    if (!is.list(raw_families) || length(raw_families) == 0L || length(raw_families) > MAX_FAMILIES) return(problem("input.families", sprintf("there must be 1 to %d families of groups", MAX_FAMILIES)))
+    families <- list()
+    family_ids <- character()
+    total <- 0L
+    for (fi in seq_along(raw_families)) {
+      fam <- raw_families[[fi]]
+      fid <- fam$id
+      at <- if (!is.null(input$families)) sprintf("input.families[%d]", fi - 1L) else "input"
+      if (!is.character(fid) || length(fid) != 1L || !nzchar(fid) || fid %in% family_ids) return(problem(paste0(at, ".id"), "each family needs an ID of its own"))
+      groups <- fam$groups
+      if (!is.list(groups) || length(groups) == 0L) return(problem(paste0(at, ".groups"), "there must be at least one group"))
+      total <- total + length(groups)
+      if (total > MAX_FAMILY_GROUPS) return(problem(paste0(at, ".groups"), sprintf("at most %d groups in all", MAX_FAMILY_GROUPS)))
+      ids <- character()
+      values <- list()
+      for (i in seq_along(groups)) {
+        g <- groups[[i]]
+        id <- g$id
+        if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("%s.groups[%d].id", at, i - 1L), "each group needs an ID of its own"))
+        v <- as_values(g$values %||% list())
+        if (is.null(v)) return(problem(sprintf("%s.groups[%d].values", at, i - 1L), "values must be finite numbers (leave missing values out)"))
+        ids <- c(ids, id)
+        values[[id]] <- v
+      }
+      family_ids <- c(family_ids, fid)
+      families[[length(families) + 1L]] <- list(id = fid, ids = ids, values = values)
+    }
+    return(list(procedure = b$procedure, level = as.numeric(level), normality = normality, lognormality = lognormality, variances = variances, post_hoc = post_hoc, families = families))
+  }
+  if (b$procedure %in% c("mcnemar", "cochran_q")) {
+    test <- o$test %||% "chisq"
+    if (identical(b$procedure, "mcnemar") && (!is.character(test) || length(test) != 1L || !(test %in% MCNEMAR_TESTS))) return(problem("options.test", paste("test must be one of:", paste(MCNEMAR_TESTS, collapse = ", "))))
+    if (identical(b$procedure, "mcnemar") && is.list(input) && identical(input$design, "pairs")) {
+      # The counts of the four kinds of pair, typed as a 2 x 2 table.
+      kinds <- c("both", "firstOnly", "secondOnly", "neither")
+      pair <- vapply(kinds, function(k) { v <- input[[k]]; if (is.numeric(v) && length(v) == 1L && is.finite(v) && v == floor(v) && v >= 0 && v <= MAX_COUNT) as.numeric(v) else NA_real_ }, numeric(1))
+      if (anyNA(pair)) return(problem("input.pairs", "both, firstOnly, secondOnly and neither must be whole numbers of 0 or more"))
+      if (sum(pair) < 1) return(problem("input.pairs", "there must be at least one pair"))
+      return(list(procedure = "mcnemar", level = as.numeric(level), test = test, ids = c("first", "second"), counts = pair))
+    }
+    if (!is.list(input) || !identical(input$design, "matched")) return(problem("input.design", "the design must be matched"))
+    conditions <- input$conditions
+    least <- 2L
+    most <- if (identical(b$procedure, "mcnemar")) 2L else MAX_TABLE_SIDE
+    if (!is.list(conditions) || length(conditions) < least || length(conditions) > most) return(problem("input.conditions", if (identical(b$procedure, "mcnemar")) "McNemar's test needs exactly 2 conditions" else sprintf("Cochran's Q needs 2 to %d conditions", MAX_TABLE_SIDE)))
     ids <- character()
     values <- list()
+    for (i in seq_along(conditions)) {
+      g <- conditions[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.conditions[%d].id", i - 1L), "each condition needs an ID of its own"))
+      v <- g$values
+      ok <- is.list(v) && length(v) >= 1L && all(vapply(v, function(x) is.numeric(x) && length(x) == 1L && (x == 0 || x == 1), logical(1)))
+      if (!ok) return(problem(sprintf("input.conditions[%d].values", i - 1L), "values must be 0 or 1, one for each subject"))
+      ids <- c(ids, id)
+      values[[id]] <- as.numeric(unlist(v))
+    }
+    if (length(unique(lengths(values))) != 1L) return(problem("input.conditions", "every condition needs one value for each subject"))
+    counts <- NULL
+    if (identical(b$procedure, "mcnemar")) {
+      x <- values[[ids[[1]]]]; y <- values[[ids[[2]]]]
+      counts <- c(both = sum(x == 1 & y == 1), firstOnly = sum(x == 1 & y == 0), secondOnly = sum(x == 0 & y == 1), neither = sum(x == 0 & y == 0))
+    }
+    return(list(procedure = b$procedure, level = as.numeric(level), test = test, ids = ids, values = values, counts = counts))
+  }
+  if (identical(b$procedure, "table_test")) {
+    test <- o$test %||% "fisher"
+    if (!is.character(test) || length(test) != 1L || !(test %in% COMPARISON_TESTS)) return(problem("options.test", paste("test must be one of:", paste(COMPARISON_TESTS, collapse = ", "))))
+    if (!is.list(input) || !identical(input$design, "table")) return(problem("input.design", "the design must be table"))
+    rows <- input$rows
+    if (!is.list(rows) || length(rows) < 2L) return(problem("input.rows", "there must be at least 2 rows"))
+    if (length(rows) > MAX_TABLE_SIDE) return(problem("input.rows", sprintf("at most %d rows", MAX_TABLE_SIDE)))
+    row_ids <- vapply(rows, function(x) if (is.character(x) && length(x) == 1L && nzchar(x)) x else NA_character_, character(1))
+    if (anyNA(row_ids) || anyDuplicated(row_ids)) return(problem("input.rows", "each row needs an ID of its own"))
+    groups <- input$groups
+    if (!is.list(groups) || length(groups) < 2L) return(problem("input.groups", "there must be at least 2 groups"))
+    if (length(groups) > MAX_TABLE_SIDE) return(problem("input.groups", sprintf("at most %d groups", MAX_TABLE_SIDE)))
+    ids <- character()
+    counts <- list()
     for (i in seq_along(groups)) {
       g <- groups[[i]]
       id <- g$id
       if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.groups[%d].id", i - 1L), "each group needs an ID of its own"))
-      v <- as_values(g$values %||% list())
-      if (is.null(v)) return(problem(sprintf("input.groups[%d].values", i - 1L), "values must be finite numbers (leave missing values out)"))
+      v <- g$counts
+      ok <- is.list(v) && length(v) == length(rows) && all(vapply(v, function(x) is.numeric(x) && length(x) == 1L && is.finite(x) && x == floor(x) && x >= 0 && x <= MAX_COUNT, logical(1)))
+      if (!ok) return(problem(sprintf("input.groups[%d].counts", i - 1L), "counts must be whole numbers of 0 or more, one for each row"))
+      v <- as.numeric(unlist(v))
+      if (sum(v) == 0) return(problem(sprintf("input.groups[%d].counts", i - 1L), "a group needs at least one subject"))
       ids <- c(ids, id)
-      values[[id]] <- v
+      counts[[id]] <- v
     }
-    return(list(procedure = b$procedure, level = as.numeric(level), normality = normality, lognormality = lognormality, variances = variances, post_hoc = post_hoc, ids = ids, values = values))
+    if (any(rowSums(do.call(cbind, counts)) == 0)) return(problem("input.rows", "a row needs at least one subject"))
+    return(list(procedure = "table_test", level = as.numeric(level), test = test, rows = row_ids, ids = ids, counts = counts))
+  }
+  if (b$procedure %in% c("response_rate", "two_by_two", "proportion_trend")) {
+    two <- identical(b$procedure, "two_by_two")
+    interval <- o$interval %||% "clopper_pearson"
+    if (!two && (!is.character(interval) || length(interval) != 1L || !(interval %in% RESPONSE_INTERVALS))) return(problem("options.interval", paste("interval must be one of:", paste(RESPONSE_INTERVALS, collapse = ", "))))
+    test <- o$test %||% "fisher"
+    if (two && (!is.character(test) || length(test) != 1L || !(test %in% COMPARISON_TESTS))) return(problem("options.test", paste("test must be one of:", paste(COMPARISON_TESTS, collapse = ", "))))
+    if (!is.list(input) || !identical(input$design, "counts")) return(problem("input.design", "the design must be counts"))
+    groups <- input$groups
+    if (!is.list(groups) || length(groups) == 0L) return(problem("input.groups", "there must be at least one group"))
+    if (length(groups) > MAX_COUNT_GROUPS) return(problem("input.groups", sprintf("at most %d groups", MAX_COUNT_GROUPS)))
+    if (two && length(groups) != 2L) return(problem("input.groups", "a comparison needs exactly 2 groups"))
+    if (identical(b$procedure, "proportion_trend") && length(groups) < 2L) return(problem("input.groups", "a trend needs at least 2 groups"))
+    whole <- function(v) is.numeric(v) && length(v) == 1L && is.finite(v) && v == floor(v) && v >= 0 && v <= MAX_COUNT
+    ids <- character()
+    events <- list()
+    sizes <- list()
+    for (i in seq_along(groups)) {
+      g <- groups[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.groups[%d].id", i - 1L), "each group needs an ID of its own"))
+      if (!whole(g$n) || g$n < 1) return(problem(sprintf("input.groups[%d].n", i - 1L), "n must be a whole number of 1 or more"))
+      if (!whole(g$events) || g$events > g$n) return(problem(sprintf("input.groups[%d].events", i - 1L), "events must be a whole number from 0 to n"))
+      ids <- c(ids, id)
+      events[[id]] <- as.numeric(g$events)
+      sizes[[id]] <- as.numeric(g$n)
+    }
+    return(list(procedure = b$procedure, level = as.numeric(level), interval = interval, test = test, ids = ids, events = events, sizes = sizes))
+  }
+  if (identical(b$procedure, "lm")) {
+    if (!is.list(input) || !identical(input$design, "xy")) return(problem("input.design", "the design must be xy"))
+    series <- input$series
+    if (!is.list(series) || length(series) == 0L) return(problem("input.series", "there must be at least one series"))
+    ids <- character()
+    pairs <- list()
+    for (i in seq_along(series)) {
+      g <- series[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.series[%d].id", i - 1L), "each series needs an ID of its own"))
+      x <- as_values(g$x %||% list())
+      y <- as_values(g$y %||% list())
+      if (is.null(x) || is.null(y)) return(problem(sprintf("input.series[%d]", i - 1L), "x and y must be finite numbers (leave missing values out)"))
+      if (length(x) != length(y)) return(problem(sprintf("input.series[%d]", i - 1L), "x and y must have the same number of values"))
+      ids <- c(ids, id)
+      pairs[[id]] <- list(x = x, y = y)
+    }
+    return(list(procedure = "lm", level = as.numeric(level), ids = ids, pairs = pairs))
   }
   if (identical(b$procedure, "correlation")) {
     method <- o$method %||% "pearson"
@@ -868,6 +1327,13 @@ run_request <- function(r) {
   started <- Sys.time()
   if (r$procedure == "descriptive") return(run_descriptive(r, started))
   if (r$procedure %in% MULTI_GROUP) return(run_multi_group(r, started))
+  if (identical(r$procedure, "lm")) return(run_lm(r, started))
+  if (identical(r$procedure, "response_rate")) return(run_response_rate(r, started))
+  if (identical(r$procedure, "two_by_two")) return(run_two_by_two(r, started))
+  if (identical(r$procedure, "table_test")) return(run_table_test(r, started))
+  if (identical(r$procedure, "mcnemar")) return(run_mcnemar(r, started))
+  if (identical(r$procedure, "cochran_q")) return(run_cochran_q(r, started))
+  if (identical(r$procedure, "proportion_trend")) return(run_proportion_trend(r, started))
   two_group <- r$procedure %in% TWO_GROUP
   correlation <- identical(r$procedure, "correlation")
   results <- lapply(r$ids, function(id) {
@@ -1007,7 +1473,7 @@ function(request, response) {
   if (is.null(body)) return(failed(400L, list(list(code = "bad_json", message = "the body is not JSON"))))
   r <- read_request(body)
   if (!is.null(r$errors)) return(failed(if (r$errors[[1]]$code == "protocol") 409L else 400L, r$errors))
-  if (!has_rstatix && r$procedure != "descriptive") return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
+  if (!has_rstatix && !(r$procedure %in% c("descriptive", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "lm"))) return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
   done <- catching(run_request(r))
   if (is.null(done$value)) return(failed(500L, list(list(code = "r_error", message = done$error))))
   done$value

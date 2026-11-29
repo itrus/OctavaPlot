@@ -1,7 +1,8 @@
 import { draggedPoints, type ShapeDrag, drawingPatchForPoints, drawnPoints, nudgeDrawings, type DrawingDrag } from '../../chart/shared/scene/drawings';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { buildAnyModelCached, ChartCanvas, fitsPendingOf, previewDotCount } from '../../chart/anyModel';
-import { useFitsVersion, fitScale, useAvailableSize } from '../components/hooks';
+import { fitScale, useAvailableSize } from '../components/hooks';
+import { useRegressionRun } from '../inference/useRegressionRun';
 import { CHROME_STOPS, type ChromeStop, describeFocus, extendAnnotations, extendGroups, extendPoints, nextFocus, selectableMarks } from '../../chart/selectionOrder';
 import { toggleGroupSelection, selectedAnnotationIds, selectedPoints, selectionOfAnnotations, toggleAnnotationSelection, togglePointSelection } from '../../model/selection';
 import { copyObjects as copyToClipboard, objectsCount, objectsFromText, pasteStep } from '../components/objectClipboard';
@@ -31,9 +32,9 @@ export function GraphView({ prepared }: { prepared: PreparedChart }) {
   const { run, setStatus } = useCommands();
   const { zoom, setZoom, fitRequest } = useGraphViewport();
   const { navigateInspector } = useNavigation();
-  // A fit that takes long is made in a worker: the graph is drawn without it (and says so) until useFitsVersion changes.
-  const fitsVersion = useFitsVersion();
-  const any = useMemo(() => buildAnyModelCached(chart, table, curve, { deferFits: true }), [chart, table, curve, fitsVersion]);
+  // The line of a regression chosen for this graph is asked of R (and kept with the analysis) when its result is missing or out of date: the graph is drawn without it, and says so, until R answers.
+  useRegressionRun(chart.fit.analysisId, chart.dataTableId);
+  const any = useMemo(() => buildAnyModelCached(chart, table, curve), [chart, table, curve]);
   const fitsPending = fitsPendingOf(any);
   const model = any.model;
   const svgRef = useRef<SVGSVGElement>(null);
@@ -445,7 +446,7 @@ export function GraphView({ prepared }: { prepared: PreparedChart }) {
           <ResetIcon />
           Reset
         </button>
-        {fitsPending > 0 && <span className="toolbar-info export-status" role="status">Fitting the curve…</span>}
+        {fitsPending > 0 && <span className="toolbar-info export-status" role="status">Waiting for R…</span>}
       </div>
       <div className="chart-scroller" ref={scrollerRef}>
         <div className="chart-wrap" ref={wrapRef} style={{ width: cssW }}>

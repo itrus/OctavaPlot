@@ -16,7 +16,9 @@ const parseValue = (text: string): number | null => {
  * The options of a one-sample test: the test, the test value, the sides, the confidence level and Holm's adjustment.
  * Run applies them (Options… in the toolbar opens this window again), and the test runs in R with them; the view runs it again whenever they change.
  */
-export function OneSampleOptionsDialog({ test, level, display, tableName, onApply, onClose }: {
+export function OneSampleOptionsDialog({ test, level, display, tableName, grouped = false, onApply, onClose }: {
+  /** The table is a grouped table: each category and series is a sample. */
+  grouped?: boolean;
   test: OneSampleTest;
   level: number;
   tableName: string;
@@ -35,7 +37,7 @@ export function OneSampleOptionsDialog({ test, level, display, tableName, onAppl
   const apply = () => mu !== null && chosenLevel !== null && onApply({ procedure, mu, sides, adjust: holm ? 'holm' : 'none' }, chosenLevel, shown);
   return (
     <Modal title="One-sample test" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={mu === null || chosenLevel === null}>
-      <p className="muted">Each column of {tableName} is tested on its own against the test value; each value must be an independent unit.</p>
+      <p className="muted">{grouped ? `In ${tableName} each category and series is a sample (its replicates are its values), tested on its own against the test value; each value must be an independent unit.` : `Each column of ${tableName} is tested on its own against the test value; each value must be an independent unit.`}</p>
       <ProcedurePicker info={PROCEDURE_INFO} value={procedure} onChange={setProcedure} />
       <div className="test-options">
         <label className="choice-label">

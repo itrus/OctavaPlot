@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { useScopedEdits } from './common/useScopedEdits';
 import { buildAnyModelCached } from '../../chart/anyModel';
-import { useFitsVersion } from '../components/hooks';
 import { capabilitiesOf } from '../../model/graph/capabilities';
 import { chartFamily, supportsHorizontal } from '../../model/graph/chartTypes';
 import { layoutOf, summaryFormatInfo, xySeries } from '../../model/table/tableLayout';
@@ -22,7 +21,6 @@ import { MAX_LEGEND_SIZES } from '../../chart/shared/scene/sizeLegend';
 import { NumberListField } from './common/NumberListField';
 import { patchAxis, patchLook, patchStyle, patchSurvival } from '../../state/commands';
 import { LINE_STYLES } from '../../model/graph/look';
-import { analysesOf } from '../../model/project/analysis';
 import { resolveFit } from '../../model/options/fitOptions';
 import { DistributionControls } from './sections/DistributionControls';
 import { FitSection } from './sections/FitControls';
@@ -77,9 +75,8 @@ export function XyInspector({ chart, table }: { chart: Chart; table: DataTable }
   const first = selected ?? series.find((g) => g.id === several[0]);
   const sampleIndex = first ? series.indexOf(first) : 0;
   const sample = series[sampleIndex];
-  const curve = useMemo(() => resolveFit(chart.fit, analysesOf(project), table.id), [chart.fit, project.analyses, table.id]);
-  const fitsVersion = useFitsVersion();
-  const any = useMemo(() => buildAnyModelCached(chart, table, curve, { deferFits: true }), [chart, table, curve, fitsVersion]);
+  const curve = useMemo(() => resolveFit(chart.fit, project, table.id), [chart.fit, project.analyses, project.dataTables, table.id]);
+  const any = useMemo(() => buildAnyModelCached(chart, table, curve), [chart, table, curve]);
   // The numeric-X model (XY, survival) and the category model (grouped, contingency) differ in what an axis is.
   const xyModel = any.family === 'xy' || any.family === 'survival' ? any.model : null;
   const yScale = any.family === 'column' || any.family === 'pie' || any.family === 'heatmap' ? null : any.model.y;

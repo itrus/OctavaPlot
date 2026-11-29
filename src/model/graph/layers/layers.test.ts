@@ -96,7 +96,7 @@ describe('layer rows and hiding', () => {
     expect(rows.map((r) => r.label)).toContain('Reference line: Y = 5');
     expect(rows.map((r) => r.label)).toContain('Annotation: A note');
     expect(rows[0].layer.kind).toBe('annotation');
-    expect(rows.filter((r) => r.layer.kind === 'fitBand').map((r) => r.label)).toEqual(['Fit band: Series B', 'Fit band: Series A']);
+    expect(rows.filter((r) => r.layer.kind === 'fitBand').map((r) => r.label)).toEqual(['Fitted line band: Series B', 'Fitted line band: Series A']);
   });
   it('list a shaded region, an oblique reference line and the bars along X by what they are', () => {
     const region = { id: 'g1', axis: 'y' as const, from: 5, to: 2, color: '#4f81bd', opacity: 0.25, label: '', showLabel: false };

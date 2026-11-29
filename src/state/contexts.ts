@@ -13,6 +13,8 @@ interface AppApi {
   setSelection: (s: Selection) => void;
   /** Run a command as one undoable transaction. */
   run: (label: string, command: Command, coalesceKey?: string) => void;
+  /** Files a change that is no undo step (the result of R for an analysis). */
+  attach: (command: Command) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -72,7 +74,7 @@ function appContext<T>(name: string) {
 }
 
 export const [ProjectContext, useProject] = appContext<Pick<AppApi, 'project' | 'replaceProject' | 'newProject' | 'hasUnsavedChanges' | 'markSaved'>>('useProject');
-export const [CommandsContext, useCommands] = appContext<Pick<AppApi, 'run' | 'setStatus'>>('useCommands');
+export const [CommandsContext, useCommands] = appContext<Pick<AppApi, 'run' | 'attach' | 'setStatus'>>('useCommands');
 export const [HistoryContext, useHistory] = appContext<Pick<AppApi, 'undo' | 'redo' | 'canUndo' | 'canRedo'>>('useHistory');
 export const [SelectionContext, useSelection] = appContext<Pick<AppApi, 'selection' | 'setSelection'>>('useSelection');
 export const [NavigationContext, useNavigation] = appContext<Pick<AppApi, 'view' | 'setView' | 'inspectorNav' | 'navigateInspector'>>('useNavigation');

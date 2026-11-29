@@ -11,7 +11,9 @@ import { ProcedurePicker } from './ProcedurePicker';
  * confidence level; the groups are the first two columns of the table. Run applies them (Options… at the top opens this window
  * again), and the test runs in R with them; the view runs it again whenever they change.
  */
-export function TwoGroupOptionsDialog({ test, level, display, tableName, onApply, onClose }: {
+export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped = false, onApply, onClose }: {
+  /** The table is a grouped table: the first two series are compared in each category. */
+  grouped?: boolean;
   test: TwoGroupTest;
   level: number;
   tableName: string;
@@ -24,18 +26,24 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, onApply
   const [variances, setVariances] = useState(test.variances);
   const [hedges, setHedges] = useState(test.hedges);
   const [sides, setSides] = useState(test.sides);
+  const [holm, setHolm] = useState(test.adjust === 'holm');
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
-  const apply = () => chosenLevel !== null && onApply({ procedure, paired, variances, hedges, sides }, chosenLevel, shown);
+  const apply = () => chosenLevel !== null && onApply({ procedure, paired, variances, hedges, sides, adjust: grouped && holm ? 'holm' : 'none' }, chosenLevel, shown);
   return (
     <Modal title="Test of two groups" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null}>
-      <p className="muted">The first two columns of {tableName} are compared, the first minus the second; each value must be an independent unit (or, for paired groups, a row is one pair).</p>
+      <p className="muted">{grouped ? `In each category of ${tableName} the first two series are compared, the first minus the second, with their replicates as the values; each value must be an independent unit (or, for paired groups, replicate by replicate).` : `The first two columns of ${tableName} are compared, the first minus the second; each value must be an independent unit (or, for paired groups, a row is one pair).`}</p>
       <ProcedurePicker info={TWO_GROUP_INFO} value={procedure} onChange={setProcedure} />
       <div className="test-options">
         <label className="choice-label">
           <input type="checkbox" checked={paired} onChange={(e) => setPaired(e.target.checked)} /> Paired groups (the values of a row belong together)
         </label>
+        {grouped && (
+          <label className="choice-label">
+            <input type="checkbox" checked={holm} onChange={(e) => setHolm(e.target.checked)} /> Adjust the p-values for the categories (Holm)
+          </label>
+        )}
         {procedure === 'two_sample_t' && !paired && (
           <>
             <label className="choice-label">

@@ -7,7 +7,7 @@ import { newId } from '../../model/ids';
 import { addAnalysis, addGroup, changeTableKind, appendRows, composeCommands, deleteRows, duplicateRows, insertRows, MAX_TABLE_ROWS, rowRoom, setColumnTime, setExcluded, setFactor, pasteMatrix, removeGroup, renameGroup, removeSeries, renameSeries, replaceTableData, setCells, setRowTitles, type CellEdit } from '../../state/commands';
 import { copyText, downloadBlob } from '../../util/download';
 import { exportFileName } from '../../util/fileName';
-import { AddColumnIcon, AddManyRowsIcon, CloseIcon, ExcludeIcon, FitCurveIcon, IncludeIcon, TableTypeIcon } from '../components/icons';
+import { AddColumnIcon, AddManyRowsIcon, CloseIcon, ExcludeIcon, RegressionIcon, IncludeIcon, TableTypeIcon } from '../components/icons';
 import { isCsvFile, MAX_CSV_BYTES, tableToCsv, type CsvExportMode } from '../data/csv';
 import { excludedCount } from '../../model/table/exclusion';
 import { ChangeTableTypeDialog } from '../dialogs/ChangeTableTypeDialog';
@@ -730,16 +730,15 @@ export function DataTableView({ table }: { table: DataTable }) {
     run('Rename group', renameGroup(table.id, groupId, v.trim()));
   };
 
-  // A curve fit of this table is added to the Results (a line to start with: the model is changed there) and opened.
-  const fitCurve = () => {
+  // A linear regression of this table is added to the Results and opened.
+  const fitLine = () => {
     const id = newId('analysis');
-    run('New curve fit', addAnalysis(id, table.id, 'curvefit'));
+    run('New linear regression', addAnalysis(id, table.id, 'regression'));
     setView({ kind: 'analysis', id });
   };
   // The Data and Analyze menus act through these.
   useCommand('import-csv', () => csvRef.current?.click());
   useCommand('export-csv', () => (excludedCount(table) > 0 ? setDialog('exportCsv') : exportCsv()));
-  useCommand('fit-curve', () => table.kind === 'xy' && fitCurve());
   useCommand('table-action', (a) => {
     const act: Record<TableAction, () => void> = {
       type: () => setDialog('kind'),
@@ -805,8 +804,8 @@ export function DataTableView({ table }: { table: DataTable }) {
         {table.kind === 'xy' && (
           <>
             <span className="sep" />
-            <button className="icon-text" onClick={fitCurve} title="Fit curve: a line, a curve or a dose-response model for the Y series; the results go to the Results section">
-              <FitCurveIcon /> Fit curve
+            <button className="icon-text" onClick={fitLine} title="Linear regression: a straight line for each Y series, calculated by R; the results go to the Results section">
+              <RegressionIcon /> Linear regression
             </button>
           </>
         )}

@@ -1,5 +1,6 @@
 import type { Analysis, DataTable, Id, OneSampleProcedure, OneSampleTest, TestSides } from '../types';
 import { scanColumn } from './columns';
+import { groupedAsColumns } from './groupedGroups';
 import { STATS_PROTOCOL } from './rReply';
 
 /**
@@ -45,9 +46,13 @@ export interface OneSampleInput {
   refusal: string | null;
 }
 
-export function oneSampleInput(table: DataTable): OneSampleInput {
+export function oneSampleInput(source: DataTable): OneSampleInput {
+  // A grouped table: each category and series is a sample (its replicates are its values), named "Category: Series".
+  const grouped = source.kind === 'grouped' ? groupedAsColumns(source) : null;
+  if (grouped?.refusal || (grouped && !grouped.table)) return { columns: [], refusal: grouped.refusal ?? 'This grouped table cannot be tested.' };
+  const table = grouped?.table ?? source;
   if (table.kind !== 'column') {
-    return { columns: [], refusal: 'A one-sample test needs a column table: each column holds the values of one sample, one value per independent unit.' };
+    return { columns: [], refusal: 'A one-sample test needs a column table (each column holds the values of one sample, one value per independent unit) or a grouped table (each category and series is a sample).' };
   }
   const columns = table.groups.map((g): OneSampleColumn => {
     const { cells, missing, excluded } = scanColumn(g);

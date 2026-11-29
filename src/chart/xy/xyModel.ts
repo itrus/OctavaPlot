@@ -193,7 +193,7 @@ const nearZero = (values: number[]): boolean => {
  * of replicate / supplied-summary sub-columns). Rows with a missing X or Y are not drawn (missing is never zero); a
  * missing Y breaks the connecting line rather than bridging it.
  */
-export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitSettings = NO_FIT_SETTINGS, options: { deferFits?: boolean } = {}): XyModel {
+export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitSettings = NO_FIT_SETTINGS): XyModel {
   if (!isXyChartType(chart.type) || tableIn.groups.length === 0) throw new Error('buildXyModel needs an XY chart on an XY table');
   // Offset traces: the chart is built from a copy of the table in which trace i is lifted by i steps (the table itself never changes).
   const isOffset = chart.type === 'xyOffset';
@@ -206,7 +206,7 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
   // A date, time or duration X column (contract section 17): the axis follows the calendar, is linear, and takes no curve fit.
   const timeX = tableIn.groups[0].time;
   const fit = timeX ? NO_FIT_SETTINGS : fitSettings;
-  if (timeX && fitSettings.model !== 'none') warnings.push('A curve fit is not made on a date, time or duration X axis: the fit needs numbers, and the X values here are dates or times.');
+  if (timeX && fitSettings.chosen) warnings.push('A fitted line is not drawn on a date, time or duration X axis: the regression needs numbers, and the X values here are dates or times.');
   const xCfg = timeX && chart.xAxis.scale !== 'linear' ? { ...chart.xAxis, scale: 'linear' as const } : chart.xAxis;
   if (timeX && xCfg !== chart.xAxis) warnings.push('A date, time or duration X axis is linear: the log scale is not applied.');
   const isBubble = chart.type === 'xyBubble';
@@ -224,8 +224,6 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
     const binding: AxisBinding = canBind ? bindingOf(style) : 'primary';
     const spec = resolveSummary(layer, s.id);
     const pts: Array<{ id: Id; row: number; x: number; y: number; stats: GroupStats | null; size: number | null; xErr: number | null }> = [];
-    // What a curve is fitted to: every replicate on its own, or the single Y or entered mean of each row.
-    const obs: Array<{ x: number; y: number }> = [];
     // Each replicate as it is, for the individual-values layer.
     const rawObs: Array<{ id: Id; row: number; x: number; y: number }> = [];
     // The X of each row that has an X but no Y: it is not drawn, and breaks a line joined in ascending X where it falls.
@@ -258,7 +256,6 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
         if (x !== null) {
           values.forEach((v, k) => {
             if (v === null || !Number.isFinite(v)) return;
-            obs.push({ x, y: v });
             if (style.showRawPoints) rawObs.push({ id: s.columns[k].observations[row].id, row, x, y: v });
           });
         }
@@ -286,14 +283,13 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
         if (x !== null) gapXs.push({ row, x });
         continue;
       }
-      if (layout.kind !== 'replicates') obs.push({ x, y });
       const xErr = layout.kind === 'xerror' ? values[2] : null;
       if (isBadXError(xErr)) badXError++;
       pts.push({ id: s.columns[0].observations[row].id, row, x, y, stats, size, xErr: usableXError(xErr) });
     }
     if (noError > 0) warnings.push(`${s.name}: ${noError} row${noError === 1 ? ' has' : 's have'} a mean but no usable error, so no error bar is drawn there.`);
     if (badXError > 0) warnings.push(`${s.name}: ${badXError} row${badXError === 1 ? ' has' : 's have'} an error of X that is negative or not a number, so no error bar along X is drawn there.`);
-    return { s, style, binding, pts, gapXs, rawObs, skipped, meaning, label: displayName(chart, s.id, s.name), fitRun: runFit(obs, fit, options.deferFits ? `${chart.id}:${s.id}` : undefined) };
+    return { s, style, binding, pts, gapXs, rawObs, skipped, meaning, label: displayName(chart, s.id, s.name), fitRun: runFit(fit, s.id) };
   });
 
   // 2. Scales from every drawn value, error bar ends included, so manual limits clip but never exclude.
@@ -492,8 +488,8 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
         clipped += clippedEndpointCount([bar]);
       }
     }
-    const fitted = fit.model === 'none' ? undefined : drawFit(r.fitRun, fit, { xAxis, yAxis: yA, xScale, yScale: yS });
-    if (fitted?.failure) warnings.push(`${r.label}: no curve was fitted. ${fitted.failure}`);
+    const fitted = !fit.chosen ? undefined : drawFit(r.fitRun, fit, { xAxis, yAxis: yA, xScale, yScale: yS });
+    if (fitted?.failure) warnings.push(`${r.label}: no line was fitted. ${fitted.failure}`);
     else if (fitted?.summary?.message) warnings.push(`${r.label}: ${fitted.summary.message}`);
     // Bars at numeric X: from the baseline (0, or the one set for the bars; the nearest edge of the axis when it is out of range) up to Y.
     // A bar whose edge falls in an omitted range is one rectangle, trimmed by the plot clip, as for the columns.

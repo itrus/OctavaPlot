@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SUMMARY } from '../model/defaults';
 import { buildXyModel } from '../chart/xy/xyModel';
 import { createChart, createXyTable } from '../model/defaults';
-import { NO_FIT_SETTINGS } from '../model/options/fitOptions';
+import { recordedFit } from '../testing/lmFit';
 import { cachedCalc, calcKey, calcStats, clearCalcCache, type CalcIdentity } from './calcCache';
 import { summaryOf } from './summary';
 
@@ -42,7 +42,7 @@ describe('a style or axis edit does not calculate again (metamorphic)', () => {
 
   const table = createXyTable('XY', true);
   const chart = createChart(table.id, undefined, 'xyScatter');
-  const fit = { ...NO_FIT_SETTINGS, model: 'linear' as const, level: 0.95 };
+  const fit = recordedFit(table);
 
   it('rebuilding an XY chart after style, size, title, axis and legend edits finds every result', () => {
     buildXyModel(chart, table, fit);
@@ -55,14 +55,6 @@ describe('a style or axis edit does not calculate again (metamorphic)', () => {
     ];
     for (const e of edits) buildXyModel(e, table, fit);
     expect(calcStats.computed).toBe(before);
-  });
-  it('a change to the data or the method calculates again; a change of the level does not (limits and bands follow from the fit)', () => {
-    buildXyModel(chart, table, fit);
-    let before = calcStats.computed;
-    buildXyModel(chart, table, { ...fit, level: 0.9 });
-    expect(calcStats.computed).toBe(before);
-    buildXyModel(chart, table, { ...fit, model: 'polynomial', degree: 2 });
-    expect(calcStats.computed).toBeGreaterThan(before);
   });
   it('a change of the summary calculation (spread) calculates the summaries again', () => {
     const values = Array.from({ length: 80 }, (_, i) => i + 1); // short lists are computed directly, not cached

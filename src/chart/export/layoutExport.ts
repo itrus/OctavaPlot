@@ -13,6 +13,8 @@ import { richPieces } from '../shared/scene/richSvg';
 import { layoutMasterLegend, legendEntriesOf, mergeLegendEntries, type LegendEntry, type MasterLegendLayout } from './masterLegend';
 import { svgToPngBlob } from './pngDpi';
 import { svgToPdf } from './svgPdf';
+import { drawResult } from './resultPanel';
+import { RESULT_FIT_MIN_PT, type ResultTexts } from '../../model/project/layoutResults';
 
 /**
  * A layout page as SVG: the page, an optional title, and each graph drawn by the same renderer as the editor and the graph
@@ -146,7 +148,10 @@ const TITLE_GAP_PT = 14;
 /** Font size of the title of a page, pt. */
 const TITLE_FONT_PT = 20;
 
-export function drawLayout(layout: Layout, project: Project, options: { metadata?: boolean; withoutDrawings?: boolean } = {}): LayoutDrawing {
+/** The texts of the analyses whose parts are on a page, by the ID of the analysis; null for one that has none yet (R has not answered, or it has no settings). */
+export type ResultTextsOf = Readonly<Record<string, ResultTexts | null>>;
+
+export function drawLayout(layout: Layout, project: Project, options: { metadata?: boolean; withoutDrawings?: boolean; results?: ResultTextsOf } = {}): LayoutDrawing {
   const own = panelsOf(layout, project);
   const sizes: NaturalSize[] = layout.panels.map((id) => {
     const c = id === null ? undefined : project.charts.find((x) => x.id === id);
@@ -159,6 +164,18 @@ export function drawLayout(layout: Layout, project: Project, options: { metadata
   const notices: string[] = [];
   if (layout.legend && master.band === null) notices.push('The master legend is empty: none of the graphs on the page shows a legend.');
   const parts: string[] = [];
+  // Where the panels that hold a part of an analysis begin: the title of the page stays above them too.
+  const resultTops: number[] = [];
+  // The line a panel's letter is on: the top of its graph. A panel with no graph (empty, or holding a part of an analysis) puts its letter on
+  // the line of the graphs in its row of a grid, so that the letters of a row are level; with no graph in its row, at the top of the panel.
+  const grid = layout.arrangement.kind === 'grid' ? layout.arrangement : null;
+  const labelTop = (slot: number): number => {
+    const pl = placements[slot];
+    if (pl.graph) return pl.graph.y;
+    if (!grid) return pl.rect.y;
+    const mates = placements.filter((p, j) => Math.floor(j / grid.cols) === Math.floor(slot / grid.cols) && p.graph).map((p) => p.graph!.y);
+    return mates.length > 0 ? Math.min(...mates) : pl.rect.y;
+  };
   placements.forEach((pl, i) => {
     const panel = panels[i];
     const chart = panel?.chart;
@@ -176,12 +193,24 @@ export function drawLayout(layout: Layout, project: Project, options: { metadata
       const who = `${pl.label || i + 1} (${chart.name})`;
       for (const w of new Set(any.model.warnings)) notices.push(`${who}: ${w}`);
     }
+    // A part of an analysis in the panel: its title and text, shrunk to fit; the panel's letter stays at its top left corner above it.
+    const held = layout.panels[i] === null ? undefined : (layout.results ?? []).find((r) => r.id === layout.panels[i]);
+    if (held) {
+      const analysis = (project.analyses ?? []).find((a) => a.id === held.analysisId);
+      const room = pl.label !== '' ? layout.labelSizePt * 1.2 : 0;
+      const drawn = drawResult(held, options.results?.[held.analysisId], analysis?.name, pl.rect, room, `layout-result-${i}`);
+      parts.push(drawn.svg);
+      resultTops.push(pl.rect.y);
+      const who = `Panel ${pl.label || i + 1}`;
+      if (drawn.clipped) notices.push(`${who}: the text does not fit the panel even at ${RESULT_FIT_MIN_PT} pt and is cut off. Make the panel larger or show a shorter part.`);
+      else if (drawn.fontPt < held.fontSizePt - 0.01) notices.push(`${who}: the text is shown at ${drawn.fontPt} pt (the largest chosen is ${held.fontSizePt} pt) to fit the panel.`);
+    }
     if (pl.label !== '') {
-      // The label sits at the top left corner of the graph (of the panel while it is empty), in the page's font, so that it stays
+      // The label sits at the top left corner of the graph (of the panel while it is empty, on the line of the graphs of its row), in the page's font, so that it stays
       // next to the graph however much room the panel has around it. It is kept inside the panel.
       const at = pl.graph ?? pl.rect;
       const x = Math.max(pl.rect.x, at.x);
-      const y = Math.max(pl.rect.y, at.y);
+      const y = Math.max(pl.rect.y, labelTop(i));
       parts.push(textElement(`x="${n2(x)}" y="${n2(y + layout.labelSizePt * 0.8)}" font-size="${layout.labelSizePt}" font-weight="700" fill="#000000"`, pl.label));
     }
   });
@@ -189,7 +218,7 @@ export function drawLayout(layout: Layout, project: Project, options: { metadata
     const t = frame.title;
     // The title stands just above the highest graph, not at the top of its band: the graphs are centred in their panels, so with a page
     // that is taller than they need the band would leave the title far from them. It never goes above the band.
-    const graphTop = Math.min(...placements.flatMap((pl) => (pl.graph ? [pl.graph.y] : [])));
+    const graphTop = Math.min(...placements.flatMap((pl) => (pl.graph ? [pl.graph.y] : [])), ...resultTops);
     const baseline = Number.isFinite(graphTop) ? Math.max(t.y + TITLE_FONT_PT * 0.8, graphTop - TITLE_GAP_PT) : t.y + t.h * 0.7;
     parts.unshift(textElement(`x="${n2(t.x + t.w / 2)}" y="${n2(baseline)}" font-size="${TITLE_FONT_PT}" font-weight="700" text-anchor="middle" fill="#000000"`, layout.title));
   }
@@ -212,8 +241,8 @@ export function drawLayout(layout: Layout, project: Project, options: { metadata
   return { svg, arranged, widthPt: frame.widthPt, heightPt: frame.heightPt, notices, plots };
 }
 
-export function layoutToSvgString(layout: Layout, project: Project): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>\n${drawLayout(layout, project, { metadata: true }).svg}\n`;
+export function layoutToSvgString(layout: Layout, project: Project, results?: ResultTextsOf): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${drawLayout(layout, project, { metadata: true, results }).svg}\n`;
 }
 
 /** PNG pixels of an A4 page at a resolution; checked against what a browser canvas can hold. */
@@ -223,14 +252,14 @@ export function layoutPngSize(layout: Layout, dpi: number): { width: number; hei
 }
 
 /** The page as a PNG at a resolution (a transparent page stays transparent). */
-export async function layoutToPngBlob(layout: Layout, project: Project, dpi: number): Promise<Blob> {
+export async function layoutToPngBlob(layout: Layout, project: Project, dpi: number, results?: ResultTextsOf): Promise<Blob> {
   const { width, height } = layoutPngSize(layout, dpi);
-  return svgToPngBlob(layoutToSvgString(layout, project), width, height, dpi);
+  return svgToPngBlob(layoutToSvgString(layout, project, results), width, height, dpi);
 }
 
 /** A one-page PDF of the page, at A4 size, written from the same SVG as the SVG export: vector shapes and text, no picture. `notes` says what could not be written as it is. */
-export async function layoutToPdf(layout: Layout, project: Project): Promise<{ blob: Blob; notes: string[] }> {
-  const { bytes, notes } = await svgToPdf(layoutToSvgString(layout, project), { title: layout.name });
+export async function layoutToPdf(layout: Layout, project: Project, results?: ResultTextsOf): Promise<{ blob: Blob; notes: string[] }> {
+  const { bytes, notes } = await svgToPdf(layoutToSvgString(layout, project, results), { title: layout.name });
   return { blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), notes };
 }
 

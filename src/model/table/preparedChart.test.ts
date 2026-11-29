@@ -30,7 +30,7 @@ describe('prepareChartInput', () => {
     expect(prepared.chart).toBe(excluded.charts[0]);
     expect(prepared.table.groups[0].observations[0].value).toBeNull();
     expect(excluded.dataTables[0].groups[0].observations[0].value).not.toBeNull();
-    expect(prepared.fit.model).toBe('none');
+    expect(prepared.fit.chosen).toBe(false);
   });
   it('is undefined when the table of the graph is gone', () => {
     expect(prepareChartInput({ ...base, dataTables: [] }, base.charts[0])).toBeUndefined();

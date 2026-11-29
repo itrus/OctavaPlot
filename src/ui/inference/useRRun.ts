@@ -3,7 +3,8 @@ import { postStatsRun } from '../diagnostics/statsServer';
 
 /**
  * The replies of R in this session, by the text of the request: asking again for the same request (the view opened
- * again, Undo) shows the reply at once. Not saved: a project opened later asks R again.
+ * again, Undo) shows the reply at once. The result of an analysis kept in the project file is put here when its view opens, so a
+ * project opened later shows it without asking R again.
  */
 const replies = new Map<string, unknown>();
 const MAX_REPLIES = 40;
@@ -26,8 +27,14 @@ export type RRunState =
  * Runs a request in R whenever it changes (null: nothing to run), and gives its state: running (with the reply of the
  * request before, to keep on screen meanwhile), done, or failed with the reason. `retry` asks again after a failure.
  */
-export function useRRun(request: unknown): RRunState & { retry: () => void; shown: unknown } {
+export function useRRun(request: unknown, stored?: { key: string; reply: unknown }): RRunState & { retry: () => void; recalculate: () => void; shown: unknown } {
   const key = request === null ? null : JSON.stringify(request);
+  // The stored result is taken in once: what the view then asks again for (Recalculate) is not put back.
+  const taken = useRef<unknown>(undefined);
+  if (stored && taken.current !== stored) {
+    taken.current = stored;
+    if (!replies.has(stored.key)) remember(stored.key, stored.reply);
+  }
   // The state belongs to the request it was made for: when the request changes, the first render already shows the right
   // thing (idle, the reply remembered, or running), not the reply of the request before.
   const [held, setHeld] = useState<{ key: string | null; run: RRunState }>({ key: null, run: { status: 'idle' } });
@@ -59,5 +66,12 @@ export function useRRun(request: unknown): RRunState & { retry: () => void; show
 
   // What the results show: the reply, or while running the reply before (nothing when there is none).
   const shown = state.status === 'done' ? state.reply : state.status === 'running' ? state.previous : undefined;
-  return { ...state, shown, retry: () => setRound((r) => r + 1) };
+  // Forgets the reply for this request and asks R again (a result kept in the file is replaced by the new one).
+  const recalculate = () => {
+    if (key === null) return;
+    replies.delete(key);
+    setHeld({ key, run: { status: 'running', previous: last.current } });
+    setRound((r) => r + 1);
+  };
+  return { ...state, shown, retry: () => setRound((r) => r + 1), recalculate };
 }

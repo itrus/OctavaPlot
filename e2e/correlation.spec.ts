@@ -113,7 +113,7 @@ test('a column table is correlated every column with every other: the matrices, 
   await expect(settings(page)).toBeVisible();
   await expect(settings(page).getByRole('combobox', { name: 'Correlate' })).toHaveCount(0);
   await settings(page).getByRole('button', { name: 'Run' }).click();
-  await expect(page.getByRole('table').first()).toContainText("Pearson's r: Group A");
+  await expect(page.getByRole('table').first()).toContainText("Pearson's r: Group B");
   expect(sent).toHaveLength(1);
   expect(sent[0].input.design).toBe('matrix');
   expect(sent[0].input.variables).toHaveLength(4);
@@ -140,13 +140,13 @@ test('an XY table is correlated X against each Y, and every variable against eve
   await settings(page).getByRole('combobox', { name: 'Correlate' }).selectOption('all');
   await settings(page).getByRole('checkbox', { name: /Holm/ }).check();
   await settings(page).getByRole('button', { name: 'Run' }).click();
-  await expect(page.getByRole('table').first()).toContainText("Pearson's r: Group A");
+  await expect(page.getByRole('table').first()).toContainText("Pearson's r: Group B");
   expect(sent).toHaveLength(2);
   expect(sent[1].input.design).toBe('matrix');
   expect(sent[1].options.adjust).toBe('holm');
   // X is a variable of the matrix, with the Y series.
   expect(sent[1].input.variables).toHaveLength(4);
-  await expect(page.getByRole('table').first()).toContainText('P value, Holm-adjusted: Group A');
+  await expect(page.getByRole('table').first()).toContainText('P value, Holm-adjusted: Group B');
 });
 
 test('cancelling the first options window leaves no empty analysis', async ({ page }) => {

@@ -1,3 +1,4 @@
+import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { oneSampleInput, oneSampleRequest, oneSampleTestOf } from '../../model/inference/oneSample';
 import { readOneSampleReply } from '../../model/inference/oneSampleReply';
@@ -7,7 +8,7 @@ import { composeCommands, patchAnalysis, setOneSampleTest } from '../../state/co
 import { displayPatch } from '../../model/inference/display';
 import { OneSampleOptionsDialog } from './OneSampleOptionsDialog';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
-import { useRRun } from './useRRun';
+import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 
 /**
@@ -16,7 +17,7 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
  * (at the top, and in the Analyze menu) opens it again. The tabs and the commands are the shared RAnalysisView. Nothing
  * of a run is stored in the project.
  */
-export function OneSampleView({ analysisId }: { analysisId: string }) {
+export function OneSampleView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, normality, lognormality, convention, precision } = useAnalysisBase(analysisId);
   const test = analysis ? oneSampleTestOf(analysis) : null;
 
@@ -26,7 +27,7 @@ export function OneSampleView({ analysisId }: { analysisId: string }) {
     () => (configured && test && input && !input.refusal && analysis ? oneSampleRequest(test, analysis.level, input, normality, lognormality) : null),
     [configured, test?.procedure, test?.mu, test?.sides, test?.adjust, analysis?.level, normality, lognormality, input],
   );
-  const r = useRRun(request);
+  const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readOneSampleReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);
   const counts = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, { missing: c.missing, excluded: c.excluded }])), [input]);
@@ -43,6 +44,9 @@ export function OneSampleView({ analysisId }: { analysisId: string }) {
     };
   }, [read, labels, counts, convention, precision, request, table]);
 
+  // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
+  useContentOut(onContent, content);
+  if (onContent) return null;
   if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
   if (!table || !input) return <div className="empty">The table of this test is gone.</div>;
   const openOptions = () => setOptionsOpen(true);
@@ -58,6 +62,7 @@ export function OneSampleView({ analysisId }: { analysisId: string }) {
       dialog={
         optionsOpen && (
           <OneSampleOptionsDialog
+            grouped={table.kind === 'grouped'}
             test={test}
             level={analysis.level}
             display={{ normality, lognormality, stars: convention, precision }}

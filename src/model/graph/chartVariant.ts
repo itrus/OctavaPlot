@@ -1,4 +1,3 @@
-import type { FitModelId } from '../../stats/fitModels';
 import { newId } from '../ids';
 import { supportsHorizontal } from './chartTypes';
 import { NO_FIT_SETTINGS } from '../options/fitOptions';
@@ -10,7 +9,7 @@ export interface ChartVariant {
   orientation?: ChartOrientation;
   /** A heat map made with this colour scale. */
   heatPalette?: HeatPalette;
-  /** An XY chart made with a curve fit of this model (the fit is added to the Results) and a band around the curve. */
+  /** An XY chart made with a linear regression (added to the Results; R calculates it) and a band around its line. */
   /** A survival chart made with these options (symbols at every event, error bars). */
   survival?: Partial<SurvivalOptions>;
   /** A dot plot made with (true) or without (false) sideways spreading of the dots. */
@@ -31,7 +30,7 @@ export interface ChartVariant {
    * (0 for differences; 1 for ratios, on a log axis), and no legend. The estimates and limits are the owner's: nothing is pooled or calculated.
    */
   forest?: 'difference' | 'ratio';
-  fit?: { model: FitModelId; degree?: number; band?: ChartFit['band'] };
+  fit?: { band?: ChartFit['band'] };
 }
 
 const isXy = (chart: Chart) => chart.type === 'xyScatter' || chart.type === 'xyLine' || chart.type === 'xyLineSymbols';
@@ -81,10 +80,10 @@ function showIndividualValues(chart: Chart, table: DataTable): Chart {
 /** Whether the variant asks for a curve fit that suits the chart. */
 export const variantFits = (chart: Chart, variant: ChartVariant | undefined): boolean => !!variant?.fit && isXy(chart);
 
-/** The curve a preview of the variant draws (there is no analysis yet to take it from). */
+/** The line a preview of the variant draws: none (there is no analysis yet, and R has not been asked). */
 export function previewFit(chart: Chart, variant: ChartVariant | undefined): FitSettings {
   if (!variant?.fit || !isXy(chart)) return NO_FIT_SETTINGS;
-  return { ...NO_FIT_SETTINGS, model: variant.fit.model, degree: variant.fit.degree ?? 2, band: variant.fit.band ?? 'none' };
+  return { ...NO_FIT_SETTINGS, band: variant.fit.band ?? 'none' };
 }
 
 /** What a new graph starts as: the individual values of a table of replicates shown, then the variant. The graph made and its preview both use this. */

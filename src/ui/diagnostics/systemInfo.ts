@@ -75,7 +75,6 @@ export function detectBrowser(nav: { userAgentData?: { brands?: UaBrand[] }; use
 export function readSystemInfo(): SystemInfo {
   const nav = navigator as Navigator & { userAgentData?: { brands?: UaBrand[] }; deviceMemory?: number };
   const missing: string[] = [];
-  if (typeof Worker === 'undefined') missing.push('Web Workers (curve fits)');
   if (typeof structuredClone === 'undefined') missing.push('structuredClone');
   if (typeof ResizeObserver === 'undefined') missing.push('ResizeObserver');
   try { localStorage.length; } catch { missing.push('localStorage (autosave)'); }

@@ -3,6 +3,9 @@ import { PROCEDURE_INFO, SIDES_INFO, type OneSampleRequest } from './oneSample';
 import { twoGroupHeading, type TwoGroupRequest } from './twoGroup';
 import { multiGroupHeading, type MultiGroupRequest } from './multiGroup';
 import { CORRELATION_INFO, correlationHeading, type CorrelationRequest } from './correlation';
+import { countGroups, INTERVAL_INFO, type ContingencyRequest } from './contingency/contingency';
+import type { MatchedRequest } from './matched';
+import type { RegressionRequest } from './regression';
 
 /**
  * The names a script gives its groups: the names of the columns, with a number added to a name that an earlier column has
@@ -203,10 +206,22 @@ export function twoGroupRScript(request: TwoGroupRequest, labels: Record<Id, str
  * columns of the table, by their names). It runs in an R with rstatix installed and prints the same numbers; rstatix rounds
  * the F and p of its ANOVA to 3 decimals, so the script also prints them from oneway.test (what the server reports).
  */
-export function multiGroupRScript(request: MultiGroupRequest, labels: Record<Id, string>, tableName: string): string {
-  const { names, note } = scriptNames(request.input.groups.map((g) => g.id), labels);
+export function multiGroupRScript(request: MultiGroupRequest, labels: Record<Id, string>, tableName: string, familyLabels: Record<Id, string> = {}): string {
+  const { input } = request;
+  if (!('families' in input)) return multiGroupFamilyScript(request, input.groups, labels, tableName);
+  // A grouped table: one script for each category, with the library loaded once.
+  const parts = input.families.map((f, i) => {
+    const body = multiGroupFamilyScript(request, f.groups, labels, tableName).split('\n');
+    const header = body.findIndex((l) => l === 'library(rstatix)');
+    return [`# ---- Category ${rString(familyLabels[f.id] ?? f.id)} ----`, ...(i === 0 ? body : [...body.slice(0, header), ...body.slice(header + 1)])].join('\n');
+  });
+  return parts.join('\n');
+}
+
+/** The script of one family of groups: the columns of a column table, or the series of one category of a grouped table. */
+function multiGroupFamilyScript(request: MultiGroupRequest, groups: ReadonlyArray<{ id: Id; values: number[] }>, labels: Record<Id, string>, tableName: string): string {
+  const { names, note } = scriptNames(groups.map((g) => g.id), labels);
   const { procedure, options } = request;
-  const groups = request.input.groups;
   const pct = Math.round(options.level * 1000) / 10;
   const anova = procedure === 'anova';
   const variances = options.variances ?? 'classic';
@@ -363,4 +378,263 @@ function correlationMatrixRScript(variables: Array<{ id: string; values: Array<n
     '',
   ];
   return lines.join('\n');
+}
+
+/**
+ * The R script that does what the server does for a response rate analysis: base R only (no package), with the counts in it.
+ * The groups are named as in the table; x is the count of the response row and n the whole of the column.
+ */
+export function contingencyRScript(request: ContingencyRequest, labels: Record<Id, string>, tableName: string, response: string): string {
+  const groups = countGroups(request);
+  const { names, note } = scriptNames(groups.map((g) => g.id), labels);
+  const { level } = request.options;
+  const interval = request.options.interval ?? 'clopper_pearson';
+  const pct = Math.round(level * 1000) / 10;
+  const lvl = rNumber(level);
+  const call: Record<typeof interval, string> = {
+    clopper_pearson: `binom.test(x, n, conf.level = ${lvl})`,
+    wilson: `prop.test(x, n, conf.level = ${lvl}, correct = FALSE)`,
+    agresti_coull: `agresti_coull(x, n, ${lvl})`,
+  };
+  const lines = [
+    `# OctavaPlot: response rate of each column of ${rString(tableName)}: ${INTERVAL_INFO[interval].label} interval, base R.`,
+    `# The response is the outcome ${rString(response)}; x is its count and n the whole of the column; ${pct}% confidence.`,
+    '# An empty cell counts as 0.',
+    ...note,
+    '',
+    'counts <- data.frame(',
+    `  group = c(${groups.map((g) => rString(names[g.id])).join(', ')}),`,
+    `  x = c(${groups.map((g) => g.events).join(', ')}),`,
+    `  n = c(${groups.map((g) => g.n).join(', ')})`,
+    ')',
+    '',
+    ...(interval === 'agresti_coull'
+      ? [
+          '# Agresti-Coull: the Wald interval of the adjusted proportion (x + z^2 / 2) / (n + z^2), cut to 0 and 1.',
+          'agresti_coull <- function(x, n, conf.level = 0.95) {',
+          '  z <- qnorm((1 + conf.level) / 2)',
+          '  n_adj <- n + z^2',
+          '  p_adj <- (x + z^2 / 2) / n_adj',
+          '  margin <- z * sqrt(p_adj * (1 - p_adj) / n_adj)',
+          '  data.frame(estimate = x / n, conf.low = max(0, p_adj - margin), conf.high = min(1, p_adj + margin))',
+          '}',
+          '',
+        ]
+      : []),
+    'for (i in seq_len(nrow(counts))) {',
+    '  x <- counts$x[i]; n <- counts$n[i]',
+    '  cat("\\n#", counts$group[i], "\\n")',
+    `  print(${call[interval]})`,
+    '}',
+    ...(interval === 'wilson' ? ['# prop.test also tests p = 0.5 (and may warn about its chi-squared approximation); only its interval is used.'] : []),
+    '',
+  ];
+  return lines.join('\n');
+}
+
+/**
+ * The R script that does what the server does for a 2 × 2 comparison: base R only. The two groups are the first two columns; the
+ * table has the groups as rows and "with the outcome" and "without it" as columns.
+ */
+export function comparisonRScript(request: ContingencyRequest, labels: Record<Id, string>, tableName: string, response: string): string {
+  const [a, b] = countGroups(request);
+  const { names, note } = scriptNames([a.id, b.id], labels);
+  const level = rNumber(request.options.level);
+  const pct = Math.round(request.options.level * 1000) / 10;
+  const chisq = request.options.test === 'chisq';
+  const lines = [
+    `# OctavaPlot: ${rString(names[a.id])} against ${rString(names[b.id])} in ${rString(tableName)} as a 2 x 2 table, base R.`,
+    `# The outcome is ${rString(response)} (with it) against all the others (without it); ${pct}% confidence; the risk difference and the odds ratio are of the first group against the second.`,
+    '# An empty cell counts as 0.',
+    ...note,
+    '',
+    `tab <- matrix(c(${a.events}, ${a.n - a.events}, ${b.events}, ${b.n - b.events}), nrow = 2, byrow = TRUE,`,
+    `              dimnames = list(group = c(${rString(names[a.id])}, ${rString(names[b.id])}), outcome = c("with", "without")))`,
+    'print(tab)',
+    '',
+    '# The risk difference (first minus second): the interval of prop.test without the continuity correction (its test is not used).',
+    `print(prop.test(c(${a.events}, ${b.events}), c(${a.n}, ${b.n}), conf.level = ${level}, correct = FALSE))`,
+    '',
+    '# The odds ratio (first over second): the conditional maximum-likelihood estimate and the exact interval; the p-value is the exact test of Fisher.',
+    `print(fisher.test(tab, conf.level = ${level}))`,
+    ...(chisq ? ['', '# The chi-squared test of the two proportions, with the continuity correction of Yates (the default of R for a 2 x 2 table).', 'print(chisq.test(tab))'] : []),
+    '',
+  ];
+  return lines.join('\n');
+}
+
+/**
+ * The R script that does what the server does for a test of the whole table: base R only, the counts in it (rows are the outcomes,
+ * columns the groups, named as in the table; a row or column with no subject is not in it). It prints the expected counts and
+ * Cramer's V as well as the test.
+ */
+export function tableRScript(request: ContingencyRequest, labels: Record<Id, string>, rowLabels: Record<Id, string>, tableName: string): string {
+  if (request.input.design !== 'table') return '';
+  const { rows, groups } = request.input;
+  const cols = scriptNames(groups.map((g) => g.id), labels);
+  const outcomes = scriptNames(rows, rowLabels);
+  const fisher = request.options.test === 'fisher';
+  const lines = [
+    `# OctavaPlot: test of the whole table ${rString(tableName)} (${rows.length} outcomes by ${groups.length} groups), base R.`,
+    '# An empty cell counts as 0; a row or a column with no subject is left out.',
+    ...cols.note,
+    ...outcomes.note.map((n) => n.replace('Columns', 'Rows')),
+    '',
+    `tab <- matrix(c(${groups.flatMap((g) => g.counts).join(', ')}), nrow = ${rows.length},`,
+    `              dimnames = list(outcome = c(${rows.map((id) => rString(outcomes.names[id])).join(', ')}), group = c(${groups.map((g) => rString(cols.names[g.id])).join(', ')})))`,
+    'print(tab)',
+    '',
+    '# The expected counts under independence: the chi-squared approximation needs them mostly 5 or more.',
+    'print(chisq.test(tab, correct = FALSE)$expected)',
+    '# Cramer\'s V, from the chi-squared without continuity correction.',
+    'print(sqrt(chisq.test(tab, correct = FALSE)$statistic / (sum(tab) * (min(dim(tab)) - 1))))',
+    '',
+    ...(fisher
+      ? ['# Fisher\'s exact test (Freeman-Halton for more than 2 x 2); a larger table may need a larger workspace.', 'print(fisher.test(tab, workspace = 2e7))']
+      : ['# The chi-squared test (R applies Yates\' continuity correction only to a 2 x 2 table).', 'print(chisq.test(tab))']),
+    '',
+  ];
+  return lines.join('\n');
+}
+
+/**
+ * The R script that does what the server does for the trend of the response over the groups: base R only, the groups in the order
+ * of the columns with scores 1, 2, 3 and so on.
+ */
+export function trendRScript(request: ContingencyRequest, labels: Record<Id, string>, tableName: string, response: string): string {
+  const groups = countGroups(request);
+  const { names, note } = scriptNames(groups.map((g) => g.id), labels);
+  const lines = [
+    `# OctavaPlot: trend of the response over the columns of ${rString(tableName)} (in the order of the table), base R.`,
+    `# The response is the outcome ${rString(response)}; x is its count and n the whole of the column; the scores are 1, 2, 3 ... for the groups in this order.`,
+    '# An empty cell counts as 0.',
+    ...note,
+    '',
+    'counts <- data.frame(',
+    `  group = c(${groups.map((g) => rString(names[g.id])).join(', ')}),`,
+    `  x = c(${groups.map((g) => g.events).join(', ')}),`,
+    `  n = c(${groups.map((g) => g.n).join(', ')})`,
+    ')',
+    'print(counts)',
+    '',
+    'print(prop.trend.test(counts$x, counts$n, score = seq_len(nrow(counts))))',
+    '',
+    '# The slope of the proportion per step (weighted least squares), for the direction of the trend.',
+    'print(coef(lm(counts$x / counts$n ~ seq_len(nrow(counts)), weights = counts$n)))',
+    '',
+  ];
+  return lines.join('\n');
+}
+
+/**
+ * The R script that does what the server does for matched binary outcomes: McNemar's test in base R (the 2 × 2 table of the pairs,
+ * mcnemar.test or the binomial test, and the odds ratio of the discordant pairs from binom.test), Cochran's Q test with rstatix. The
+ * data are one 0 or 1 for each subject under each condition, named as in the table.
+ */
+export function matchedRScript(request: MatchedRequest, labels: Record<Id, string>, tableName: string): string {
+  const conditions = request.input.design === 'matched' ? request.input.conditions : [];
+  const { names, note } = scriptNames(conditions.map((c) => c.id), labels);
+  const level = rNumber(request.options.level);
+  const vec = (values: number[]) => `c(${values.join(', ')})`;
+  const frame = [
+    'data <- data.frame(',
+    ...conditions.map((c, i) => `  ${rString(names[c.id])} = ${vec(c.values)}${i < conditions.length - 1 ? ',' : ''}`),
+    ', check.names = FALSE)',
+  ].join('\n').replace('\n, check.names', ', check.names');
+  if (request.procedure === 'mcnemar' && request.input.design === 'pairs') {
+    const { both, firstOnly, secondOnly, neither } = request.input;
+    return [
+      `# OctavaPlot: McNemar's test of the counts of pairs of ${rString(tableName)} (a 2 x 2 table), base R.`,
+      '# The rows are the result under the first condition, the columns under the second; 1 = the outcome, 0 = none.',
+      `tab <- matrix(c(${both}, ${firstOnly}, ${secondOnly}, ${neither}), nrow = 2, byrow = TRUE, dimnames = list(first = c("1", "0"), second = c("1", "0")))`,
+      'print(tab)',
+      'discordant <- tab[1, 2] + tab[2, 1]',
+      '',
+      ...(request.options.test === 'exact'
+        ? ['# The exact test: the discordant pairs with the outcome under the first condition only, against 0.5.', 'print(binom.test(tab[1, 2], discordant, 0.5))']
+        : ['# The chi-squared test, with the continuity correction R applies by default.', 'print(mcnemar.test(tab))']),
+      '',
+      '# The odds ratio of the discordant pairs (first only over second only) with its exact interval: the interval of the share',
+      '# of the first among the discordant pairs, turned into odds.',
+      `ci <- binom.test(tab[1, 2], discordant, 0.5, conf.level = ${level})$conf.int`,
+      'print(c(estimate = tab[1, 2] / tab[2, 1], ci / (1 - ci)))',
+      '',
+    ].join('\n');
+  }
+  if (request.procedure === 'mcnemar') {
+    const [a, b] = conditions;
+    const exactTest = request.options.test === 'exact';
+    return [
+      `# OctavaPlot: McNemar's test of ${rString(names[a.id])} and ${rString(names[b.id])} in ${rString(tableName)}, base R.`,
+      '# One value for each subject under each condition: 1 = the outcome, 0 = none. Subjects with a value missing under either were left out.',
+      ...note,
+      '',
+      frame,
+      `tab <- table(first = factor(data[[1]], levels = c(1, 0)), second = factor(data[[2]], levels = c(1, 0)))`,
+      'print(tab)',
+      'discordant <- tab[1, 2] + tab[2, 1]',
+      '',
+      ...(exactTest
+        ? ['# The exact test: the discordant pairs with the outcome under the first condition only, against 0.5.', 'print(binom.test(tab[1, 2], discordant, 0.5))']
+        : ['# The chi-squared test, with the continuity correction R applies by default.', 'print(mcnemar.test(tab))']),
+      '',
+      '# The odds ratio of the discordant pairs (first only over second only) with its exact interval: the interval of the share',
+      '# of the first among the discordant pairs, turned into odds.',
+      `ci <- binom.test(tab[1, 2], discordant, 0.5, conf.level = ${level})${'$'}conf.int`,
+      'print(c(estimate = tab[1, 2] / tab[2, 1], ci / (1 - ci)))',
+      '',
+    ].join('\n');
+  }
+  return [
+    `# OctavaPlot: Cochran's Q test of the ${conditions.length} columns of ${rString(tableName)}, with rstatix.`,
+    '# One value for each subject under each condition: 1 = the outcome, 0 = none. Subjects with a value missing under any were left out.',
+    ...note,
+    'library(rstatix)',
+    '',
+    frame,
+    'long <- data.frame(id = factor(rep(seq_len(nrow(data)), ncol(data))), group = factor(rep(names(data), each = nrow(data)), levels = names(data)), value = unlist(data, use.names = FALSE))',
+    'print(cochran_qtest(long, value ~ group | id))',
+    '',
+    '# The same statistic worked out by hand: Q = (k - 1) (k sum(column totals^2) - T^2) / (k T - sum(row totals^2)).',
+    'm <- as.matrix(data); k <- ncol(m); total <- sum(m)',
+    'Q <- (k - 1) * (k * sum(colSums(m)^2) - total^2) / (k * total - sum(rowSums(m)^2))',
+    'print(c(Q = Q, df = k - 1, p = pchisq(Q, k - 1, lower.tail = FALSE)))',
+    '',
+  ].join('\n');
+}
+
+/** The R script of a linear regression: lm of each series, its summary and analysis of variance table, and the line with its bands. */
+export function regressionRScript(request: RegressionRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
+  const series = request.input.series;
+  const { names, note } = scriptNames(series.map((s) => s.id), labels);
+  const level = rNumber(request.options.level);
+  const pct = Math.round(request.options.level * 1000) / 10;
+  const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
+  return [
+    `# OctavaPlot: linear regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm).`,
+    `# Y = Intercept + Slope * X, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).`,
+    ...note,
+    '',
+    'series <- list(',
+    ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    '',
+    '# A series the server cannot fit is skipped here too: fewer than 3 points, or every x the same.',
+    'usable <- function(d) nrow(d) >= 3 && length(unique(d$x)) > 1',
+    '',
+    'for (name in names(series)) {',
+    '  d <- series[[name]]',
+    '  cat("\\n#", name, "\\n")',
+    '  if (!usable(d)) { cat("no line: fewer than 3 points, or every x the same\\n"); next }',
+    '  fit <- lm(y ~ x, data = d)',
+    '  print(summary(fit))                         # the coefficients with their t tests, R squared, the residual standard error',
+    `  print(confint(fit, level = ${level}))         # the confidence intervals of the coefficients`,
+    '  print(anova(fit))                           # the analysis of variance table (F tests the slope)',
+    '  grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 101))',
+    `  band <- predict(fit, grid, interval = "confidence", level = ${level})    # where the line itself lies`,
+    `  new <- predict(fit, grid, interval = "prediction", level = ${level})     # where new values lie`,
+    '  print(head(cbind(grid, band, new), 3))',
+    '}',
+    '',
+  ].join('\n');
 }

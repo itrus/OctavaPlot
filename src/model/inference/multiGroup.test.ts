@@ -73,7 +73,8 @@ describe('the settings', () => {
 
 describe('multiGroupRScript', () => {
   const labels = { g1: 'Control', g2: 'Treatment 1', g3: 'Treatment 2' };
-  const input = { refusal: null, empty: [], columns: [{ id: 'g1', label: 'Control', values: PLANT_CTRL, missing: 0, excluded: 0 }, { id: 'g2', label: 'Treatment 1', values: PLANT_TRT1, missing: 0, excluded: 0 }, { id: 'g3', label: 'Treatment 2', values: PLANT_TRT2, missing: 0, excluded: 0 }] };
+  const columns = [{ id: 'g1', label: 'Control', values: PLANT_CTRL, missing: 0, excluded: 0 }, { id: 'g2', label: 'Treatment 1', values: PLANT_TRT1, missing: 0, excluded: 0 }, { id: 'g3', label: 'Treatment 2', values: PLANT_TRT2, missing: 0, excluded: 0 }];
+  const input = { refusal: null, empty: [], skipped: [], grouped: false, families: [{ id: 'groups', label: '', columns }], columns };
 
   it('has the groups under the names of the table, and the rstatix calls the server makes, with the same options', () => {
     const script = multiGroupRScript(multiGroupRequest({ procedure: 'anova', variances: 'classic', postHoc: 'tukey' }, 0.9, input, true, true)!, labels, 'Plants');

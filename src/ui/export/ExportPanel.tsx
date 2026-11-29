@@ -1,16 +1,16 @@
+import { useResultTexts } from '../../state/resultTexts';
 import { useMemo } from 'react';
 import { buildAnyModelCached, chartTexts, fitsPendingOf } from '../../chart/anyModel';
 import { buildExportReport, type ExportReport } from '../../chart/export/exportReport';
 import { layoutPngSize, layoutTextGroups, layoutToPdf, layoutToPngBlob, layoutToSvgString, type LayoutDrawing } from '../../chart/export/layoutExport';
 import { FONT_FAMILY } from '../../model/defaults';
 import { resolveFit } from '../../model/options/fitOptions';
-import { analysesOf } from '../../model/project/analysis';
 import type { Chart, DataTable, Layout } from '../../model/types';
 import { ptToPx } from '../../model/units';
 import { useCommands, usePreferences, useProject } from '../../state/AppContext';
 import { EXPORT_DPI_CHOICES, type ExportDpi, type ExportFormat } from '../../state/settings';
 import { Field, SelectInput } from '../inspector/common/controls';
-import { useFitsVersion } from '../components/hooks';
+import { useRegressionRun } from '../inference/useRegressionRun';
 import { browserFontAvailable, browserHasGlyph } from './browserFonts';
 import { FileSizeLine, ReportBody } from './ReportBody';
 import { exportStatusText, fileExportJob, graphFiles, measureFile, useExportFileName, useExportJob, type FileRenderers } from './exportJob';
@@ -77,9 +77,10 @@ function ExportPage({ name, what, report, files, waiting }: { name: string; what
 export function ExportPanel({ chart, table }: { chart: Chart; table: DataTable }) {
   const { project } = useProject();
   const { settings } = usePreferences();
-  const curve = useMemo(() => resolveFit(chart.fit, analysesOf(project), table.id), [chart.fit, project.analyses, table.id]);
-  const fitsVersion = useFitsVersion();
-  const any = useMemo(() => buildAnyModelCached(chart, table, curve, { deferFits: true }), [chart, table, curve, fitsVersion]);
+  const curve = useMemo(() => resolveFit(chart.fit, project, table.id), [chart.fit, project.analyses, project.dataTables, table.id]);
+  const any = useMemo(() => buildAnyModelCached(chart, table, curve), [chart, table, curve]);
+  // The line of the regression the graph draws: asked of R if its result is missing or out of date, so the export holds it.
+  useRegressionRun(chart.fit.analysisId, chart.dataTableId);
   const fitsPending = fitsPendingOf(any);
   const { exportFormat: format, exportDpi: dpi } = settings;
   // Rebuilding the report draws the graph again (chartTexts): only when the graph or the format changes.
@@ -101,7 +102,7 @@ export function ExportPanel({ chart, table }: { chart: Chart; table: DataTable }
   );
   const files = useMemo(() => graphFiles(chart, table, curve), [chart, table, curve]);
   // While a curve is being fitted the file would not hold the final fit.
-  const waiting = fitsPending > 0 ? { status: 'Fitting the curve…', title: 'The curve is still being fitted: export when it is done, so that the file holds the final fit' } : undefined;
+  const waiting = fitsPending > 0 ? { status: 'Waiting for R…', title: 'R is still calculating the fitted line: export when it is done, so that the file holds it' } : undefined;
   return <ExportPage name={chart.name} what="graph" report={report} files={files} waiting={waiting} />;
 }
 
@@ -110,6 +111,8 @@ export function LayoutExportPanel({ layout, drawing }: { layout: Layout; drawing
   const { project } = useProject();
   const { settings } = usePreferences();
   const { exportFormat: format, exportDpi: dpi } = settings;
+  // The texts of the analyses that have a part on the page (see ResultProbes).
+  const texts = useResultTexts();
   // The texts of the page, by font, for the check of characters; made again only when the page changes.
   const textGroups = useMemo(() => layoutTextGroups(layout, project, FONT_FAMILY), [layout, project]);
   const report = useMemo(
@@ -130,8 +133,8 @@ export function LayoutExportPanel({ layout, drawing }: { layout: Layout; drawing
     [layout, project, drawing, textGroups, format, dpi],
   );
   const files = useMemo<FileRenderers>(
-    () => ({ svg: async () => layoutToSvgString(layout, project), pdf: () => layoutToPdf(layout, project), png: (d) => layoutToPngBlob(layout, project, d), pixels: (d) => layoutPngSize(layout, d) }),
-    [layout, project],
+    () => ({ svg: async () => layoutToSvgString(layout, project, texts), pdf: () => layoutToPdf(layout, project, texts), png: (d) => layoutToPngBlob(layout, project, d, texts), pixels: (d) => layoutPngSize(layout, d) }),
+    [layout, project, texts],
   );
   return <ExportPage name={layout.name} what="page" report={report} files={files} />;
 }

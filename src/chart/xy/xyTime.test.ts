@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createExampleProject } from '../../model/defaults';
 import { NO_FIT_SETTINGS } from '../../model/options/fitOptions';
+import { regressionInput } from '../../model/inference/regression';
 import type { Project } from '../../model/types';
 import { addChart, addDataTable, patchAxis, patchChart, replaceTableData, setColumnTime } from '../../state/commands';
 import { parseProject, stringifyProject } from '../../state/serialize';
 import { civilFromDays, timeColumn } from '../../util/timeColumn';
-import { fitObservations } from '../../model/project/curveFit';
 import { chartToSvgString } from '../export/export';
 import { xyTooltipLines } from '../tooltip';
 import { buildXyModel } from './xyModel';
@@ -82,11 +82,11 @@ describe('an XY chart with dates on X', () => {
     for (const t of m.x.ticks) expect(civilFromDays(t).day).toBe(1);
   });
 
-  it('makes no curve fit, with a notice', () => {
-    const m = model(setup(), { ...NO_FIT_SETTINGS, model: 'linear' });
+  it('draws no fitted line, with a notice', () => {
+    const m = model(setup(), { ...NO_FIT_SETTINGS, chosen: true });
     expect(m.series[0].fit).toBeUndefined();
-    expect(m.warnings.join(' ')).toContain('curve fit is not made on a date');
-    expect(model(setup(QUARTERS, null), { ...NO_FIT_SETTINGS, model: 'linear' }).series[0].fit).toBeDefined();
+    expect(m.warnings.join(' ')).toContain('fitted line is not drawn on a date');
+    expect(model(setup(QUARTERS, null), { ...NO_FIT_SETTINGS, chosen: true }).series[0].fit).toBeDefined();
   });
 
   it('leaves out a range of dates when the axis has a break, and does not draw the dates inside it', () => {
@@ -180,8 +180,8 @@ describe('the type of a column in a file and a command', () => {
     expect(tableOf(plain).groups[0].time).toBeUndefined();
   });
 
-  it('makes no Results sheet fit on a date, time or duration X column, as the graph makes none', () => {
-    expect(fitObservations(tableOf(setup()))).toEqual([]);
-    expect(fitObservations(tableOf(setup(QUARTERS, null))).length).toBeGreaterThan(0);
+  it('asks R for no regression on a date, time or duration X column, as the graph draws none', () => {
+    expect(regressionInput(tableOf(setup())).refusal).toMatch(/dates or times/);
+    expect(regressionInput(tableOf(setup(QUARTERS, null))).series.length).toBeGreaterThan(0);
   });
 });

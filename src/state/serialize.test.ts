@@ -394,7 +394,7 @@ describe('tests of two groups in the file', () => {
     const p = createExampleProject();
     return { ...p, analyses: [{ id: 'tg', name: 'Test', kind: 'twogroup' as const, dataTableId: p.dataTables[0].id, level: 0.9, precision: 5, ...(twoGroup ? { twoGroup } : {}) }] } as Project;
   };
-  const T = { procedure: 'two_sample_wilcoxon', paired: true, variances: 'levene', hedges: true, sides: 'greater' };
+  const T = { procedure: 'two_sample_wilcoxon', paired: true, variances: 'levene', hedges: true, sides: 'greater', adjust: 'none' };
 
   it('keep their settings and precision, or none when they were not chosen yet', () => {
     const p = withTest(T);
@@ -414,12 +414,12 @@ describe('tests of two groups in the file', () => {
     expect(() => parseProject(JSON.stringify(xy))).toThrow(/column table/);
   });
 
-  it('read a file written when the test had comparisons and Holm: the two settings are not there any more and are left out', () => {
+  it('read a file written when the test had comparisons and Holm: the comparisons are not a setting any more and are left out; Holm is kept (it adjusts the categories of a grouped table)', () => {
     const env: Any = JSON.parse(stringifyProject(withTest(T)));
     env.project.analyses[0].twoGroup.comparisons = 'all';
     env.project.analyses[0].twoGroup.adjust = 'holm';
     const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
-    expect(project.analyses?.[0].twoGroup).toEqual(T);
+    expect(project.analyses?.[0].twoGroup).toEqual({ ...T, adjust: 'holm' });
     expect(notes).toEqual([]);
   });
 
@@ -485,5 +485,61 @@ describe('correlations in the file', () => {
     const column: Any = JSON.parse(stringifyProject(withTest(T)));
     column.project.analyses[0].dataTableId = column.project.dataTables[0].id;
     expect(parseProject(JSON.stringify(column)).analyses?.[0]).toMatchObject({ kind: 'correlation' });
+  });
+});
+
+describe('contingency analyses in the file', () => {
+  const withTest = (contingency?: object) => {
+    const p = addDataTable('ct', 'contingency', { sample: true })(createExampleProject());
+    return { ...p, analyses: [{ id: 'ca', name: 'Contingency', kind: 'contingency' as const, dataTableId: 'ct', level: 0.9, precision: 5, ...(contingency ? { contingency } : {}) }] } as Project;
+  };
+  const T = { procedure: 'proportion_trend', interval: 'agresti_coull', comparison: 'chisq', response: 'some-row' };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest(T);
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].contingency).toBeUndefined();
+  });
+
+  it('keep the settings without a response (the first row), reset a setting that cannot be read, with a note, and refuse another kind of table', () => {
+    const noResponse: Any = JSON.parse(stringifyProject(withTest({ procedure: 'response_rate', interval: 'wilson', comparison: 'fisher' })));
+    expect(parseProject(JSON.stringify(noResponse)).analyses?.[0].contingency).toEqual({ procedure: 'response_rate', interval: 'wilson', comparison: 'fisher' });
+    const env: Any = JSON.parse(stringifyProject(withTest(T)));
+    env.project.analyses[0].contingency.interval = 'exotic';
+    env.project.analyses[0].contingency.procedure = 'table_test';
+    env.project.analyses[0].contingency.response = 7;
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].contingency).toEqual({ procedure: 'table_test', interval: 'clopper_pearson', comparison: 'chisq' });
+    expect(notes.join(' ')).toMatch(/contingency.interval had an invalid value/);
+    expect(notes.join(' ')).toMatch(/contingency.response had an invalid value/);
+    const column: Any = JSON.parse(stringifyProject(withTest(T)));
+    column.project.analyses[0].dataTableId = column.project.dataTables[0].id;
+    expect(() => parseProject(JSON.stringify(column))).toThrow(/contingency table/);
+  });
+});
+
+describe('matched binary outcome analyses in the file', () => {
+  const withTest = (matched?: object) => {
+    const p = createExampleProject();
+    return { ...p, analyses: [{ id: 'ma', name: 'Matched', kind: 'matched' as const, dataTableId: p.dataTables[0].id, level: 0.9, ...(matched ? { matched } : {}) }] } as Project;
+  };
+  const T = { procedure: 'cochran_q', test: 'exact' };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest(T);
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].matched).toBeUndefined();
+  });
+
+  it('reset a setting that cannot be read, with a note, and refuse a table that is not a column table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest(T)));
+    env.project.analyses[0].matched.test = 'exotic';
+    env.project.analyses[0].matched.procedure = 'cochran_q';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].matched).toEqual({ procedure: 'cochran_q', test: 'chisq' });
+    expect(notes.join(' ')).toMatch(/matched.test had an invalid value/);
+    const xy: Any = JSON.parse(stringifyProject(addDataTable('xy', 'xy', { sample: true })(withTest(T))));
+    xy.project.analyses[0].dataTableId = 'xy';
+    expect(() => parseProject(JSON.stringify(xy))).toThrow(/column table/);
   });
 });

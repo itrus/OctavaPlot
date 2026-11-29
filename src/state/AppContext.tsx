@@ -75,6 +75,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'commit', label, command, coalesceKey: scopeCoalesceKey(scopeRef.current, coalesceKey), now: Date.now() }),
     [],
   );
+  const attach = useCallback((command: Command) => dispatch({ type: 'attach', command }), []);
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);
   const redo = useCallback(() => dispatch({ type: 'redo' }), []);
   // The project as last opened, created or saved to a file (autosave to the browser does not count).
@@ -269,7 +270,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const canUndo = history.past.length > 0;
   const canRedo = history.future.length > 0;
   const projectApi = useMemo(() => ({ project, replaceProject, newProject, hasUnsavedChanges, markSaved }), [project, replaceProject, newProject, hasUnsavedChanges, markSaved]);
-  const commandsApi = useMemo(() => ({ run, setStatus }), [run, setStatus]);
+  const commandsApi = useMemo(() => ({ run, attach, setStatus }), [run, attach, setStatus]);
   const historyApi = useMemo(() => ({ undo, redo, canUndo, canRedo }), [undo, redo, canUndo, canRedo]);
   const selectionApi = useMemo(() => ({ selection, setSelection }), [selection, setSelection]);
   const navigationApi = useMemo(() => ({ view, setView, inspectorNav, navigateInspector }), [view, setView, inspectorNav, navigateInspector]);

@@ -162,3 +162,42 @@ describe('texts placed on a page', () => {
     expect(groups.find((g) => g.fontFamily === note.fontFamily)?.texts).toEqual(['Figure 1']);
   });
 });
+
+describe('the letters of the panels', () => {
+  /** The letters of a page with the y of each: the labels are bold text of the page's label size. */
+  const lettersOf = (svg: string): Record<string, number> => Object.fromEntries([...svg.matchAll(/<text x="[\d.]+" y="([\d.]+)" font-size="16" font-weight="700"[^>]*>([A-Z])<\/text>/g)].map((m) => [m[2], Number(m[1])]));
+
+  it('of an empty panel stands on the line of the letters of the graphs in its row, not at the top of the page', () => {
+    const p = project();
+    const d = drawLayout(page(p, { arrangement: { kind: 'grid', cols: 2, rows: 1 } }, [p.charts[0].id, null]), p);
+    const at = lettersOf(d.svg);
+    expect(Object.keys(at)).toEqual(['A', 'B']);
+    expect(at.B).toBeCloseTo(at.A, 6);
+    // The graph is centred in its panel, so the line is below the top of the panel: the letter of the empty panel is not at the top.
+    expect(at.A).toBeGreaterThan(d.arranged.placements[1].rect.y + 16);
+  });
+
+  it('are level row by row in a grid: an empty panel follows its row-mates, and a row with no graph starts at the top of its panels', () => {
+    const p = project();
+    const d = drawLayout(page(p, { arrangement: { kind: 'grid', cols: 2, rows: 2 } }, [p.charts[0].id, null, null, null]), p);
+    const at = lettersOf(d.svg);
+    expect(at.B).toBeCloseTo(at.A, 6);
+    expect(at.C).toBeCloseTo(at.D, 6);
+    expect(at.C).toBeCloseTo(d.arranged.placements[2].rect.y + 16 * 0.8, 1);
+  });
+
+  it('are level with the line of the graphs also when a panel is empty at the left', () => {
+    const p = project();
+    const d = drawLayout(page(p, { arrangement: { kind: 'grid', cols: 2, rows: 1 } }, [null, p.charts[0].id]), p);
+    const at = lettersOf(d.svg);
+    expect(at.A).toBeCloseTo(at.B, 6);
+  });
+
+  it('keep their places in a page with no empty panel, and an empty page has its letters at the top of its panels', () => {
+    const p = project();
+    const empty = drawLayout(page(p, { arrangement: { kind: 'grid', cols: 2, rows: 1 } }, [null, null]), p);
+    const at = lettersOf(empty.svg);
+    expect(at.A).toBeCloseTo(empty.arranged.placements[0].rect.y + 16 * 0.8, 1);
+    expect(at.B).toBeCloseTo(at.A, 6);
+  });
+});

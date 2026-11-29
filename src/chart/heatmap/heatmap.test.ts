@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createChart, createGroupedTable } from '../../model/defaults';
+import { createChart, createColumnTable, createGroupedTable, createXyTable } from '../../model/defaults';
+import { chartTypeSuits, chartTypesFor } from '../../model/graph/chartTypes';
 import { HEAT_GRADIENTS } from '../../model/options/heatGradients';
 import { HEAT_PALETTES } from '../../model/options/heatmapOptions';
 import type { DataTable, HeatPalette, HeatmapOptions, Project } from '../../model/types';
@@ -285,5 +286,79 @@ describe('heat map of variation', () => {
     const raw = JSON.parse(stringifyProject(p));
     raw.project.charts[0].heatmap.summary = 'variance';
     expect(parseProject(JSON.stringify(raw)).charts[0].heatmap.summary).toBe('mean');
+  });
+});
+
+describe('a heat map of a column table and of an XY table', () => {
+  const column = (): DataTable => {
+    const t = createColumnTable('Cols', false);
+    const values = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+    return { ...t, groups: values.map((v, gi) => ({ ...t.groups[0], id: `g${gi}`, name: `Col ${gi + 1}`, observations: t.groups[0].observations.map((o, ri) => ({ ...o, id: `o${gi}-${ri}`, value: v[ri] ?? null })) })) };
+  };
+
+  it('can be made from a column table: a row for each row of the table, a column for each column, a cell for each value', () => {
+    const table = column();
+    const p = addChart('h', table.id, undefined, 'heatmap')({ id: 'p', name: 'p', dataTables: [table], charts: [] });
+    expect(p.charts[0].type).toBe('heatmap');
+    const m = buildHeatModel(p.charts[0], table);
+    expect(m.cols).toEqual(['Col 1', 'Col 2', 'Col 3']);
+    expect(m.rows).toEqual(['Row 1', 'Row 2', 'Row 3']);
+    expect([...m.cells].map((c) => c.value).sort((a, b) => a! - b!)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const at = (r: string, c: string) => m.cells.find((x) => x.rowLabel === r && x.colLabel === c)?.value;
+    expect([at('Row 1', 'Col 1'), at('Row 3', 'Col 1'), at('Row 1', 'Col 3'), at('Row 2', 'Col 2')]).toEqual([1, 3, 7, 5]);
+  });
+
+  it('can be made from an XY table, the X column left out: the rows are the rows of the table and the columns the Y series', () => {
+    const table = createXyTable('XY', true);
+    const p = addChart('h', table.id, undefined, 'heatmap')({ id: 'p', name: 'p', dataTables: [table], charts: [] });
+    const m = buildHeatModel(p.charts[0], table);
+    expect(m.cols).not.toContain(table.groups[0].name);
+    expect(m.cols).toHaveLength(table.groups.length - 1);
+    const xValues = new Set(table.groups[0].observations.map((o) => o.value).filter((v) => v !== null));
+    // Every cell has the Y value of its row and series: none is the X value of its row (the X values are distinct from the Y values in the sample).
+    const ys = table.groups.slice(1).flatMap((g) => g.observations.map((o) => o.value).filter((v): v is number => v !== null));
+    expect([...m.cells].map((c) => c.value).filter((v): v is number => v !== null).sort((a, b) => a - b)).toEqual(ys.slice().sort((a, b) => a - b));
+    expect(xValues.size).toBeGreaterThan(0);
+  });
+
+  it('is a chart type of the column and XY tables as well as the grouped one, and a column or XY graph keeps it when the table type does not change', () => {
+    for (const kind of ['column', 'xy', 'grouped'] as const) {
+      expect(chartTypeSuits('heatmap', kind)).toBe(true);
+      expect(chartTypesFor(kind).map((c) => c.type)).toContain('heatmap');
+    }
+    expect(chartTypeSuits('heatmap', 'contingency')).toBe(false);
+    expect(chartTypeSuits('heatmap', 'survival')).toBe(false);
+    expect(chartTypeSuits('bar', 'xy')).toBe(false);
+  });
+
+  it('is read from a file of a column table without being reset to a bar chart', () => {
+    const table = column();
+    const made = addChart('h', table.id, undefined, 'heatmap')({ id: 'p', name: 'p', dataTables: [table], charts: [] });
+    const back = parseProject(stringifyProject(made));
+    expect(back.charts[0].type).toBe('heatmap');
+  });
+});
+
+describe('the diverging gradient of the heat map: blue is high', () => {
+  it('runs from red at the low end to blue at the high end (GSEA, like RdBu), and keeps the middle pale', () => {
+    const low = paletteColour('gsea', 0, false);
+    const high = paletteColour('gsea', 1, false);
+    // The low end is the reddest, the high end the bluest.
+    const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    expect(rgb(low)[0]).toBeGreaterThan(rgb(low)[2]);
+    expect(rgb(high)[2]).toBeGreaterThan(rgb(high)[0]);
+    expect(low).toBe('#d60c00');
+    expect(high).toBe('#4500ad');
+    // Reverse puts blue at the low end.
+    expect(paletteColour('gsea', 0, true)).toBe(high);
+    // RdBu, the other red-blue gradient, has blue high as well.
+    expect(rgb(paletteColour('cb-rdbu', 1, false))[2]).toBeGreaterThan(rgb(paletteColour('cb-rdbu', 1, false))[0]);
+  });
+  it('colours the highest cell blue and the lowest red in a map of the table', () => {
+    const { table, chart } = setup({ palette: 'gsea' }, createGroupedTable('G', true));
+    const m = buildHeatModel(chart, table);
+    const sorted = [...m.cells].sort((a, b) => a.value! - b.value!);
+    expect(sorted[0].fill).toBe(paletteColour('gsea', 0, false));
+    expect(sorted[sorted.length - 1].fill).toBe(paletteColour('gsea', 1, false));
   });
 });

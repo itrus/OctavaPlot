@@ -4020,3 +4020,1229 @@ export const COR_TINY_REPLY: unknown = {
     }
   }
 };
+
+/** Response rate (contract 12): 8 of 20, 0 of 10 and 15 of 15 subjects with the outcome, 95%, Clopper-Pearson interval. Captured by curl from POST /v1/run on 29 Nov 2026. */
+export const RR_CLOPPER_PEARSON_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "response_rate",
+  "options": {
+    "level": 0.95,
+    "interval": "clopper_pearson"
+  },
+  "results": [
+    {
+      "id": "g1",
+      "n": 20,
+      "events": 8,
+      "method": "Clopper-Pearson (exact)",
+      "estimate": {
+        "name": "proportion",
+        "value": 0.4,
+        "interval": [
+          0.191190060725307,
+          0.63945741269251
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "\n\tExact binomial test\n\ndata:  x and n\nnumber of successes = 8, number of trials = 20, p-value = 0.5034\nalternative hypothesis: true probability of success is not equal to 0.5\n95 percent confidence interval:\n 0.1911901 0.6394574\nsample estimates:\nprobability of success \n                   0.4 \n"
+    },
+    {
+      "id": "g2",
+      "n": 10,
+      "events": 0,
+      "method": "Clopper-Pearson (exact)",
+      "estimate": {
+        "name": "proportion",
+        "value": 0,
+        "interval": [
+          0,
+          0.308497107818761
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "\n\tExact binomial test\n\ndata:  x and n\nnumber of successes = 0, number of trials = 10, p-value = 0.001953\nalternative hypothesis: true probability of success is not equal to 0.5\n95 percent confidence interval:\n 0.0000000 0.3084971\nsample estimates:\nprobability of success \n                     0 \n"
+    },
+    {
+      "id": "g3",
+      "n": 15,
+      "events": 15,
+      "method": "Clopper-Pearson (exact)",
+      "estimate": {
+        "name": "proportion",
+        "value": 1,
+        "interval": [
+          0.781980639089466,
+          1
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "\n\tExact binomial test\n\ndata:  x and n\nnumber of successes = 15, number of trials = 15, p-value = 6.104e-05\nalternative hypothesis: true probability of success is not equal to 0.5\n95 percent confidence interval:\n 0.7819806 1.0000000\nsample estimates:\nprobability of success \n                     1 \n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 12,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:34:53.568Z",
+    "durationMs": 32.1,
+    "requestId": "3372-1795962893568636",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** The same counts, Wilson score interval. */
+export const RR_WILSON_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "response_rate",
+  "options": {
+    "level": 0.95,
+    "interval": "wilson"
+  },
+  "results": [
+    {
+      "id": "g1",
+      "n": 20,
+      "events": 8,
+      "method": "Wilson score",
+      "estimate": {
+        "name": "proportion",
+        "value": 0.4,
+        "interval": [
+          0.218806532372817,
+          0.613418499237747
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "\n\t1-sample proportions test without continuity correction\n\ndata:  x out of n, null probability 0.5\nX-squared = 0.8, df = 1, p-value = 0.3711\nalternative hypothesis: true p is not equal to 0.5\n95 percent confidence interval:\n 0.2188065 0.6134185\nsample estimates:\n  p \n0.4 \n"
+    },
+    {
+      "id": "g2",
+      "n": 10,
+      "events": 0,
+      "method": "Wilson score",
+      "estimate": {
+        "name": "proportion",
+        "value": 0,
+        "interval": [
+          0,
+          0.277532799862889
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "\n\t1-sample proportions test without continuity correction\n\ndata:  x out of n, null probability 0.5\nX-squared = 10, df = 1, p-value = 0.001565\nalternative hypothesis: true p is not equal to 0.5\n95 percent confidence interval:\n 0.0000000 0.2775328\nsample estimates:\np \n0 \n"
+    },
+    {
+      "id": "g3",
+      "n": 15,
+      "events": 15,
+      "method": "Wilson score",
+      "estimate": {
+        "name": "proportion",
+        "value": 1,
+        "interval": [
+          0.796116698964151,
+          1
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "\n\t1-sample proportions test without continuity correction\n\ndata:  x out of n, null probability 0.5\nX-squared = 15, df = 1, p-value = 0.0001075\nalternative hypothesis: true p is not equal to 0.5\n95 percent confidence interval:\n 0.7961167 1.0000000\nsample estimates:\np \n1 \n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 12,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:34:54.005Z",
+    "durationMs": 18,
+    "requestId": "3372-1795962894005650",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** The same counts, Agresti-Coull interval. */
+export const RR_AGRESTI_COULL_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "response_rate",
+  "options": {
+    "level": 0.95,
+    "interval": "agresti_coull"
+  },
+  "results": [
+    {
+      "id": "g1",
+      "n": 20,
+      "events": 8,
+      "method": "Agresti-Coull",
+      "estimate": {
+        "name": "proportion",
+        "value": 0.4,
+        "interval": [
+          0.218255410672584,
+          0.61396962093798
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "Agresti-Coull 95% interval, 8 of 20\n  estimate  conf.low conf.high\n1      0.4 0.2182554 0.6139696"
+    },
+    {
+      "id": "g2",
+      "n": 10,
+      "events": 0,
+      "method": "Agresti-Coull",
+      "estimate": {
+        "name": "proportion",
+        "value": 0,
+        "interval": [
+          0,
+          0.320887305750546
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "Agresti-Coull 95% interval, 0 of 10\n  estimate conf.low conf.high\n1        0        0 0.3208873"
+    },
+    {
+      "id": "g3",
+      "n": 15,
+      "events": 15,
+      "method": "Agresti-Coull",
+      "estimate": {
+        "name": "proportion",
+        "value": 1,
+        "interval": [
+          0.761436885043099,
+          1
+        ],
+        "level": 0.95
+      },
+      "warnings": [],
+      "output": "Agresti-Coull 95% interval, 15 of 15\n  estimate  conf.low conf.high\n1        1 0.7614369         1"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 12,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:34:54.088Z",
+    "durationMs": 9.5,
+    "requestId": "3372-1795962894088852",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Two groups as a 2 x 2 table (contract 13): 12 of 20 against 5 of 20, 95%, Fisher exact test. Captured by curl from POST /v1/run on 29 Nov 2026. */
+export const TT_FISHER_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "two_by_two",
+  "options": {
+    "level": 0.95,
+    "test": "fisher"
+  },
+  "results": [
+    {
+      "id": "comparison",
+      "a": {
+        "id": "g1",
+        "n": 20,
+        "events": 12,
+        "proportion": 0.6
+      },
+      "b": {
+        "id": "g2",
+        "n": 20,
+        "events": 5,
+        "proportion": 0.25
+      },
+      "riskDifference": {
+        "name": "risk difference",
+        "definition": "proportion of group A minus proportion of group B",
+        "value": 0.35,
+        "interval": [
+          0.0634495117918364,
+          0.636550488208164
+        ],
+        "level": 0.95,
+        "method": "prop.test, no continuity correction"
+      },
+      "oddsRatio": {
+        "name": "odds ratio",
+        "definition": "odds of the outcome in group A over the odds in group B",
+        "value": 4.31906351485885,
+        "interval": [
+          0.981708038156307,
+          21.9468199905136
+        ],
+        "level": 0.95,
+        "method": "conditional maximum-likelihood estimate and exact interval (fisher.test)"
+      },
+      "test": {
+        "name": "Fisher's exact test",
+        "method": "Fisher's Exact Test for Count Data",
+        "p": 0.0535509925943741,
+        "calculation": "exact, two-sided"
+      },
+      "warnings": [],
+      "output": "Risk difference (prop.test):\n\n\t2-sample test for equality of proportions without continuity correction\n\ndata:  c(a$events, b$events) out of c(a$n, b$n)\nX-squared = 5.0128, df = 1, p-value = 0.02516\nalternative hypothesis: two.sided\n95 percent confidence interval:\n 0.06344951 0.63655049\nsample estimates:\nprop 1 prop 2 \n  0.60   0.25 \n\n\nOdds ratio (fisher.test):\n\n\tFisher's Exact Test for Count Data\n\ndata:  tab\np-value = 0.05355\nalternative hypothesis: true odds ratio is not equal to 1\n95 percent confidence interval:\n  0.981708 21.946820\nsample estimates:\nodds ratio \n  4.319064 \n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 13,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:46:35.849Z",
+    "durationMs": 8,
+    "requestId": "22880-1795963595849087",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** The same counts, the chi-squared test (Yates correction). */
+export const TT_CHISQ_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "two_by_two",
+  "options": {
+    "level": 0.95,
+    "test": "chisq"
+  },
+  "results": [
+    {
+      "id": "comparison",
+      "a": {
+        "id": "g1",
+        "n": 20,
+        "events": 12,
+        "proportion": 0.6
+      },
+      "b": {
+        "id": "g2",
+        "n": 20,
+        "events": 5,
+        "proportion": 0.25
+      },
+      "riskDifference": {
+        "name": "risk difference",
+        "definition": "proportion of group A minus proportion of group B",
+        "value": 0.35,
+        "interval": [
+          0.0634495117918364,
+          0.636550488208164
+        ],
+        "level": 0.95,
+        "method": "prop.test, no continuity correction"
+      },
+      "oddsRatio": {
+        "name": "odds ratio",
+        "definition": "odds of the outcome in group A over the odds in group B",
+        "value": 4.31906351485885,
+        "interval": [
+          0.981708038156307,
+          21.9468199905136
+        ],
+        "level": 0.95,
+        "method": "conditional maximum-likelihood estimate and exact interval (fisher.test)"
+      },
+      "test": {
+        "name": "Chi-squared test",
+        "method": "Pearson's Chi-squared test with Yates' continuity correction",
+        "statistic": {
+          "name": "chi-squared",
+          "value": 3.68286445012788,
+          "df": [
+            1
+          ]
+        },
+        "p": 0.0549743287216943,
+        "calculation": "chi-squared distribution"
+      },
+      "warnings": [],
+      "output": "Risk difference (prop.test):\n\n\t2-sample test for equality of proportions without continuity correction\n\ndata:  c(a$events, b$events) out of c(a$n, b$n)\nX-squared = 5.0128, df = 1, p-value = 0.02516\nalternative hypothesis: two.sided\n95 percent confidence interval:\n 0.06344951 0.63655049\nsample estimates:\nprop 1 prop 2 \n  0.60   0.25 \n\n\nOdds ratio (fisher.test):\n\n\tFisher's Exact Test for Count Data\n\ndata:  tab\np-value = 0.05355\nalternative hypothesis: true odds ratio is not equal to 1\n95 percent confidence interval:\n  0.981708 21.946820\nsample estimates:\nodds ratio \n  4.319064 \n\n\nChi-squared test:\n\n\tPearson's Chi-squared test with Yates' continuity correction\n\ndata:  tab\nX-squared = 3.6829, df = 1, p-value = 0.05497\n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 13,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:46:36.428Z",
+    "durationMs": 93.4,
+    "requestId": "22880-1795963596428905",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** 10 of 10 against 0 of 10 (a zero cell: the odds ratio is infinite), Fisher. */
+export const TT_ZERO_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "two_by_two",
+  "options": {
+    "level": 0.95,
+    "test": "fisher"
+  },
+  "results": [
+    {
+      "id": "comparison",
+      "a": {
+        "id": "g1",
+        "n": 10,
+        "events": 10,
+        "proportion": 1
+      },
+      "b": {
+        "id": "g2",
+        "n": 10,
+        "events": 0,
+        "proportion": 0
+      },
+      "riskDifference": {
+        "name": "risk difference",
+        "definition": "proportion of group A minus proportion of group B",
+        "value": 1,
+        "interval": [
+          1,
+          1
+        ],
+        "level": 0.95,
+        "method": "prop.test, no continuity correction"
+      },
+      "oddsRatio": {
+        "name": "odds ratio",
+        "definition": "odds of the outcome in group A over the odds in group B",
+        "value": {
+          "special": "Inf",
+          "reason": "not calculated"
+        },
+        "interval": [
+          11.1359131400244,
+          {
+            "special": "Inf",
+            "reason": "one-sided interval: no upper limit"
+          }
+        ],
+        "level": 0.95,
+        "method": "conditional maximum-likelihood estimate and exact interval (fisher.test)"
+      },
+      "test": {
+        "name": "Fisher's exact test",
+        "method": "Fisher's Exact Test for Count Data",
+        "p": 0.000010825088224469,
+        "calculation": "exact, two-sided"
+      },
+      "warnings": [],
+      "output": "Risk difference (prop.test):\n\n\t2-sample test for equality of proportions without continuity correction\n\ndata:  c(a$events, b$events) out of c(a$n, b$n)\nX-squared = 20, df = 1, p-value = 7.744e-06\nalternative hypothesis: two.sided\n95 percent confidence interval:\n 1 1\nsample estimates:\nprop 1 prop 2 \n     1      0 \n\n\nOdds ratio (fisher.test):\n\n\tFisher's Exact Test for Count Data\n\ndata:  tab\np-value = 1.083e-05\nalternative hypothesis: true odds ratio is not equal to 1\n95 percent confidence interval:\n 11.13591      Inf\nsample estimates:\nodds ratio \n       Inf \n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 13,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:46:36.690Z",
+    "durationMs": 2,
+    "requestId": "22880-1795963596690135",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** 0 of 10 against 0 of 10 (nobody has the outcome: no odds ratio, no test), chi-squared. */
+export const TT_NONE_REPLY: unknown = {
+  "status": "partial",
+  "procedure": "two_by_two",
+  "options": {
+    "level": 0.95,
+    "test": "chisq"
+  },
+  "results": [
+    {
+      "id": "comparison",
+      "a": {
+        "id": "g1",
+        "n": 10,
+        "events": 0,
+        "proportion": 0
+      },
+      "b": {
+        "id": "g2",
+        "n": 10,
+        "events": 0,
+        "proportion": 0
+      },
+      "riskDifference": {
+        "name": "risk difference",
+        "definition": "proportion of group A minus proportion of group B",
+        "value": 0,
+        "interval": [
+          0,
+          0
+        ],
+        "level": 0.95,
+        "method": "prop.test, no continuity correction"
+      },
+      "oddsRatio": {
+        "unavailable": "needs subjects with the outcome and subjects without it (one of the two is empty in both groups)",
+        "warnings": []
+      },
+      "test": {
+        "unavailable": "needs subjects with the outcome and subjects without it (one of the two is empty in both groups)",
+        "warnings": []
+      },
+      "warnings": [],
+      "output": "Risk difference (prop.test):\n\n\t2-sample test for equality of proportions without continuity correction\n\ndata:  c(a$events, b$events) out of c(a$n, b$n)\nX-squared = NaN, df = 1, p-value = NA\nalternative hypothesis: two.sided\n95 percent confidence interval:\n 0 0\nsample estimates:\nprop 1 prop 2 \n     0      0 \n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 13,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:46:36.743Z",
+    "durationMs": 1.8,
+    "requestId": "22880-1795963596743301",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Whole table (contract 14): outcomes in rows, three groups in columns, 3 x 3 counts (20, 10, 5 / 12, 15, 8 / 6, 14, 15 by group), chi-squared test. Captured by curl from POST /v1/run on 29 Nov 2026. */
+export const RC_CHISQ_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "table_test",
+  "options": {
+    "level": 0.95,
+    "test": "chisq"
+  },
+  "results": [
+    {
+      "id": "table",
+      "n": 105,
+      "rows": [
+        "r1",
+        "r2",
+        "r3"
+      ],
+      "groups": [
+        {
+          "id": "g1",
+          "n": 35
+        },
+        {
+          "id": "g2",
+          "n": 35
+        },
+        {
+          "id": "g3",
+          "n": 35
+        }
+      ],
+      "test": {
+        "name": "Chi-squared test",
+        "method": "Pearson's Chi-squared test",
+        "statistic": {
+          "name": "chi-squared",
+          "value": 14.5092539039907,
+          "df": [
+            4
+          ]
+        },
+        "p": 0.00583516307330069,
+        "calculation": "chi-squared distribution"
+      },
+      "effect": {
+        "name": "Cramer's V",
+        "definition": "sqrt(chi-squared / (n * (min(rows, columns) - 1))), chi-squared without continuity correction",
+        "value": 0.262852972699756
+      },
+      "expected": {
+        "min": 9.33333333333333,
+        "below5": 0,
+        "cells": 9
+      },
+      "warnings": [],
+      "output": "\n\tPearson's Chi-squared test\n\ndata:  tab\nX-squared = 14.509, df = 4, p-value = 0.005835\n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 14,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:58:11.177Z",
+    "durationMs": 5.1,
+    "requestId": "5592-1795964291177948",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** The same table, Fisher-Freeman-Halton exact test. */
+export const RC_FISHER_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "table_test",
+  "options": {
+    "level": 0.95,
+    "test": "fisher"
+  },
+  "results": [
+    {
+      "id": "table",
+      "n": 105,
+      "rows": [
+        "r1",
+        "r2",
+        "r3"
+      ],
+      "groups": [
+        {
+          "id": "g1",
+          "n": 35
+        },
+        {
+          "id": "g2",
+          "n": 35
+        },
+        {
+          "id": "g3",
+          "n": 35
+        }
+      ],
+      "test": {
+        "name": "Fisher's exact test",
+        "method": "Fisher's Exact Test for Count Data",
+        "p": 0.00650274659347986,
+        "calculation": "exact (Freeman-Halton), r x c table"
+      },
+      "effect": {
+        "name": "Cramer's V",
+        "definition": "sqrt(chi-squared / (n * (min(rows, columns) - 1))), chi-squared without continuity correction",
+        "value": 0.262852972699756
+      },
+      "expected": {
+        "min": 9.33333333333333,
+        "below5": 0,
+        "cells": 9
+      },
+      "warnings": [],
+      "output": "\n\tFisher's Exact Test for Count Data\n\ndata:  tab\np-value = 0.006503\nalternative hypothesis: two.sided\n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 14,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:58:11.688Z",
+    "durationMs": 111.8,
+    "requestId": "5592-1795964291688397",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** A small table (3, 1, 0 / 1, 2, 1 / 0, 2, 3 by group): every expected count under 5, chi-squared. */
+export const RC_SMALL_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "table_test",
+  "options": {
+    "level": 0.95,
+    "test": "chisq"
+  },
+  "results": [
+    {
+      "id": "table",
+      "n": 13,
+      "rows": [
+        "r1",
+        "r2",
+        "r3"
+      ],
+      "groups": [
+        {
+          "id": "g1",
+          "n": 4
+        },
+        {
+          "id": "g2",
+          "n": 4
+        },
+        {
+          "id": "g3",
+          "n": 5
+        }
+      ],
+      "test": {
+        "name": "Chi-squared test",
+        "method": "Pearson's Chi-squared test",
+        "statistic": {
+          "name": "chi-squared",
+          "value": 7.1175,
+          "df": [
+            4
+          ]
+        },
+        "p": 0.129807650358752,
+        "calculation": "chi-squared distribution"
+      },
+      "effect": {
+        "name": "Cramer's V",
+        "definition": "sqrt(chi-squared / (n * (min(rows, columns) - 1))), chi-squared without continuity correction",
+        "value": 0.523211238411409
+      },
+      "expected": {
+        "min": 1.23076923076923,
+        "below5": 9,
+        "cells": 9
+      },
+      "warnings": "Chi-squared approximation may be incorrect",
+      "output": "\n\tPearson's Chi-squared test\n\ndata:  tab\nX-squared = 7.1175, df = 4, p-value = 0.1298\n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 14,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:58:11.852Z",
+    "durationMs": 1.4,
+    "requestId": "5592-1795964291852580",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Trend of the response over four groups of 30 with 4, 9, 14 and 19 responses (prop.trend.test, scores 1 to 4). */
+export const TR_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "proportion_trend",
+  "options": {
+    "level": 0.95
+  },
+  "results": [
+    {
+      "id": "trend",
+      "groups": [
+        {
+          "id": "g1",
+          "n": 30,
+          "events": 4,
+          "proportion": 0.133333333333333,
+          "score": 1
+        },
+        {
+          "id": "g2",
+          "n": 30,
+          "events": 9,
+          "proportion": 0.3,
+          "score": 2
+        },
+        {
+          "id": "g3",
+          "n": 30,
+          "events": 14,
+          "proportion": 0.466666666666667,
+          "score": 3
+        },
+        {
+          "id": "g4",
+          "n": 30,
+          "events": 19,
+          "proportion": 0.633333333333333,
+          "score": 4
+        }
+      ],
+      "test": {
+        "name": "Chi-squared test for trend in proportions",
+        "method": "Chi-squared Test for Trend in Proportions",
+        "statistic": {
+          "name": "chi-squared",
+          "value": 17.6263219741481,
+          "df": [
+            1
+          ]
+        },
+        "p": 0.0000268841516157941,
+        "calculation": "chi-squared distribution"
+      },
+      "slope": {
+        "value": 0.166666666666667,
+        "definition": "change of the proportion per step, weighted least squares"
+      },
+      "warnings": "ANOVA F-tests on an essentially perfect fit are unreliable",
+      "output": "\n\tChi-squared Test for Trend in Proportions\n\ndata:  x out of n ,\n using scores: 1 2 3 4\nX-squared = 17.626, df = 1, p-value = 2.688e-05\n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 14,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T14:58:11.908Z",
+    "durationMs": 8.9,
+    "requestId": "5592-1795964291908209",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** McNemar (contract 15): 40 subjects, 20 with the outcome under both conditions, 12 under the first only, 4 under the second only, 4 under neither; chi-squared with continuity correction, 95%. Captured by curl from POST /v1/run on 29 Nov 2026. */
+export const MC_CHISQ_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "mcnemar",
+  "options": {
+    "level": 0.95,
+    "test": "chisq"
+  },
+  "results": [
+    {
+      "id": "mcnemar",
+      "n": 40,
+      "a": {
+        "id": "c1",
+        "n": 40,
+        "events": 32,
+        "proportion": 0.8
+      },
+      "b": {
+        "id": "c2",
+        "n": 40,
+        "events": 24,
+        "proportion": 0.6
+      },
+      "table": {
+        "both": 20,
+        "firstOnly": 12,
+        "secondOnly": 4,
+        "neither": 4
+      },
+      "test": {
+        "name": "McNemar's test",
+        "method": "McNemar's Chi-squared test with continuity correction",
+        "statistic": {
+          "name": "chi-squared",
+          "value": 3.0625,
+          "df": [
+            1
+          ]
+        },
+        "p": 0.0801183137276343,
+        "calculation": "chi-squared distribution, with continuity correction"
+      },
+      "oddsRatio": {
+        "name": "odds ratio of the discordant pairs",
+        "definition": "pairs with the outcome under the first condition only over pairs with it under the second only",
+        "value": 3,
+        "interval": [
+          0.909231980884916,
+          12.7623444654793
+        ],
+        "level": 0.95,
+        "method": "exact interval (Clopper-Pearson for the share of the first among the discordant pairs)"
+      },
+      "warnings": [],
+      "output": "     second\nfirst  1  0\n    1 20 12\n    0  4  4\n\n\tMcNemar's Chi-squared test with continuity correction\n\ndata:  tab\nMcNemar's chi-squared = 3.0625, df = 1, p-value = 0.08012\n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 15,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T15:10:02.240Z",
+    "durationMs": 4.1,
+    "requestId": "19240-1795965002240949",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** The same pairs, the exact binomial test. */
+export const MC_EXACT_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "mcnemar",
+  "options": {
+    "level": 0.95,
+    "test": "exact"
+  },
+  "results": [
+    {
+      "id": "mcnemar",
+      "n": 40,
+      "a": {
+        "id": "c1",
+        "n": 40,
+        "events": 32,
+        "proportion": 0.8
+      },
+      "b": {
+        "id": "c2",
+        "n": 40,
+        "events": 24,
+        "proportion": 0.6
+      },
+      "table": {
+        "both": 20,
+        "firstOnly": 12,
+        "secondOnly": 4,
+        "neither": 4
+      },
+      "test": {
+        "name": "McNemar's exact test",
+        "method": "Exact binomial test",
+        "p": 0.076812744140625,
+        "calculation": "exact binomial test of the discordant pairs against 0.5, two-sided"
+      },
+      "oddsRatio": {
+        "name": "odds ratio of the discordant pairs",
+        "definition": "pairs with the outcome under the first condition only over pairs with it under the second only",
+        "value": 3,
+        "interval": [
+          0.909231980884916,
+          12.7623444654793
+        ],
+        "level": 0.95,
+        "method": "exact interval (Clopper-Pearson for the share of the first among the discordant pairs)"
+      },
+      "warnings": [],
+      "output": "     second\nfirst  1  0\n    1 20 12\n    0  4  4\n\n\tExact binomial test\n\ndata:  only_a and discordant\nnumber of successes = 12, number of trials = 16, p-value = 0.07681\nalternative hypothesis: true probability of success is not equal to 0.5\n95 percent confidence interval:\n 0.4762292 0.9273380\nsample estimates:\nprobability of success \n                  0.75 \n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 15,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T15:10:02.706Z",
+    "durationMs": 102.3,
+    "requestId": "19240-1795965002706704",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Ten subjects with the outcome under both conditions: no discordant pairs. */
+export const MC_SAME_REPLY: unknown = {
+  "status": "failed",
+  "procedure": "mcnemar",
+  "options": {
+    "level": 0.95,
+    "test": "chisq"
+  },
+  "results": [
+    {
+      "id": "mcnemar",
+      "n": 10,
+      "a": {
+        "id": "c1",
+        "n": 10,
+        "events": 10,
+        "proportion": 1
+      },
+      "b": {
+        "id": "c2",
+        "n": 10,
+        "events": 10,
+        "proportion": 1
+      },
+      "table": {
+        "both": 10,
+        "firstOnly": 0,
+        "secondOnly": 0,
+        "neither": 0
+      },
+      "test": {
+        "unavailable": "no discordant pairs: the two conditions agree for every subject"
+      },
+      "oddsRatio": {
+        "unavailable": "no discordant pairs: the two conditions agree for every subject"
+      },
+      "warnings": null,
+      "output": "     second\nfirst  1 0\n    1 10 0\n    0  0 0"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 15,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T15:10:02.868Z",
+    "durationMs": 0.5,
+    "requestId": "19240-1795965002868604",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** Cochran Q: 12 subjects under three conditions (8, 4 and 2 with the outcome). */
+export const CQ_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "cochran_q",
+  "options": {
+    "level": 0.95
+  },
+  "results": [
+    {
+      "id": "cochran_q",
+      "n": 12,
+      "groups": [
+        {
+          "id": "c1",
+          "n": 12,
+          "events": 8,
+          "proportion": 0.666666666666667
+        },
+        {
+          "id": "c2",
+          "n": 12,
+          "events": 4,
+          "proportion": 0.333333333333333
+        },
+        {
+          "id": "c3",
+          "n": 12,
+          "events": 2,
+          "proportion": 0.166666666666667
+        }
+      ],
+      "test": {
+        "name": "Cochran's Q test",
+        "method": "Cochran's Q test",
+        "statistic": {
+          "name": "Q",
+          "value": 9.33333333333333,
+          "df": [
+            2
+          ]
+        },
+        "p": 0.00940356255149521,
+        "calculation": "chi-squared distribution"
+      },
+      "warnings": [],
+      "output": "    .y.  n statistic df           p           method\n1 value 12  9.333333  2 0.009403563 Cochran's Q test"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 15,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T15:10:02.934Z",
+    "durationMs": 27.7,
+    "requestId": "19240-1795965002934543",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};
+
+/** McNemar from counts of pairs (contract 16): both 20, first only 12, second only 4, neither 4, chi-squared; the same numbers as MC_CHISQ_REPLY (subject by subject), with the conditions named first and second. Captured by curl from POST /v1/run on 29 Nov 2026. */
+export const PC_CHISQ_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "mcnemar",
+  "options": {
+    "level": 0.95,
+    "test": "chisq"
+  },
+  "results": [
+    {
+      "id": "mcnemar",
+      "n": 40,
+      "a": {
+        "id": "first",
+        "n": 40,
+        "events": 32,
+        "proportion": 0.8
+      },
+      "b": {
+        "id": "second",
+        "n": 40,
+        "events": 24,
+        "proportion": 0.6
+      },
+      "table": {
+        "both": 20,
+        "firstOnly": 12,
+        "secondOnly": 4,
+        "neither": 4
+      },
+      "test": {
+        "name": "McNemar's test",
+        "method": "McNemar's Chi-squared test with continuity correction",
+        "statistic": {
+          "name": "chi-squared",
+          "value": 3.0625,
+          "df": [
+            1
+          ]
+        },
+        "p": 0.0801183137276343,
+        "calculation": "chi-squared distribution, with continuity correction"
+      },
+      "oddsRatio": {
+        "name": "odds ratio of the discordant pairs",
+        "definition": "pairs with the outcome under the first condition only over pairs with it under the second only",
+        "value": 3,
+        "interval": [
+          0.909231980884916,
+          12.7623444654793
+        ],
+        "level": 0.95,
+        "method": "exact interval (Clopper-Pearson for the share of the first among the discordant pairs)"
+      },
+      "warnings": [],
+      "output": "     second\nfirst  1  0\n    1 20 12\n    0  4  4\n\n\tMcNemar's Chi-squared test with continuity correction\n\ndata:  tab\nMcNemar's chi-squared = 3.0625, df = 1, p-value = 0.08012\n"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "protocol": 1,
+    "contract": 16,
+    "r": "4.6.0",
+    "platform": "x86_64-w64-mingw32",
+    "lapack": "3.12.1",
+    "blas": "R's own",
+    "time": "2026-11-29T15:42:24.534Z",
+    "durationMs": 3.3,
+    "requestId": "24460-1795966944534162",
+    "packages": {
+      "stats": "4.6.0",
+      "rstatix": "1.1.0",
+      "plumber2": "0.2.0",
+      "jsonlite": "2.0.0"
+    }
+  }
+};

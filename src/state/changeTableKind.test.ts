@@ -5,7 +5,7 @@ import { addAnalysis, addChart, addDataTable, changeTableKind, composeCommands }
 
 const table = (p: Project) => p.dataTables.find((t) => t.id === 't1')!;
 const chart = (p: Project) => p.charts.find((c) => c.id === 'c1')!;
-const xyProject = () => composeCommands(addDataTable('t1', 'xy', { sample: true, layout: { kind: 'replicates', n: 3 } }), addChart('c1', 't1', undefined, 'xyScatter'), addAnalysis('a1', 't1', 'curvefit'))(createEmptyProject());
+const xyProject = () => composeCommands(addDataTable('t1', 'xy', { sample: true, layout: { kind: 'replicates', n: 3 } }), addChart('c1', 't1', undefined, 'xyScatter'), addAnalysis('a1', 't1', 'regression'))(createEmptyProject());
 
 describe('changeTableKind', () => {
   it('keeps the data, drops the layout of subcolumns and gives the graphs a type of the new kind', () => {

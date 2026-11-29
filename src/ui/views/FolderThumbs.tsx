@@ -3,13 +3,14 @@ import { prepareChartInput } from '../../model/table/preparedChart';
 import { framesOf, pageMm, panelLabel } from '../../model/project/layout';
 import type { Analysis, Chart, DataTable, Layout, Project } from '../../model/types';
 import { buildAnyModelCached, ChartCanvas } from '../../chart/anyModel';
-import { useFitsVersion } from '../components/hooks';
 import { SvgIdPrefix } from '../../chart/shared/scene/idPrefix';
 import { analysisTypeInfo } from '../../model/project/analysis';
 import { oneSampleTestOf, PROCEDURE_INFO } from '../../model/inference/oneSample';
 import { TWO_GROUP_INFO, twoGroupTestOf } from '../../model/inference/twoGroup';
 import { MULTI_GROUP_INFO, multiGroupTestOf } from '../../model/inference/multiGroup';
 import { CORRELATION_INFO, correlationTestOf } from '../../model/inference/correlation';
+import { CONTINGENCY_INFO, contingencyTestOf } from '../../model/inference/contingency/contingency';
+import { MATCHED_INFO, matchedTestOf } from '../../model/inference/matched';
 
 /** The small pictures of a folder overview: what a page looks like, drawn from the page itself. */
 
@@ -57,8 +58,7 @@ function TableThumb({ table }: { table: DataTable }) {
  */
 export function ChartThumb({ chart, project }: { chart: Chart; project: Project }) {
   const prepared = useMemo(() => prepareChartInput(project, chart), [project, chart]);
-  const fitsVersion = useFitsVersion();
-  const any = useMemo(() => (prepared ? buildAnyModelCached(chart, prepared.table, prepared.fit, { deferFits: true }) : null), [chart, prepared, fitsVersion]);
+  const any = useMemo(() => (prepared ? buildAnyModelCached(chart, prepared.table, prepared.fit) : null), [chart, prepared]);
   if (!any) return <div className="thumb-missing">No data</div>;
   return (
     <div className="thumb-chart" aria-hidden="true">
@@ -77,10 +77,11 @@ function AnalysisThumb({ analysis, project }: { analysis: Analysis; project: Pro
       <span className="thumb-sigma">Σ</span>
       <strong>{analysisTypeInfo(analysis.kind).label}</strong>
       <span>{table?.name ?? 'Table missing'}</span>
-      {analysis.kind === 'curvefit' && <span className="muted">{analysis.model ?? 'linear'}</span>}
       {analysis.kind === 'twogroup' && <span className="muted">{analysis.twoGroup ? TWO_GROUP_INFO[twoGroupTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'multigroup' && <span className="muted">{analysis.multiGroup ? MULTI_GROUP_INFO[multiGroupTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'correlation' && <span className="muted">{analysis.correlation ? CORRELATION_INFO[correlationTestOf(analysis).method].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'matched' && <span className="muted">{analysis.matched ? MATCHED_INFO[matchedTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'contingency' && <span className="muted">{analysis.contingency ? CONTINGENCY_INFO[contingencyTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'onesample' && <span className="muted">{analysis.test ? PROCEDURE_INFO[oneSampleTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
     </div>
   );

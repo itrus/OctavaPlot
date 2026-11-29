@@ -22,13 +22,18 @@ const COPY_TITLE: Record<ResultTab, string> = {
  * with Options… in front of them and Copy after them, which copies what the tab chosen shows. The panel of the tab chosen is
  * drawn by the view, under it.
  */
-export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy }: { tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions: () => void; onCopy: () => void; canCopy: boolean }) {
+export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalculate }: { tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void }) {
   const roving = useRoving(TABS.map(() => true), TABS.findIndex((t) => t.id === tab), (i) => onTab(TABS[i].id));
   return (
     <div className="result-bar">
       <button className="icon-text result-options" onClick={onOptions} title="The options of this analysis (it runs again with them)">
         <OptionsIcon /> Options…
       </button>
+      {onRecalculate && (
+        <button className="result-recalculate" onClick={onRecalculate} title="Ask R again with the same data and options and keep the new result in the file. A result is otherwise calculated once and kept as it is.">
+          Recalculate
+        </button>
+      )}
       <button className="result-copy" onClick={onCopy} disabled={!canCopy} title={COPY_TITLE[tab]}>Copy</button>
       <div className="format-tabs" role="tablist" aria-label="Results calculated by R" {...roving.groupProps}>
         {TABS.map((t, i) => (

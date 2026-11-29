@@ -1,5 +1,5 @@
-import { ANALYSIS_TYPES } from '../model/project/analysis';
-import { AddColumnIcon, DeleteIcon, ExcludeIcon, ExportIcon, FitCurveIcon, GRAPH_PAGE_ICONS, ImportIcon, IncludeIcon, InfoIcon, LAYOUT_PAGE_ICONS, NewProjectIcon, OpenProjectIcon, ResetIcon, SaveProjectIcon, SettingsIcon, TableTypeIcon } from './components/icons';
+import { ANALYSIS_ENTRIES, entryApplies } from '../model/project/analysis';
+import { AddColumnIcon, DeleteIcon, ExcludeIcon, ExportIcon, GRAPH_PAGE_ICONS, ImportIcon, IncludeIcon, InfoIcon, LAYOUT_PAGE_ICONS, NewProjectIcon, OpenProjectIcon, ResetIcon, SaveProjectIcon, SettingsIcon, TableTypeIcon, ANALYSIS_ICONS } from './components/icons';
 import type { MenuEntry, MenuSpec } from './components/MenuBar';
 import { fireCommand } from './components/appCommands';
 import type { ShortcutAction } from './components/appShortcuts';
@@ -9,7 +9,7 @@ import { inspectorShapeOf, PAGES as INSPECTOR_PAGES } from './inspector/common/n
 import type { InspectorTarget } from '../state/inspectorNav';
 import { resetAllDataSets, type Command } from '../state/commands';
 import { HIGHLIGHTS } from '../model/project/highlight';
-import type { Analysis, Chart, DataTable, HighlightColor } from '../model/types';
+import type { Analysis, Chart, DataTable, HighlightColor, TableKind } from '../model/types';
 
 /**
  * What the menu bar and the shortcuts need to know and to do: what is on screen (a table, a graph, a layout, results, or a folder) and how the
@@ -27,10 +27,15 @@ export interface MenuContext {
   /** The highlight of the item on screen; undefined for none. */
   highlight: HighlightColor | undefined;
   tableCount: number;
+  /** The kind of the table on screen, or of the table of the graph or result on screen; undefined when none is (a folder, a layout). */
+  tableKind: TableKind | undefined;
   hasInspector: boolean;
   canUndo: boolean;
   canRedo: boolean;
   navOpen: boolean;
+  /** Whether the logo and the name of the app are shown at the top (the button at the right of the menu bar folds them away), and the switch. */
+  headOpen: boolean;
+  toggleHead: () => void;
   inspectorOpen: boolean;
   setNavOpen: (open: boolean) => void;
   setInspectorOpen: (open: boolean) => void;
@@ -223,6 +228,7 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
       label: 'View',
       entries: [
         item('Navigator', () => c.setNavOpen(!c.navOpen), { shortcut: 'Ctrl+B', checked: c.navOpen, title: c.navOpen ? 'Hide the navigation panel' : 'Show the navigation panel' }),
+        item('Logo and app name', c.toggleHead, { checked: c.headOpen, title: c.headOpen ? 'Hide the logo and the name of the app (more room for the work)' : 'Show the logo and the name of the app' }),
         item('Formatting panel', () => c.setInspectorOpen(!c.inspectorOpen), { shortcut: 'Ctrl+Alt+B', checked: c.hasInspector && c.inspectorOpen, hidden: !c.hasInspector }),
         sep,
         item('Full screen', c.toggleFullscreen, { checked: c.fullscreen, title: c.fullscreen ? 'Leave full screen' : 'Fill the screen with the app' }),
@@ -233,11 +239,15 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
       label: 'Analyze',
       entries: [
         // Each analysis: made at once of the table on screen (or of the table of the graph or result on screen) when it applies to it; otherwise the New analysis window opens with it chosen.
-        ...ANALYSIS_TYPES.map((a) => item(a.label, () => { c.setNavOpen(true); fireCommand('new-analysis', a.kind); }, { title: a.description, ...(a.kind === 'curvefit' ? { icon: <FitCurveIcon /> } : {}) })),
+        // An analysis that does not suit the table on screen is grey; with no table on screen (a folder, a layout) all are available.
+        ...ANALYSIS_ENTRIES.map((a) => {
+          const unsuited = c.tableKind !== undefined && !entryApplies(a, c.tableKind);
+          return item(a.label, () => { c.setNavOpen(true); fireCommand('new-analysis', a.id); }, { title: unsuited ? `${a.label} does not apply to this kind of table` : a.description, disabled: unsuited, ...(ANALYSIS_ICONS[a.id] ? { icon: ANALYSIS_ICONS[a.id]() } : {}) });
+        }),
         sep,
         item('New analysis…', () => { c.setNavOpen(true); fireCommand('new-analysis'); }, { title: 'Choose the analysis and the table' }),
-        item('Make graph from curve fit', () => fireCommand('make-graph'), { hidden: analysis?.kind !== 'curvefit' }),
-        item('Options…', () => fireCommand('analysis-options'), { hidden: analysis?.kind !== 'onesample' && analysis?.kind !== 'twogroup' && analysis?.kind !== 'multigroup' && analysis?.kind !== 'correlation' && analysis?.kind !== 'descriptive', title: 'The options of this analysis (it runs again with them)' }),
+        item('Make graph from regression', () => fireCommand('make-graph'), { hidden: analysis?.kind !== 'regression' }),
+        item('Options…', () => fireCommand('analysis-options'), { hidden: analysis?.kind !== 'onesample' && analysis?.kind !== 'twogroup' && analysis?.kind !== 'multigroup' && analysis?.kind !== 'correlation' && analysis?.kind !== 'contingency' && analysis?.kind !== 'matched' && analysis?.kind !== 'descriptive', title: 'The options of this analysis (it runs again with them)' }),
       ],
     },
     { label: 'Format', entries: formatEntries, disabled: formatEntries.length === 0, title: 'Nothing to format here: open a table, a graph or a layout' },

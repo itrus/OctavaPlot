@@ -4,7 +4,7 @@ import { MAX_ROW_TITLE_CHARS } from '../model/table/rows';
 import { assertTableInvariants, permuteRows } from '../testing/tableChecks';
 import { groupObjectIds, resetGroupStyle } from '../model/graph/style';
 import type { Project } from '../model/types';
-import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, duplicateAnalysis } from './commands';
+import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, duplicateAnalysis } from './commands';
 import { historyReducer, initialHistory, type HistoryState } from './history';
 
 const setup = () => {
@@ -512,5 +512,74 @@ describe('correlations', () => {
     expect(duplicateAnalysis('co', 'co2')(state.present).analyses?.[1]).toMatchObject({ id: 'co2', kind: 'correlation', correlation: T, level: 0.9 });
     state = historyReducer(state, { type: 'undo' });
     expect(state.present.analyses?.[0].correlation).toBeUndefined();
+  });
+});
+
+describe('contingency analyses', () => {
+  const T = { procedure: 'response_rate' as const, interval: 'wilson' as const, comparison: 'fisher' as const, response: 'r1' };
+  const withTest = () => addAnalysis('ct', 'ct-table', 'contingency')(addDataTable('ct-table', 'contingency', { sample: true })(createExampleProject()));
+
+  it('start without settings (the view asks for them before the first run), on a contingency table only', () => {
+    expect(withTest().analyses?.[0]).toMatchObject({ kind: 'contingency', level: 0.95, name: expect.stringMatching(/^Contingency table analysis of /) });
+    expect(withTest().analyses?.[0].contingency).toBeUndefined();
+    const p = createExampleProject();
+    expect(addAnalysis('ct', p.dataTables[0].id, 'contingency')(p).analyses).toBeUndefined();
+    const xy = addDataTable('xy', 'xy', { sample: true })(p);
+    expect(addAnalysis('ct', 'xy', 'contingency')(xy).analyses).toBeUndefined();
+  });
+
+  it('take the settings of their window in one step; the same settings again do not make a step, and other analyses are untouched', () => {
+    const first = setContingencyTest('ct', T, 0.9)(withTest());
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'contingency', contingency: T, level: 0.9 });
+    expect(setContingencyTest('ct', T, 0.9)(first)).toBe(first);
+    expect(setContingencyTest('ct', T, 1)(first)).toBe(first);
+    expect(setContingencyTest('ct', { ...T, interval: 'agresti_coull' }, 0.9)(first)).not.toBe(first);
+    const os = addAnalysis('os', createExampleProject().dataTables[0].id, 'onesample')(createExampleProject());
+    expect(setContingencyTest('os', T, 0.9)(os)).toBe(os);
+  });
+
+  it('are undone in one step, and a copy has the same settings', () => {
+    let state = initialHistory(withTest());
+    state = historyReducer(state, { type: 'commit', label: 'Analysis options', command: setContingencyTest('ct', T, 0.9), now: 0 });
+    expect(duplicateAnalysis('ct', 'ct2')(state.present).analyses?.[1]).toMatchObject({ id: 'ct2', kind: 'contingency', contingency: T, level: 0.9 });
+    state = historyReducer(state, { type: 'undo' });
+    expect(state.present.analyses?.[0].contingency).toBeUndefined();
+  });
+});
+
+describe('matched binary outcomes', () => {
+  const T = { procedure: 'cochran_q' as const, test: 'exact' as const };
+  const withTest = () => {
+    const p = createExampleProject();
+    return addAnalysis('ma', p.dataTables[0].id, 'matched')(p);
+  };
+
+  it('start without settings (the view asks for them before the first run), on a column table only', () => {
+    expect(withTest().analyses?.[0]).toMatchObject({ kind: 'matched', level: 0.95, name: expect.stringMatching(/^Matched binary outcomes of /) });
+    expect(withTest().analyses?.[0].matched).toBeUndefined();
+    const xy = addDataTable('xy', 'xy', { sample: true })(createExampleProject());
+    expect(addAnalysis('ma', 'xy', 'matched')(xy).analyses).toBeUndefined();
+    const contingency = addDataTable('ct', 'contingency', { sample: true })(createExampleProject());
+    expect(addAnalysis('ma', 'ct', 'matched')(contingency).analyses).toHaveLength(1);
+    const survival = addDataTable('sv', 'survival', { sample: true })(createExampleProject());
+    expect(addAnalysis('ma', 'sv', 'matched')(survival).analyses).toBeUndefined();
+  });
+
+  it('take the settings of their window in one step; the same settings again do not make a step, and other analyses are untouched', () => {
+    const first = setMatchedTest('ma', T, 0.9)(withTest());
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'matched', matched: T, level: 0.9 });
+    expect(setMatchedTest('ma', T, 0.9)(first)).toBe(first);
+    expect(setMatchedTest('ma', T, 1)(first)).toBe(first);
+    expect(setMatchedTest('ma', { ...T, procedure: 'mcnemar' }, 0.9)(first)).not.toBe(first);
+    const os = addAnalysis('os', createExampleProject().dataTables[0].id, 'onesample')(createExampleProject());
+    expect(setMatchedTest('os', T, 0.9)(os)).toBe(os);
+  });
+
+  it('are undone in one step, and a copy has the same settings', () => {
+    let state = initialHistory(withTest());
+    state = historyReducer(state, { type: 'commit', label: 'Analysis options', command: setMatchedTest('ma', T, 0.9), now: 0 });
+    expect(duplicateAnalysis('ma', 'ma2')(state.present).analyses?.[1]).toMatchObject({ id: 'ma2', kind: 'matched', matched: T, level: 0.9 });
+    state = historyReducer(state, { type: 'undo' });
+    expect(state.present.analyses?.[0].matched).toBeUndefined();
   });
 });

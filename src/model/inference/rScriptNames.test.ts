@@ -32,7 +32,8 @@ describe('the R scripts with two columns of the same name', () => {
   });
 
   it('three or more groups: the groups stay three', () => {
-    const request = multiGroupRequest(DEFAULT_MULTI_GROUP_TEST, 0.95, { refusal: null, empty: [], columns: [col('a', [1, 2, 3]), col('b', [4, 5, 6]), col('c', [7, 8, 9])] }, false, false)!;
+    const columns = [col('a', [1, 2, 3]), col('b', [4, 5, 6]), col('c', [7, 8, 9])];
+    const request = multiGroupRequest(DEFAULT_MULTI_GROUP_TEST, 0.95, { refusal: null, empty: [], skipped: [], grouped: false, families: [{ id: 'groups', label: '', columns }], columns }, false, false)!;
     const script = multiGroupRScript(request, LABELS, 'T');
     expect(script).toContain('group = c(rep("Control", 3), rep("Control (2)", 3), rep("Treated", 3))');
     expect(script).toContain(NOTE);

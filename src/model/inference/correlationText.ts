@@ -25,17 +25,16 @@ function orderOf(results: readonly SeriesResult[]): Id[] {
 }
 
 /**
- * The results sheet of every variable against every other: a column for each variable and, in blocks, a row for each variable:
- * the coefficient, the P value (and the Holm-adjusted one), and the number of pairs of each two variables.
+ * The results sheet of every variable against every other, as tables one under the other: the coefficient, the P value (and the
+ * Holm-adjusted one), the symbols of the P value (asterisks or ns) in a table of their own, and the number of pairs of each two
+ * variables. The matrix is symmetric and a variable with itself has no result to show, so each table has only the lower left triangle:
+ * a row for each variable but the first, a column for each variable but the last, a cell where the column's variable comes before the row's.
  */
 function matrixSheet(reply: CorrelationReply, labels: Labels, convention: StarsConvention, precision: number, variables: ReadonlyArray<MatrixVariable>): Sheet {
   const { method, sides } = reply.options;
   const holm = reply.options.adjust === 'holm';
   const info = CORRELATION_INFO[method];
   const order = variables.length > 0 ? variables.map((v) => v.id) : orderOf(reply.results);
-  const count = new Map(variables.map((v) => [v.id, v.count]));
-  // A variable that is the same in every row has no correlation, not even with itself.
-  const constant = new Set(variables.filter((v) => v.varies === false).map((v) => v.id));
   const pair = new Map<string, SeriesResult>();
   for (const g of reply.results) {
     if (g.a === undefined || g.b === undefined) continue;
@@ -43,32 +42,36 @@ function matrixSheet(reply: CorrelationReply, labels: Labels, convention: StarsC
     pair.set(`${g.b}\n${g.a}`, g);
   }
   const name = (id: Id) => labels[id] ?? id;
-  const asterisks = (p: number) => (convention === 'none' ? '' : ` ${stars(p, convention)}`.trimEnd());
-  /** A block of rows: one for each variable, a cell for each other variable (the screen text and the exact one), and `diagonal` for the variable itself. */
-  const block = (key: string, title: string, cell: (g: SeriesResult) => [string, string], diagonal: (id: Id) => string): SheetRow[] =>
-    order.map((i): SheetRow => {
-      const cells = order.map((j): [string, string] => {
-        if (i === j) return [diagonal(i), diagonal(i)];
+  const shown = order.slice(0, -1);
+  /** A table: a row for each variable but the first, a cell (the screen text and the exact one) for each variable before it. */
+  const block = (key: string, title: string, cell: (g: SeriesResult) => [string, string]): SheetRow[] =>
+    order.slice(1).map((i, k): SheetRow => {
+      const cells = shown.map((j, c): [string, string] => {
+        if (c > k) return ['', ''];
         const g = pair.get(`${i}\n${j}`);
         return g ? cell(g) : ['', ''];
       });
       return { key: `${key}:${i}`, label: `${title}: ${name(i)}`, cells: cells.map((c) => c[0]), exact: cells.map((c) => c[1]) };
     });
-  const gap = (key: string) => blankRow(key, order.length);
+  const gap = (key: string) => blankRow(key, shown.length);
+  /** The symbol of a P value: asterisks or ns by the convention; nothing when there is none. */
+  const symbol = (p: number | undefined): [string, string] => (p === undefined ? ['', ''] : [stars(p, convention), stars(p, convention)]);
   const rows: SheetRow[] = [
-    ...block('r', info.coefficient, (g) => [n(g.estimate?.value, precision), exact(g.estimate?.value)], (id) => (constant.has(id) ? 'NA' : '1')),
+    ...block('r', info.coefficient, (g) => [n(g.estimate?.value, precision), exact(g.estimate?.value)]),
     gap('g1'),
     ...(holm
       ? [
-          ...block('p', 'P value', (g) => (g.p ? [pCell(g.p.raw.value), exact(g.p.raw)] : ['', '']), () => ''),
+          ...block('p', 'P value', (g) => (g.p ? [pCell(g.p.raw.value), exact(g.p.raw)] : ['', ''])),
           gap('g2'),
-          ...block('padj', 'P value, Holm-adjusted', (g) => (g.p?.adjusted ? [`${pCell(g.p.adjusted.value)}${asterisks(g.p.adjusted.value)}`, exact(g.p.adjusted)] : ['', '']), () => ''),
+          ...block('padj', 'P value, Holm-adjusted', (g) => (g.p?.adjusted ? [pCell(g.p.adjusted.value), exact(g.p.adjusted)] : ['', ''])),
         ]
-      : block('p', `P value (${SIDE_WORDS[sides]})`, (g) => (g.p ? [`${pCell(g.p.raw.value)}${asterisks(g.p.raw.value)}`, exact(g.p.raw)] : ['', '']), () => '')),
-    gap('g3'),
-    ...block('n', 'Number of pairs', (g) => [String(g.n), String(g.n)], (id) => (count.has(id) ? String(count.get(id)) : '')),
+      : block('p', `P value (${SIDE_WORDS[sides]})`, (g) => (g.p ? [pCell(g.p.raw.value), exact(g.p.raw)] : ['', '']))),
+    // The symbols are a table of their own, of the P values the verdicts use (the adjusted ones with Holm's adjustment).
+    ...(convention === 'none' ? [] : [gap('g3'), ...block('s', holm ? 'P value summary (adjusted)' : 'P value summary', (g) => symbol(holm ? g.p?.adjusted?.value : g.p?.raw.value))]),
+    gap('g4'),
+    ...block('n', 'Number of pairs', (g) => [String(g.n), String(g.n)]),
   ];
-  return { corner: `${correlationHeading(method)} matrix`, columns: order.map((id) => ({ id, label: name(id) })), rows };
+  return { corner: `${correlationHeading(method)} matrix`, columns: shown.map((id) => ({ id, label: name(id) })), rows };
 }
 
 /**
@@ -119,7 +122,7 @@ export function correlationNotes(g: SeriesResult, labels: Labels = {}): string[]
 export function correlationFootnote(method: CorrelationMethod, design: 'xy' | 'matrix' = 'xy'): string | undefined {
   const parts = [
     method === 'spearman' ? 'The interval of rho is an approximation (Fisher z with the Bonett-Wright standard error), not an exact interval.' : method === 'kendall' ? "There is no confidence interval of Kendall's tau." : '',
-    design === 'matrix' ? 'Each pair uses the rows where both values are present; the last block has the number of pairs.' : '',
+    design === 'matrix' ? 'Each pair uses the rows where both values are present; the last table has the number of pairs. Each table shows the lower left triangle only: the matrix is symmetric and a variable with itself has no result.' : '',
   ].filter((p) => p !== '');
   return parts.length === 0 ? undefined : parts.join(' ');
 }

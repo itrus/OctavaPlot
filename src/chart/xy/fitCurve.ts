@@ -1,74 +1,64 @@
 import type { FitSettings } from '../../model/types';
 import { n2 } from '../../model/units';
-import { cachedFit, deferredFit } from '../../model/project/curveFit';
-import { confidenceLimits, isFailure, type FitParam, type FitResult } from '../../stats/fit';
-import { fitModelById } from '../../stats/fitModels';
+import type { Coefficient, LmResult } from '../../model/inference/regressionReply';
 import { inBreak, onAxis, polylinesThroughBreaks } from '../shared/axes/axisScale';
 import type { YAxisScale } from '../shared/axes/scales';
 
-/** The fitted curve of one XY series, ready to draw (spec 17). */
+/**
+ * The fitted line of one XY series, ready to draw. The line, its bands and its numbers all come from R (`lm`, see
+ * model/inference/regression.ts): nothing is calculated here but where the line is drawn on the axes.
+ */
 
-/** Number of points a curve is drawn with. */
+/** Number of points a line is drawn with (it only matters on a log axis, where a straight line bends). */
 const SAMPLES = 160;
 /** A drawn position beyond this is cut off: the plot clips it anyway, and a huge number only bloats the path. */
 const FAR = 1e6;
 
 interface FitSummary {
-  modelLabel: string;
-  formula: string;
-  params: FitParam[];
+  coefficients: Coefficient[];
   n: number;
   df: number;
   rSquared: number | null;
-  converged: boolean;
   message: string | null;
 }
 
 export interface FittedCurve {
-  /** Path data of the curve (empty when there is none), and of the band around it. */
+  /** Path data of the line (empty when there is none), and of the band around it. */
   path: string;
   bandPath: string;
   summary: FitSummary | null;
-  /** Why there is no curve; null when there is one. */
+  /** Why there is no line; null when there is one. */
   failure: string | null;
-  /** The fit is being made off the main thread: no curve, no band and no numbers yet, and no reason either. Never set with a curve. */
+  /** The line is chosen but R has not answered yet (the analysis has not run, or its data changed): no line, band or numbers yet, and no reason either. Never set with a line. */
   pending?: true;
 }
 
 const NO_FIT: FittedCurve = { path: '', bandPath: '', summary: null, failure: null };
 
-export { fitStats } from '../../model/project/curveFit';
-
 interface FitRun {
-  result: FitResult | null;
+  result: LmResult | null;
   failure: string | null;
   /** Range of X of the data used. */
   xRange: [number, number] | null;
-  /** The fit is being made off the main thread (see deferredFit); there is nothing to draw yet. */
+  /** R has not answered for this data yet; there is nothing to draw. */
   pending?: true;
 }
 
-/**
- * Fit one series from its observations (every replicate counts as a point). With `slot` (who is waiting for it: a series of a graph)
- * a fit that takes long is made off the main thread and the run is pending until it is done; without it, as for export, the fit is
- * made here if it is not kept, so the result is always final.
- */
-export function runFit(obs: ReadonlyArray<{ x: number; y: number }>, fit: FitSettings, slot?: string): FitRun {
-  if (fit.model === 'none') return { result: null, failure: null, xRange: null };
-  const input = { ...fit, model: fit.model };
-  let r;
-  if (slot === undefined) r = cachedFit(obs, input);
-  else {
-    const status = deferredFit(obs, input, slot);
-    if (status.state === 'pending') return { result: null, failure: null, xRange: null, pending: true };
-    r = status.value;
-  }
-  if (isFailure(r)) return { result: null, failure: r.message, xRange: null };
-  const xs = obs.map((p) => p.x);
-  return { result: r, failure: null, xRange: [xs.reduce((m, v) => (v < m ? v : m), Infinity), xs.reduce((m, v) => (v > m ? v : m), -Infinity)] };
+/** The fit of one series, from the reply of R the chart draws from (settings with none draw nothing; a chosen analysis with no answer yet waits). */
+export function runFit(fit: FitSettings, seriesId: string): FitRun {
+  if (!fit.chosen) return { result: null, failure: null, xRange: null };
+  if (!fit.reply) return { result: null, failure: null, xRange: null, pending: true };
+  const g = fit.reply.results.find((x) => x.id === seriesId);
+  if (!g) return { result: null, failure: null, xRange: null };
+  if (g.unavailable !== undefined) return { result: null, failure: g.unavailable, xRange: null };
+  if (g.coefficients.length < 2 || !g.curve) return { result: null, failure: 'R gave no line', xRange: null };
+  return { result: g, failure: null, xRange: [g.curve.from, g.curve.to] };
 }
 
-/** Where the curve is calculated: evenly along the axis (evenly in its logarithm on a log axis). */
+/** The Y of the line at x, from its two coefficients (intercept and slope). */
+const lineAt = (g: LmResult, x: number): number => g.coefficients[0].estimate.value + g.coefficients[1].estimate.value * x;
+
+/** Where the line is drawn: evenly along the axis (evenly in its logarithm on a log axis). */
 function sampleXs(lo: number, hi: number, log: boolean): number[] {
   if (!(hi > lo)) return [lo];
   const useLog = log && lo > 0;
@@ -79,11 +69,11 @@ function sampleXs(lo: number, hi: number, log: boolean): number[] {
   });
 }
 
-/** The Y values the curve takes over the range of the data, so the axis can be made to hold it. */
+/** The Y values the line takes over the range of the data, so the axis can be made to hold it. */
 export function curveYValues(run: FitRun): number[] {
   const { result, xRange } = run;
   if (!result || !xRange) return [];
-  return sampleXs(xRange[0], xRange[1], false).map((x) => result.predict(x)).filter(Number.isFinite);
+  return xRange.map((x) => lineAt(result, x)).filter(Number.isFinite);
 }
 
 interface Mappers {
@@ -95,27 +85,27 @@ interface Mappers {
 
 const placed = (v: number) => Number.isFinite(v) && Math.abs(v) < FAR;
 
-/** Draw the fit: the curve and the band around it. */
+/** Draw the fit: the line and the band around it. */
 export function drawFit(run: FitRun, fit: FitSettings, m: Mappers): FittedCurve {
   if (run.pending) return { ...NO_FIT, pending: true };
   if (run.failure) return { ...NO_FIT, failure: run.failure };
   const { result, xRange } = run;
-  if (!result || !xRange) return NO_FIT;
-  const model = fitModelById(result.model);
+  if (!result || !xRange || !result.curve) return NO_FIT;
+  const curve = result.curve;
   const summary: FitSummary = {
-    modelLabel: model.label,
-    formula: model.formula,
-    params: result.params,
+    coefficients: result.coefficients,
     n: result.n,
-    df: result.df,
-    rSquared: result.rSquared,
-    converged: result.converged,
-    message: result.message,
+    df: result.df ?? 0,
+    rSquared: result.rSquared && Number.isFinite(result.rSquared.value) ? result.rSquared.value : null,
+    message: null,
   };
   const [lo, hi] = fit.extend ? m.xAxis.domain : xRange;
-  const xs = sampleXs(lo, hi, !!m.xAxis.log).filter((x) => onAxis(m.xAxis, x) && (!model.positiveX || x > 0) && (!model.nonNegativeX || x >= 0));
+  const xs = sampleXs(lo, hi, !!m.xAxis.log).filter((x) => onAxis(m.xAxis, x));
 
-  let path = '';
+  // The band is drawn from the grid R calculated it on (the data and half of its range beyond each end); it stops where the grid does.
+  const lower = fit.band === 'prediction' ? curve.predLower : curve.confLower;
+  const upper = fit.band === 'prediction' ? curve.predUpper : curve.confUpper;
+  const tolerance = 1e-9 * Math.max(1, Math.abs(curve.to - curve.from));
   let bandPath = '';
   let band: Array<{ px: number; up: number; down: number }> = [];
   const flush = () => {
@@ -125,31 +115,26 @@ export function drawFit(run: FitRun, fit: FitSettings, m: Mappers): FittedCurve 
     }
     band = [];
   };
-  const seq: Array<{ x: number; y: number } | null> = [];
-  for (const x of xs) {
-    const y = result.predict(x);
-    const px = m.xScale(x);
-    const py = m.yScale(y);
-    if (!onAxis(m.yAxis, y) || !placed(px) || !placed(py)) {
-      seq.push(null);
-      flush();
-      continue;
-    }
-    seq.push({ x, y });
-    // Over a gap of a broken axis the band ends, as the curve does.
-    if (inBreak(m.xAxis, x) || inBreak(m.yAxis, y)) {
-      flush();
-      continue;
-    }
-    if (fit.band === 'none') continue;
-    const h = result.halfWidth(x, fit.band, fit.level);
-    // A band end with no position (below 0 on a log axis) ends the band there rather than bending it.
-    if (h !== null && onAxis(m.yAxis, y - h) && placed(m.yScale(y + h)) && placed(m.yScale(y - h))) band.push({ px, up: m.yScale(y + h), down: m.yScale(y - h) });
-    else flush();
+  if (fit.band !== 'none') {
+    curve.x.forEach((x, i) => {
+      const inRange = fit.extend ? onAxis(m.xAxis, x) : x >= xRange[0] - tolerance && x <= xRange[1] + tolerance;
+      const [up, down] = [upper[i], lower[i]];
+      const px = m.xScale(x);
+      // A band end with no position (below 0 on a log axis, a break of the axis) ends the band there rather than bending it.
+      if (!inRange || !Number.isFinite(up) || !Number.isFinite(down) || inBreak(m.xAxis, x) || !onAxis(m.yAxis, up) || !onAxis(m.yAxis, down) || !placed(px) || !placed(m.yScale(up)) || !placed(m.yScale(down))) {
+        flush();
+        return;
+      }
+      band.push({ px, up: m.yScale(up), down: m.yScale(down) });
+    });
+    flush();
   }
-  flush();
-  // The curve is cut in data coordinates where it crosses a gap of a broken axis.
-  path = polylinesThroughBreaks(seq, m.xAxis, m.yAxis)
+  const seq: Array<{ x: number; y: number } | null> = xs.map((x) => {
+    const y = lineAt(result, x);
+    return onAxis(m.yAxis, y) && placed(m.xScale(x)) && placed(m.yScale(y)) ? { x, y } : null;
+  });
+  // The line is cut in data coordinates where it crosses a gap of a broken axis.
+  const path = polylinesThroughBreaks(seq, m.xAxis, m.yAxis)
     .map((part) => part.map((q, i) => `${i === 0 ? 'M' : 'L'}${n2(m.xScale(q.x))},${n2(m.yScale(q.y))}`).join(''))
     .join('');
   return { path, bandPath, summary, failure: null };
@@ -163,7 +148,7 @@ export const fitCountLine = (s: FitSummary): string => `${s.n} points${s.df > 0 
 
 /**
  * The fitted parameters of every series as plain text, to be placed on the graph and edited there: the name of the series,
- * a line for each parameter with its interval, R², and the number of points and degrees of freedom; one block after another.
+ * a line for each coefficient with its interval, R², and the number of points and degrees of freedom; one block after another.
  */
 export function fitParametersText(series: ReadonlyArray<{ label: string; fit?: { summary: FitSummary | null } }>, level: number): string {
   return series
@@ -171,12 +156,12 @@ export function fitParametersText(series: ReadonlyArray<{ label: string; fit?: {
     .join('\n');
 }
 
-/** The lines written for one fit: "EC50 = 51.2 (95% CI 40.1 to 62.3)" for each parameter, then R². */
+/** The lines written for one fit: "Slope = 2.02 (95% CI 1.9 to 2.14)" for each coefficient, then R². */
 export function fitLines(s: FitSummary, level: number): string[] {
   const pct = `${Number((level * 100).toPrecision(3))}%`;
-  const lines = s.params.map((p) => {
-    const limits = confidenceLimits(p, s.df, level);
-    return `${p.name} = ${fitNumber(p.value)}${limits ? ` (${pct} CI ${fitNumber(limits.lower)} to ${fitNumber(limits.upper)})` : ''}`;
+  const lines = s.coefficients.map((c) => {
+    const ci = c.interval.map((e) => e.value);
+    return `${c.name} = ${fitNumber(c.estimate.value)}${ci.every(Number.isFinite) ? ` (${pct} CI ${fitNumber(ci[0])} to ${fitNumber(ci[1])})` : ''}`;
   });
   if (s.rSquared !== null) lines.push(`R² = ${fitNumber(s.rSquared)}`);
   return lines;

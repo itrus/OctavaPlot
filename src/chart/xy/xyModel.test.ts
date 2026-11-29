@@ -19,8 +19,8 @@ const project = (type: ChartType): { p: Project; table: DataTable; chart: Chart 
 
 describe('chart types and table types', () => {
   it('offers the chart types of each table type', () => {
-    expect(chartTypesFor('column').map((c) => c.type)).toEqual(['bar', 'scatter', 'mean', 'box', 'floating', 'paired', 'histogram', 'ecdf', 'violin']);
-    expect(chartTypesFor('xy').map((c) => c.type)).toEqual(['xyLineSymbols', 'xyScatter', 'xyLine', 'xyOffset', 'xyBubble', 'xyVolcano', 'xyBars', 'xySpikes', 'xyArea']);
+    expect(chartTypesFor('column').map((c) => c.type)).toEqual(['bar', 'scatter', 'mean', 'box', 'floating', 'paired', 'histogram', 'ecdf', 'violin', 'heatmap']);
+    expect(chartTypesFor('xy').map((c) => c.type)).toEqual(['xyLineSymbols', 'xyScatter', 'xyLine', 'xyOffset', 'xyBubble', 'xyVolcano', 'xyBars', 'xySpikes', 'xyArea', 'heatmap']);
     expect(CHART_TYPES).toHaveLength(34);
   });
   it('shows every value with the connecting line, or only the averages (with replicates)', () => {

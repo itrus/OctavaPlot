@@ -1,0 +1,127 @@
+import { expect, test, type Page } from '@playwright/test';
+import { createEmptyProject, createColumnTable, createContingencyTable } from '../src/model/defaults';
+import type { DataTable, Project } from '../src/model/types';
+import { addAnalysis, addChart, addDataTable, addLayout, setContingencyTest, setCorrelationTest, setLayoutResult, setMatchedTest, setMultiGroupTest, patchLook, renameItem, setOneSampleTest, setTwoGroupTest } from '../src/state/commands';
+import { stringifyProject } from '../src/state/serialize';
+import { openApp, openProject } from './helpers';
+
+/**
+ * Every analysis through the real R server, in the browser. Not part of the normal run: it needs R, so it runs only when OCTAVA_R_URL names
+ * a server that runs the current scripts/plumber2.R (for example OCTAVA_R_URL=http://127.0.0.1:51001 npx playwright test e2e/realR.spec.ts).
+ * The requests go to that server instead of the Vite proxy; each analysis is opened and must show results, with no error and no banner.
+ */
+const R_URL = process.env.OCTAVA_R_URL;
+test.skip(!R_URL, 'OCTAVA_R_URL names no R server');
+
+/** A table of the kind with these columns (null = empty cell) and the titles of the rows. */
+function filled(base: DataTable, columns: Array<Array<number | null>>, titles: string[] = []): DataTable {
+  const rows = Math.max(columns[0]?.length ?? 0, titles.length) + 1;
+  return {
+    ...base,
+    rowCount: rows,
+    rows: Array.from({ length: rows }, (_, i) => ({ id: `r${i}`, title: titles[i] ?? '' })),
+    groups: columns.map((cells, gi) => ({
+      ...base.groups[0],
+      id: `${base.id}-g${gi}`,
+      name: `Col ${gi + 1}`,
+      observations: Array.from({ length: rows }, (_, ri) => ({ id: `${base.id}-o${gi}-${ri}`, value: cells[ri] ?? null })),
+    })),
+  };
+}
+
+function projectJson(): string {
+  let p: Project = createEmptyProject();
+  const put = (t: DataTable) => ({ ...p, dataTables: [...p.dataTables.filter((x) => x.id !== t.id), t] });
+  // Measurements: three columns of ten values; binary outcomes of twelve subjects under three conditions; counts of three groups; pair counts.
+  p = addDataTable('m', 'column', { sample: false })(p);
+  p = put(filled(p.dataTables.find((t) => t.id === 'm') ?? createColumnTable('M', false), [[4.2, 5.1, 3.9, 6.2, 5.5, 4.8, 5.9, 4.1, 5.3, 6.0], [5.5, 6.1, 5.2, 7.3, 6.4, 5.9, 7.0, 5.6, 6.2, 7.1], [6.8, 7.4, 6.1, 8.2, 7.7, 6.9, 8.1, 6.5, 7.2, 8.4]]));
+  p = addDataTable('b', 'column', { sample: false })(p);
+  p = put(filled(p.dataTables.find((t) => t.id === 'b') ?? createColumnTable('B', false), [[1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1], [0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0], [0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0]]));
+  p = addDataTable('c', 'contingency', { sample: false })(p);
+  p = put(filled(p.dataTables.find((t) => t.id === 'c') ?? createContingencyTable('C', false), [[20, 10, 5], [12, 15, 8], [6, 14, 15]], ['Cured', 'Improved', 'No change']));
+  p = addDataTable('q', 'contingency', { sample: false })(p);
+  p = put(filled(p.dataTables.find((t) => t.id === 'q') ?? createContingencyTable('Q', false), [[20, 4], [12, 4]], ['Before +', 'Before -']));
+  // A grouped table of two categories and two series with five replicates: the tests of groups are made for each category.
+  p = addDataTable('gr', 'grouped', { sample: true, layout: { kind: 'replicates', n: 5 } })(p);
+  const add = (id: string, table: string, kind: Parameters<typeof addAnalysis>[2]) => (p = addAnalysis(id, table, kind)(p));
+  add('desc', 'm', 'descriptive');
+  // An XY table: a linear regression of each series, and a graph that draws the line with its band from the same answer.
+  p = addDataTable('xy', 'xy', { sample: true, layout: { kind: 'replicates', n: 3 } })(p);
+  add('reg', 'xy', 'regression');
+  p = addChart('gfit', 'xy', undefined, 'xyScatter')(p);
+  p = renameItem('chart', 'gfit', 'Fitted line graph')(p);
+  p = patchLook('gfit', { fit: { analysisId: 'reg', band: 'confidence', extend: false, showParameters: true } })(p);
+  add('gone', 'gr', 'onesample');
+  p = setOneSampleTest('gone', { procedure: 'one_sample_t', mu: 3, sides: 'two', adjust: 'holm' }, 0.95)(p);
+  add('gtwo', 'gr', 'twogroup');
+  p = setTwoGroupTest('gtwo', { procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two', adjust: 'holm' }, 0.95)(p);
+  add('gmany', 'gr', 'multigroup');
+  p = setMultiGroupTest('gmany', { procedure: 'kruskal', variances: 'classic', postHoc: 'dunn' }, 0.95)(p);
+  add('one', 'm', 'onesample');
+  p = setOneSampleTest('one', { procedure: 'one_sample_t', mu: 5, sides: 'two', adjust: 'holm' }, 0.95)(p);
+  add('two', 'm', 'twogroup');
+  p = setTwoGroupTest('two', { procedure: 'two_sample_t', paired: true, variances: 'welch', hedges: true, sides: 'two' }, 0.95)(p);
+  add('many', 'm', 'multigroup');
+  p = setMultiGroupTest('many', { procedure: 'anova', variances: 'classic', postHoc: 'tukey' }, 0.95)(p);
+  add('cor', 'm', 'correlation');
+  p = setCorrelationTest('cor', { method: 'spearman', sides: 'two', adjust: 'holm', pairs: 'all' }, 0.95)(p);
+  for (const [id, procedure, comparison, interval] of [['rate', 'response_rate', 'fisher', 'wilson'], ['pair', 'two_by_two', 'chisq', 'wilson'], ['whole', 'table_test', 'fisher', 'wilson'], ['trend', 'proportion_trend', 'fisher', 'wilson']] as const) {
+    add(id, 'c', 'contingency');
+    p = setContingencyTest(id, { procedure, comparison, interval }, 0.9)(p);
+  }
+  add('mc', 'b', 'matched');
+  p = setMatchedTest('mc', { procedure: 'mcnemar', test: 'exact' }, 0.95)(p);
+  add('cq', 'b', 'matched');
+  p = setMatchedTest('cq', { procedure: 'cochran_q', test: 'chisq' }, 0.95)(p);
+  add('mp', 'q', 'matched');
+  p = setMatchedTest('mp', { procedure: 'mcnemar', test: 'chisq' }, 0.95)(p);
+  // A graph and a page with a part of two analyses.
+  p = addChart('g', 'm', undefined, 'bar')(p);
+  p = addLayout('lay', { arrangement: { kind: 'grid', cols: 3, rows: 1 } }, 'g')(p);
+  p = setLayoutResult('lay', 1, 'r1', 'many', 'table', 'ANOVA')(p);
+  p = setLayoutResult('lay', 2, 'r2', 'cq', 'interpretation', "Cochran's Q")(p);
+  return stringifyProject({ ...p, name: 'real R' });
+}
+
+async function viaRealR(page: Page, sent: string[]) {
+  await page.route('**/api/stats/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/stats', '');
+    sent.push(path);
+    await route.fulfill({ response: await route.fetch({ url: `${R_URL}${path}` }) });
+  });
+}
+
+test('every analysis is calculated by the real R, shows results with no error, and the pages that hold their parts draw them', async ({ page }, info) => {
+  test.setTimeout(120000);
+  const sent: string[] = [];
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await viaRealR(page, sent);
+  await openApp(page);
+  await openProject(page, projectJson());
+  const names = await page.locator('.nav-item').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+  const analyses = names.filter((n) => /analysis of|test of|statistics of|Correlation of|outcomes of|regression of/i.test(n));
+  expect(analyses.length).toBeGreaterThanOrEqual(15);
+  for (const name of analyses) {
+    await page.locator('.nav-item').filter({ hasText: name }).first().click();
+    await expect(page.getByRole('table').first(), name).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('.field-error'), `${name}: an error is shown`).toHaveCount(0);
+    await expect(page.locator('.test-running'), `${name}: still running`).toHaveCount(0, { timeout: 20000 });
+    await page.locator('.analysis-view').screenshot({ path: info.outputPath(`${analyses.indexOf(name) + 1}-${name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}.png`) });
+  }
+  expect(errors).toEqual([]);
+  // The graph draws the line and its band of the regression from the answer of R (its parameters are written on it).
+  await page.locator('.nav-item').filter({ hasText: 'Fitted line graph' }).first().click();
+  await expect(page.locator('[id*="fitCurve"]').first()).toBeAttached({ timeout: 20000 });
+  await expect(page.locator('[id*="fitBand"]').first()).toBeAttached();
+  await expect(page.getByText('Waiting for R…')).toHaveCount(0);
+  await page.locator('.chart-scroller').screenshot({ path: info.outputPath('fitted-line-graph.png') });
+  // The request of each analysis was sent once (the same request again is kept).
+  expect(sent.filter((p) => p === '/v1/run').length).toBeGreaterThanOrEqual(15);
+  // The page draws a part of two analyses from what R answered.
+  await page.locator('.nav-item').filter({ hasText: 'Layout' }).first().click();
+  await expect.poll(async () => (await page.locator('.layout-page > svg').evaluate((svg) => [...svg.querySelectorAll('text')].map((t) => t.textContent ?? ''))).includes('ANOVA')).toBe(true);
+  await page.locator('.layout-page').screenshot({ path: info.outputPath('layout.png') });
+  const texts = await page.locator('.layout-page > svg').evaluate((svg) => [...svg.querySelectorAll('text')].map((t) => t.textContent ?? ''));
+  expect(texts.some((t) => t.includes("Cochran's Q test"))).toBe(true);
+});

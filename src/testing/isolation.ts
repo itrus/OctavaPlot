@@ -1,8 +1,6 @@
 import { afterEach, beforeEach } from 'vitest';
 import { forgetPlaces } from '../state/inspectorNav';
 import { clearCalcCache, calcStats } from '../stats/calcCache';
-import { resetFitService } from '../stats/fitService';
-import { fitStats } from '../model/project/curveFit';
 
 /**
  * The test files share one process (isolate: false, which cuts the run from about 56 s to about 20 s), so the module-level state that a
@@ -13,8 +11,6 @@ import { fitStats } from '../model/project/curveFit';
 function reset(): void {
   clearCalcCache();
   Object.assign(calcStats, { computed: 0, hits: 0 });
-  fitStats.calculated = 0;
-  resetFitService();
   forgetPlaces();
 }
 

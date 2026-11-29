@@ -1,3 +1,4 @@
+import { dropOrphanResults, hasResultTexts, pruneResults, RESULT_PT_DEFAULT, sanitizeResults } from '../model/project/layoutResults';
 import { MAX_EXTRA_TICKS, sanitizeAxis } from '../model/graph/axis';
 import { sanitizeBarLabels, sanitizeBars } from '../model/options/columnOptions';
 import { sanitizeDistribution } from '../model/options/distributionOptions';
@@ -8,16 +9,14 @@ import { sanitizeOrder } from '../model/table/groupOrder';
 import { type ChartStart, createChart, createColumnTable, createContingencyTable, createGroupedTable, createSurvivalTable, createGroup, createXyTable, defaultSummaryFor, nextGroupName, PRESET_KEYS, TYPE_PRESETS } from '../model/defaults';
 import { kindChangeEffects } from '../model/table/tableKind';
 import { analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
-import { sanitizeDegree } from '../model/options/fitOptions';
 import { inheritChart } from '../model/graph/chartLink';
 import { clampFrame, defaultLayout, FREE_MAX, framesOf, newFrame, resizePanels, sanitizeLayout, turnFrames } from '../model/project/layout';
-import type { FitModelId } from '../stats/fitModels';
 import { effectiveTable } from '../model/table/chartTable';
 import { defaultSeriesName, layoutOf, seriesSlotOf, seriesWidth, subLabels, tableSeriesWidth, withSeriesSlots, xySeries } from '../model/table/tableLayout';
 
 /** Chart types whose series colour is the colour of symbols, lines and error bars (not of filled bars). */
 import { startChart, type ChartVariant, variantFits } from '../model/graph/chartVariant';
-import { chartTypeInfo, leadingColumns, usesSeriesBlocks } from '../model/graph/chartTypes';
+import { chartTypeSuits, leadingColumns, usesSeriesBlocks } from '../model/graph/chartTypes';
 import { defaultChartTypeFor } from '../model/graph/chartGallery';
 import { newId } from '../model/ids';
 import { type Palette } from '../model/graph/palettes';
@@ -29,7 +28,7 @@ import type { TimeColumn } from '../util/timeColumn';
 import { followThresholds, sanitizeVolcano, withVolcanoLines } from '../model/options/volcanoOptions';
 import { LABEL_STYLE_KEYS, clearGroupKeys, clearObjectKeys, groupObjectIds, patchAllGroups, patchGroup, patchObject, resetGroupStyle, dataLayer } from '../model/graph/style';
 import { highlightOf } from '../model/project/highlight';
-import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
+import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
 
 /** A command is a pure project -> project function; the history reducer applies it. */
 export type Command = (p: Project) => Project;
@@ -485,7 +484,7 @@ export const setChartType = (chartId: Id, type: ChartType): Command => (p) =>
   mapChart(p, chartId, (c) => {
     // Only a chart type that suits the chart's table type can be chosen.
     const tableKind = p.dataTables.find((t) => t.id === c.dataTableId)?.kind;
-    if (tableKind !== undefined && chartTypeInfo(type)?.tableKind !== tableKind) return c;
+    if (tableKind !== undefined && !chartTypeSuits(type, tableKind)) return c;
     const strip = (o: Record<Id, Partial<ChartStyle>>) => {
       const out: Record<Id, Partial<ChartStyle>> = {};
       for (const [id, v] of Object.entries(o)) {
@@ -757,7 +756,7 @@ export const replaceTableData = (tableId: Id, data: ImportedTable): Command => (
   });
 
 /** Add an analysis of a table to the Results section. */
-export const addAnalysis = (id: Id, tableId: Id, kind: AnalysisKind = 'descriptive', fit?: { model: FitModelId; degree?: number }): Command => (p) => {
+export const addAnalysis = (id: Id, tableId: Id, kind: AnalysisKind = 'descriptive'): Command => (p) => {
   const table = p.dataTables.find((t) => t.id === tableId);
   if (!table || !analysisKindApplies(kind, table.kind)) return p;
   const existing = p.analyses ?? [];
@@ -765,7 +764,7 @@ export const addAnalysis = (id: Id, tableId: Id, kind: AnalysisKind = 'descripti
   let name = base;
   for (let i = 2; existing.some((a) => a.name === name); i++) name = `${base} (${i})`;
   // A one-sample test or a test of two groups starts without settings: its view asks for them before the first run.
-  return { ...p, analyses: [...existing, { id, name, kind, dataTableId: tableId, level: 0.95, ...(kind === 'curvefit' ? { model: fit?.model ?? 'linear', degree: sanitizeDegree(fit?.degree, 2) } : {}) }] };
+  return { ...p, analyses: [...existing, { id, name, kind, dataTableId: tableId, level: 0.95 }] };
 };
 
 /**
@@ -803,6 +802,36 @@ export const setMultiGroupTest = (id: Id, test: MultiGroupTest, level: number): 
   });
 
 /**
+ * Files the result of a run of R with its analysis: the request and the reply. The same request with the same reply changes nothing; another replaces
+ * the result (a new request, or a recalculation). It is filed without an undo step of its own (see history.ts, `attach`): it is the answer to the settings and the data
+ * as they are.
+ */
+export const setAnalysisResult = (id: Id, result: StoredResult): Command => (p) =>
+  mapAnalysis(p, id, (a) => ((a.result?.key === result.key && a.result.reply === result.reply) ? a : { ...a, result }));
+
+/**
+ * The settings of an analysis of matched binary outcomes, from its settings window: the test and the confidence level in one step. The
+ * same settings again make no undo step, except the first time (the analysis has none until then).
+ */
+export const setMatchedTest = (id: Id, test: MatchedTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'matched' || !(level > 0 && level < 1)) return a;
+    const same = a.matched !== undefined && a.level === level && (['procedure', 'test'] as const).every((k) => a.matched?.[k] === test[k]);
+    return same ? a : { ...a, matched: { ...test }, level };
+  });
+
+/**
+ * The settings of a contingency analysis, from its settings window: the analysis, the response, the interval and the confidence
+ * level in one step. The same settings again make no undo step, except the first time (the analysis has none until then).
+ */
+export const setContingencyTest = (id: Id, test: ContingencyTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'contingency' || !(level > 0 && level < 1)) return a;
+    const same = a.contingency !== undefined && a.level === level && (['procedure', 'response', 'interval', 'comparison'] as const).every((k) => a.contingency?.[k] === test[k]);
+    return same ? a : { ...a, contingency: { ...test }, level };
+  });
+
+/**
  * The settings of a correlation, from its settings window: the method, the sides, Holm's adjustment and the confidence level in
  * one step. The same settings again make no undo step, except the first time (the correlation has none until then).
  */
@@ -821,21 +850,28 @@ const mapAnalysis = (p: Project, id: Id, fn: (a: Analysis) => Analysis): Project
   return next === analysis ? p : { ...p, analyses: p.analyses!.map((a) => (a === analysis ? next : a)) };
 };
 
-export const patchAnalysis = (id: Id, patch: Partial<Pick<Analysis, 'name' | 'level' | 'model' | 'degree' | 'normality' | 'lognormality' | 'stars' | 'geometric'>>): Command => (p) =>
+export const patchAnalysis = (id: Id, patch: Partial<Pick<Analysis, 'name' | 'level' | 'normality' | 'lognormality' | 'stars' | 'geometric'>>): Command => (p) =>
   mapAnalysis(p, id, (a) => {
-    const next: Record<string, unknown> = { ...a, ...patch, ...(patch.degree !== undefined ? { degree: sanitizeDegree(patch.degree, a.degree ?? 2) } : {}) };
+    const next: Record<string, unknown> = { ...a, ...patch };
     return Object.keys(next).every((k) => next[k] === (a as unknown as Record<string, unknown>)[k]) ? a : (next as unknown as Analysis);
   });
 
 export const removeAnalysis = (id: Id): Command => (p) => {
   if (!p.analyses?.some((a) => a.id === id)) return p;
   const analyses = p.analyses.filter((a) => a.id !== id);
-  return {
+  return withoutOrphanResults({
     ...p,
     analyses: analyses.length > 0 ? analyses : undefined,
     // A graph that drew this curve fit draws none now.
     charts: p.charts.map((c) => (c.fit.analysisId === id ? { ...c, fit: { ...c.fit, analysisId: null } } : c)),
-  };
+  });
+};
+
+/** The project with the parts of analyses that are gone taken off the pages (their panels are emptied). */
+const withoutOrphanResults = (p: Project): Project => {
+  if (!(p.layouts ?? []).some((l) => (l.results ?? []).length > 0)) return p;
+  const layouts = dropOrphanResults(p.layouts ?? [], new Set((p.analyses ?? []).map((a) => a.id)));
+  return { ...p, layouts };
 };
 
 export const setProjectName = (name: string): Command => (p) => (p.name === name ? p : { ...p, name });
@@ -845,13 +881,13 @@ export const addChart = (chartId: Id, tableId: Id, size?: ChartStart, type?: Cha
   const table = p.dataTables.find((t) => t.id === tableId);
   if (!table) return p;
   // A type that does not suit the table's type is ignored: the table's default chart type is used.
-  const suited = type !== undefined && chartTypeInfo(type)?.tableKind === table.kind ? type : defaultChartTypeFor(table.kind);
+  const suited = type !== undefined && chartTypeSuits(type, table.kind) ? type : defaultChartTypeFor(table.kind);
   const chart = { ...createChart(tableId, size, suited), id: chartId, name: table.name, title: table.name };
   const made = startChart(chart, table, variant);
   if (!variant?.fit || !variantFits(made, variant)) return { ...p, charts: [...p.charts, made] };
   // A chart with a curve fit has its fit in the Results: made here, and the chart points to it.
   const analysisId = `fit-of-${chartId}`;
-  const withFit = addAnalysis(analysisId, tableId, 'curvefit', variant.fit)(p);
+  const withFit = addAnalysis(analysisId, tableId, 'regression')(p);
   return { ...withFit, charts: [...withFit.charts, { ...made, fit: { ...made.fit, analysisId } }] };
 };
 
@@ -902,7 +938,7 @@ function withFolder(p: Project, folder: FolderKey, change: <T extends { id: Id; 
       return { ...p, charts: change(p.charts) };
     case 'results': {
       const list = change(p.analyses ?? []);
-      return { ...p, analyses: list.length > 0 ? list : undefined };
+      return withoutOrphanResults({ ...p, analyses: list.length > 0 ? list : undefined });
     }
     case 'layouts': {
       const list = change(p.layouts ?? []);
@@ -1011,7 +1047,7 @@ export const removeTable = (tableId: Id): Command => (p) => {
   const goneAnalyses = new Set((p.analyses ?? []).filter((a) => a.dataTableId === tableId).map((a) => a.id));
   const analyses = (p.analyses ?? []).filter((a) => !goneAnalyses.has(a.id));
   const goneCharts = new Set(p.charts.filter((c) => c.dataTableId === tableId).map((c) => c.id));
-  return clearPanels(
+  return withoutOrphanResults(clearPanels(
     {
       ...p,
       dataTables: p.dataTables.filter((t) => t.id !== tableId),
@@ -1025,7 +1061,7 @@ export const removeTable = (tableId: Id): Command => (p) => {
       ...(analyses.length > 0 ? { analyses } : { analyses: undefined }),
     },
     goneCharts,
-  );
+  ));
 };
 
 /**
@@ -1137,7 +1173,31 @@ export const setLayoutPanel = (id: Id, slot: number, chartId: Id | null): Comman
     const from = chartId === null ? -1 : panels.indexOf(chartId);
     if (from >= 0) panels[from] = panels[slot];
     panels[slot] = chartId;
-    return { ...l, panels: resizePanels(panels, l.arrangement) };
+    // A result the slot held is gone with it.
+    return pruneResults({ ...l, panels: resizePanels(panels, l.arrangement) });
+  });
+
+/**
+ * Put a part of an analysis in a panel (what the panel held is replaced: a graph leaves the page, a result is dropped). `resultId` is the
+ * ID the part will have in the layout. An analysis that has no such parts (a linear regression) is refused.
+ */
+export const setLayoutResult = (id: Id, slot: number, resultId: Id, analysisId: Id, part: ResultPart, title: string): Command => (p) =>
+  mapLayout(p, id, (l) => {
+    const analysis = (p.analyses ?? []).find((a) => a.id === analysisId);
+    if (!analysis || !hasResultTexts(analysis.kind) || slot < 0 || slot >= l.panels.length || (l.results ?? []).some((r) => r.id === resultId)) return l;
+    const panels = [...l.panels];
+    panels[slot] = resultId;
+    return pruneResults({ ...l, panels, results: [...(l.results ?? []), { id: resultId, analysisId, part, title: title.slice(0, 200), fontSizePt: RESULT_PT_DEFAULT }] });
+  });
+
+/** Change the part, the title or the largest text size of a result on a page (the analysis stays the same). */
+export const patchLayoutResult = (id: Id, resultId: Id, patch: Partial<Pick<LayoutResult, 'part' | 'title' | 'fontSizePt'>>): Command => (p) =>
+  mapLayout(p, id, (l) => {
+    const current = (l.results ?? []).find((r) => r.id === resultId);
+    if (!current) return l;
+    const [next] = sanitizeResults([{ ...current, ...patch }]);
+    if (!next || (next.part === current.part && next.title === current.title && next.fontSizePt === current.fontSizePt)) return l;
+    return { ...l, results: (l.results ?? []).map((r) => (r.id === resultId ? next : r)) };
   });
 
 export const removeLayout = (id: Id): Command => (p) => {

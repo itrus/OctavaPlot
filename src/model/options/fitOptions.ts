@@ -1,13 +1,12 @@
-import { FIT_MODELS } from '../../stats/fitModels';
-import { bool, clamp, oneOf, record } from '../sanitize';
-import type { Analysis, ChartFit, FitSettings, Id } from '../types';
+import { regressionKey } from '../inference/regression';
+import { readRegressionReply } from '../inference/regressionReply';
+import { analysesOf } from '../project/analysis';
+import { bool, oneOf, record } from '../sanitize';
+import type { ChartFit, FitSettings, Id, Project } from '../types';
 
-/** Settings of fitted curves (spec 17): what a chart shows of a curve fit, and how a curve fit is read from its analysis. */
-
-export const FIT_LIMITS = { degree: { min: 2, max: 6 } } as const;
+/** Settings of fitted lines (spec 17): what a chart shows of a linear regression of the Results. */
 
 const BANDS: ReadonlyArray<ChartFit['band']> = ['none', 'confidence', 'prediction'];
-export const FIT_MODEL_IDS = FIT_MODELS.map((m) => m.id);
 
 /** What a chart shows of a fit, from a file or a patch: a value that is not valid falls back to the one in `base`. */
 export function sanitizeFit(raw: unknown, base: ChartFit): ChartFit {
@@ -20,15 +19,23 @@ export function sanitizeFit(raw: unknown, base: ChartFit): ChartFit {
   };
 }
 
-/** The degree of a polynomial, kept within what is fitted. */
-export const sanitizeDegree = (v: unknown, fallback: number): number => Math.round(clamp(v, FIT_LIMITS.degree.min, FIT_LIMITS.degree.max, fallback));
-
 /** Fit settings that draw nothing. */
-export const NO_FIT_SETTINGS: FitSettings = { model: 'none', degree: 2, band: 'none', level: 0.95, extend: false, showParameters: false };
+export const NO_FIT_SETTINGS: FitSettings = { chosen: false, reply: null, key: null, band: 'none', level: 0.95, extend: false, showParameters: false };
 
-/** The curve a chart draws: its choices with the model and level of the analysis it points to (none when there is no such analysis). */
-export function resolveFit(fit: ChartFit, analyses: ReadonlyArray<Analysis>, dataTableId: Id): FitSettings {
-  const a = analyses.find((x) => x.id === fit.analysisId && x.kind === 'curvefit' && x.dataTableId === dataTableId);
-  if (!a || !a.model) return { ...NO_FIT_SETTINGS, band: fit.band, extend: fit.extend, showParameters: fit.showParameters };
-  return { model: a.model, degree: a.degree ?? 2, band: fit.band, level: a.level, extend: fit.extend, showParameters: fit.showParameters };
+/**
+ * The line a chart draws: its choices with the result of the regression it points to. The result is the one the analysis keeps (what R
+ * last answered); it is used only when it answers the analysis as it is now (same data, same level): otherwise the line waits for R
+ * (the graph asks R for it, see useFitRun) rather than drawing a line for data that has changed.
+ */
+export function resolveFit(fit: ChartFit, p: Pick<Project, 'analyses' | 'dataTables'>, dataTableId: Id): FitSettings {
+  const a = analysesOf(p).find((x) => x.id === fit.analysisId && x.kind === 'regression' && x.dataTableId === dataTableId);
+  const choices = { band: fit.band, extend: fit.extend, showParameters: fit.showParameters };
+  if (!a) return { ...NO_FIT_SETTINGS, ...choices };
+  const table = p.dataTables.find((t) => t.id === a.dataTableId);
+  const key = table ? regressionKey(table, a.level) : null;
+  const read = key !== null && a.result?.key === key ? readRegressionReply(a.result.reply) : null;
+  return { chosen: true, reply: read?.ok ? read.reply : null, key, level: a.level, ...choices };
 }
+
+/** What tells one set of fit settings from another, short (the reply it holds is told by the request it answers). */
+export const fitKey = (fit: FitSettings | undefined): string => (fit ? `${fit.chosen ? 1 : 0}${fit.reply ? 'r' : '-'}|${fit.key ?? ''}|${fit.band}|${fit.level}|${fit.extend ? 1 : 0}|${fit.showParameters ? 1 : 0}` : '');

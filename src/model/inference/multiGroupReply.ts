@@ -1,5 +1,5 @@
 import type { MultiGroupProcedure, PostHoc } from '../types';
-import { need, num, readDescribed, readInterval, readLevene, readNum, readTestFields, readTestReply, ShapeError, str, type Described, type LeveneResult, type RInterval, type RNum, type TestFields, type TestReply } from './rReply';
+import { need, num, readDescribed, readInterval, readLevene, readNum, readTestFields, readTestReply, ShapeError, str, strings, type Described, type LeveneResult, type RInterval, type RNum, type TestFields, type TestReply } from './rReply';
 import { isObj, type Obj } from '../../util/isObj';
 
 /** Reading the reply of R to a request of a test of three or more groups (protocol 1, scripts/plumber2.R), on the readers of rReply.ts. */
@@ -47,8 +47,6 @@ export interface GroupsResult extends TestFields {
 export type MultiGroupReply = TestReply<MultiGroupProcedure, { level: number; normality: boolean; postHoc: PostHoc; variances: 'classic' | 'welch' }, GroupsResult>;
 
 const POST_HOCS: readonly PostHoc[] = ['tukey', 'games_howell', 'pairwise_t', 'dunn', 'none'];
-const strings = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-
 function readRow(row: unknown, at: string): PostHocRow {
   if (!isObj(row) || !isObj(row.p)) throw new ShapeError(at);
   const out: PostHocRow = { a: need(str(row.a), `${at}.a`), b: need(str(row.b), `${at}.b`), n1: need(num(row.n1), `${at}.n1`), n2: need(num(row.n2), `${at}.n2`), p: { adjusted: readNum(row.p.adjusted, `${at}.p.adjusted`) } };

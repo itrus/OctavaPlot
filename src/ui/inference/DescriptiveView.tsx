@@ -1,3 +1,4 @@
+import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo, useState } from 'react';
 import { analysesOf } from '../../model/project/analysis';
 import { descriptiveInterpretation, descriptiveInput, descriptiveRequest, descriptiveRScript, descriptiveSheet, readDescriptiveReply } from '../../model/inference/descriptive';
@@ -5,7 +6,7 @@ import { useCommands, usePreferences, useProject } from '../../state/AppContext'
 import { patchAnalysis } from '../../state/commands';
 import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
 import { Modal } from '../dialogs/DialogShell';
-import { useRRun } from './useRRun';
+import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
@@ -32,7 +33,7 @@ function DescriptiveOptionsDialog({ level, geometric, display, onApply, onClose 
  * changes; the results show dimmed until R answers. The tabs and the commands are the shared RAnalysisView; Options…
  * sets the level, the geometric statistics and the Shapiro-Wilk tests. Nothing is stored in the project.
  */
-export function DescriptiveView({ analysisId }: { analysisId: string }) {
+export function DescriptiveView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { project } = useProject();
   const { run } = useCommands();
   const { settings } = usePreferences();
@@ -46,7 +47,7 @@ export function DescriptiveView({ analysisId }: { analysisId: string }) {
   const geometric = analysis?.geometric === true;
   const input = useMemo(() => (table ? descriptiveInput(table) : null), [table]);
   const request = useMemo(() => (input && analysis ? descriptiveRequest(input, analysis.level, normality, lognormality) : null), [input, analysis?.level, normality, lognormality]);
-  const r = useRRun(request);
+  const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readDescriptiveReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);
   const content = useMemo<RContent | null>(() => {
@@ -60,6 +61,9 @@ export function DescriptiveView({ analysisId }: { analysisId: string }) {
     };
   }, [read, request, labels, convention, geometric, precision]);
 
+  // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
+  useContentOut(onContent, content);
+  if (onContent) return null;
   if (!analysis) return <div className="empty">This analysis no longer exists.</div>;
   if (!table || !input) return <div className="empty">The table of this analysis is gone.</div>;
 

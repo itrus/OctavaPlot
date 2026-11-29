@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createExampleProject } from '../../model/defaults';
 import { capabilitiesOf } from '../../model/graph/capabilities';
-import { fitObservations } from '../../model/project/curveFit';
+import { recordedFit } from '../../testing/lmFit';
 import { xySeries } from '../../model/table/tableLayout';
-import { NO_FIT_SETTINGS } from '../../model/options/fitOptions';
 import type { Annotation, ChartType, Project } from '../../model/types';
 import { n2 } from '../../model/units';
 import { addAnnotation, addChart, addDataTable, addReferenceLine, patchAxis, patchChart, patchStyle, patchSummary, replaceTableData } from '../../state/commands';
@@ -195,7 +194,7 @@ describe('the right Y axis of an XY chart', () => {
     let p = addDataTable('t', 'xy', { layout: { kind: 'replicates', n: 3 }, sample: true })(createExampleProject());
     p = patchSummary('c', 'all', { spread: 'sd' })(addChart('c', 't', undefined, 'xyScatter')(p));
     p = patchAxis('c', 'y2Axis', { min: 0, max: 50 })(patchStyle('c', sid(p)[1], { axisBinding: 'secondary' })(p));
-    const fit = { ...NO_FIT_SETTINGS, model: 'linear' as const };
+    const fit = recordedFit(tableOf(p));
     const m = buildXyModel(chartOf(p), tableOf(p), fit);
     const { plot } = m.layout;
     const s = m.series[1];
@@ -208,8 +207,8 @@ describe('the right Y axis of an XY chart', () => {
       expect(numbersIn(s.errorPath).some((v) => Math.abs(v - lo(upper!)) < 1e-6)).toBe(true);
       expect(numbersIn(s.errorPath).some((v) => Math.abs(v - lo(lower!)) < 1e-6)).toBe(true);
     }
-    // The curve starts at the first X of the data, at the height the right axis gives the value of the fitted line there (its two parameters are the result of the fit; where it is drawn is what is checked).
-    const [ia, sl] = s.fit!.summary!.params.map((q) => q.value);
+    // The curve starts at the first X of the data, at the height the right axis gives the value of the fitted line there (its two coefficients are the answer of R; where it is drawn is what is checked).
+    const [ia, sl] = s.fit!.summary!.coefficients.map((q) => q.estimate.value);
     const x0 = Math.min(...s.points.map((q) => q.x));
     const start = /^M([-\d.]+),([-\d.]+)/.exec(s.fit!.path)!;
     expect(Number(start[1])).toBeCloseTo(s.points[0].px, 1);
@@ -219,26 +218,6 @@ describe('the right Y axis of an XY chart', () => {
     expect(left.fit!.path).not.toBe(s.fit!.path);
   });
 
-  it('fits a line to every replicate of a series on the right as least squares does, the same as on the left and in the Results sheet', () => {
-    let p = addDataTable('t', 'xy', { layout: { kind: 'replicates', n: 3 }, sample: true })(createExampleProject());
-    p = addChart('c', 't', undefined, 'xyScatter')(p);
-    const fit = { ...NO_FIT_SETTINGS, model: 'linear' as const };
-    const table = tableOf(p);
-    const series = xySeries(table);
-    const xs = table.groups[0].observations.map((o) => o.value);
-    // Least squares over every replicate present, worked out here from the cells.
-    const pts: Array<{ x: number; y: number }> = [];
-    for (let r = 0; r < table.rowCount; r++) for (const c of series[1].columns) if (xs[r] !== null && c.observations[r].value !== null) pts.push({ x: xs[r]!, y: c.observations[r].value! });
-    const [mx, my] = [pts.reduce((a, q) => a + q.x, 0) / pts.length, pts.reduce((a, q) => a + q.y, 0) / pts.length];
-    const slope = pts.reduce((a, q) => a + (q.x - mx) * (q.y - my), 0) / pts.reduce((a, q) => a + (q.x - mx) ** 2, 0);
-    const params = (bound: 'primary' | 'secondary') => buildXyModel(chartOf(patchStyle('c', sid(p)[1], { axisBinding: bound })(p)), tableOf(p), fit).series[1].fit!.summary!.params.map((q) => q.value);
-    for (const bound of ['primary', 'secondary'] as const) {
-      const [a, b] = params(bound);
-      expect(b).toBeCloseTo(slope, 9);
-      expect(a).toBeCloseTo(my - slope * mx, 9);
-    }
-    expect(fitObservations(table)[1].obs).toEqual(pts);
-  });
 
   it('tells in the tooltip which axis a series is on, only while two are in use', () => {
     const m = model(dual());

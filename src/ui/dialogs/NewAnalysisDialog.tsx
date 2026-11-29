@@ -1,29 +1,59 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useRoving } from '../inspector/common/roving';
-import { ANALYSIS_TYPES, analysisKindApplies, analysisTypeInfo } from '../../model/project/analysis';
+import { ANALYSIS_ENTRIES, ANALYSIS_TYPES, analysisKindApplies, analysisTypeInfo, entryApplies } from '../../model/project/analysis';
 import { tableTypeInfo } from '../../model/graph/chartTypes';
-import type { AnalysisKind, DataTable, Id } from '../../model/types';
+import type { AnalysisKind, DataTable, Id, TableKind } from '../../model/types';
+import { ANALYSIS_ICONS, GROUP_TEST_ICONS } from '../components/icons';
 import { Modal } from './DialogShell';
 
-/** A new analysis: which analysis, and of which table. Only tables of a kind the analysis applies to are offered. */
-export function NewAnalysisDialog({ tables, initialTableId, initialKind: chosenKind, onCreate, onClose }: { tables: DataTable[]; initialTableId: Id; initialKind?: AnalysisKind; onCreate: (tableId: Id, kind: AnalysisKind) => void; onClose: () => void }) {
-  // A curve fit is offered first for an XY table and a survival summary for a survival table; otherwise descriptive statistics.
-  const initialKind = tables.find((t) => t.id === initialTableId)?.kind;
-  const [kind, setKind] = useState<AnalysisKind>(chosenKind ?? (initialKind === 'xy' ? 'curvefit' : initialKind === 'survival' ? 'survival' : 'descriptive'));
-  const applicable = tables.filter((t) => analysisKindApplies(kind, t.kind));
+/**
+ * A new analysis: which analysis, and of which table. The analyses that do not suit the table the window was opened from (`contextKind`)
+ * are not listed at all; only tables of a kind the analysis applies to are offered. The three tests of groups are one entry, "Tests of
+ * groups", which asks which of them (one sample, two groups, three or more groups).
+ */
+export function NewAnalysisDialog({ tables, initialTableId, contextKind, initialEntry, onCreate, onClose }: { tables: DataTable[]; initialTableId: Id; contextKind?: TableKind; initialEntry?: string; onCreate: (tableId: Id, kind: AnalysisKind) => void; onClose: () => void }) {
+  const entries = ANALYSIS_ENTRIES.filter((e) => contextKind === undefined || entryApplies(e, contextKind));
+  // A linear regression is offered first for an XY table; otherwise descriptive statistics (a contingency analysis for a contingency table).
+  const initialTable = tables.find((t) => t.id === initialTableId);
+  const first = initialTable?.kind === 'xy' ? 'regression' : initialTable?.kind === 'contingency' ? 'contingency' : 'descriptive';
+  const [chosenEntry, setEntry] = useState<string>(initialEntry ?? first);
+  const entry = entries.find((e) => e.id === chosenEntry) ?? entries.find((e) => e.id === first) ?? entries[0];
+  // Of the tests of groups none is chosen for the user: the analysis is made when one is picked (kind stays null until then).
+  const [groupKind, setGroupKind] = useState<AnalysisKind | null>(null);
+  const kind: AnalysisKind | null = entry.kinds.length > 1 ? (groupKind !== null && entry.kinds.includes(groupKind) ? groupKind : null) : entry.kinds[0];
+  // The tables that suit the chosen analysis; while the test of groups is not chosen, those that suit any of them.
+  const applicable = tables.filter((t) => (kind === null ? entry.kinds : [kind]).some((k) => analysisKindApplies(k, t.kind)));
   const [chosen, setTableId] = useState<Id>(applicable.find((t) => t.id === initialTableId)?.id ?? applicable[0]?.id ?? '');
   // Changing the kind may leave the chosen table out (a curve fit needs an XY table): the first that suits is taken.
   const tableId = applicable.some((t) => t.id === chosen) ? chosen : (applicable[0]?.id ?? '');
-  const info = analysisTypeInfo(kind);
-  const roving = useRoving(ANALYSIS_TYPES.map(() => true), ANALYSIS_TYPES.findIndex((a) => a.kind === kind), (i) => setKind(ANALYSIS_TYPES[i].kind), 'both');
+  const info = analysisTypeInfo(kind ?? entry.kinds[0]);
+  const shownKind: AnalysisKind = kind ?? entry.kinds[0];
+  const roving = useRoving(entries.map(() => true), entries.findIndex((e) => e.id === entry.id), (i) => setEntry(entries[i].id), 'both');
+  const subKinds = entry.kinds.length > 1 ? entry.kinds.map((k) => ANALYSIS_TYPES.find((a) => a.kind === k)).filter((a) => a !== undefined) : [];
+  const subRoving = useRoving(subKinds.map(() => true), Math.max(0, subKinds.findIndex((a) => a.kind === kind)), (i) => setGroupKind(subKinds[i].kind), 'both');
   return (
-    <Modal title="New analysis" confirmLabel="Create analysis" onConfirm={() => tableId && onCreate(tableId, kind)} onClose={onClose} confirmDisabled={!tableId}>
+    <Modal title="New analysis" confirmLabel="Create analysis" onConfirm={() => tableId && kind && onCreate(tableId, kind)} onClose={onClose} confirmDisabled={!tableId || kind === null}>
       <div className="choice-grid choice-list" role="radiogroup" aria-label="Analysis" {...roving.groupProps}>
-        {ANALYSIS_TYPES.map((a, i) => (
-          <button key={a.kind} className={`choice-card${kind === a.kind ? ' selected' : ''}`} role="radio" aria-checked={kind === a.kind} {...roving.itemProps(i)} onClick={() => setKind(a.kind)}>
-            <strong>{a.label}</strong>
-            <span className="muted">{a.description}</span>
-          </button>
+        {entries.map((a, i) => (
+          <Fragment key={a.id}>
+            <button className={`choice-card${entry.id === a.id ? ' selected' : ''}`} role="radio" aria-checked={entry.id === a.id} {...roving.itemProps(i)} onClick={() => setEntry(a.id)}>
+              <strong>{ANALYSIS_ICONS[a.id] && <span className="choice-icon">{ANALYSIS_ICONS[a.id]()}</span>}{a.label}</strong>
+              <span className="muted">{a.description}</span>
+            </button>
+            {entry.id === a.id && subKinds.length > 0 && (
+              <div className="choice-sub" role="group" aria-label={`${entry.label}: which test`}>
+                <p className="muted small">Which test?</p>
+                <div className="choice-grid choice-list" role="radiogroup" aria-label={`${entry.label}: which`} {...subRoving.groupProps}>
+                  {subKinds.map((s, j) => (
+                    <button key={s.kind} className={`choice-card${kind === s.kind ? ' selected' : ''}`} role="radio" aria-checked={kind === s.kind} {...subRoving.itemProps(j)} onClick={() => setGroupKind(s.kind)}>
+                      <strong>{GROUP_TEST_ICONS[s.kind] && <span className="choice-icon">{GROUP_TEST_ICONS[s.kind]()}</span>}{s.label}</strong>
+                      <span className="muted">{s.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </Fragment>
         ))}
       </div>
       <label className="choice-label">
@@ -36,8 +66,8 @@ export function NewAnalysisDialog({ tables, initialTableId, initialKind: chosenK
           ))}
         </select>
       </label>
-      {applicable.length === 0 && <div className="field-error">{kind === 'curvefit' ? 'There is no XY table to fit a curve to.' : kind === 'survival' ? 'There is no survival table to summarise.' : kind === 'onesample' ? 'There is no column table to test. A one-sample test needs a column table: one sample in each column.' : kind === 'twogroup' ? 'There is no column table to compare. A test of two groups needs a column table: one group in each column.' : kind === 'multigroup' ? 'There is no column table to compare. A test of three or more groups needs a column table: one group in each column.' : kind === 'correlation' ? 'There is no table to correlate. A correlation needs an XY table (X and Y series), or a column or grouped table to correlate every column, or series, with every other.' : 'There is no table this analysis applies to. It needs a column, XY or grouped table.'}</div>}
-      {tables.length > applicable.length && applicable.length > 0 && <p className="muted small">{kind === 'curvefit' ? 'A curve fit needs the X and Y values of an XY table.' : kind === 'survival' ? 'A survival summary needs a survival table (times and event flags).' : kind === 'onesample' ? 'A one-sample test needs a column table: one sample in each column, one value per independent unit.' : kind === 'twogroup' ? 'A test of two groups needs a column table: one group in each column.' : kind === 'multigroup' ? 'A test of three or more groups needs a column table: one group in each column.' : kind === 'correlation' ? 'A correlation needs the values of an XY, column or grouped table; the other tables hold counts or flags.' : `Contingency and survival tables hold counts and event flags, so ${info.label.toLowerCase()} does not apply to them.`}</p>}
+      {applicable.length === 0 && <div className="field-error">{shownKind === 'regression' ? 'There is no XY table to fit a line to.' : shownKind === 'onesample' ? 'There is no column or grouped table to test. A one-sample test needs a column table (one sample in each column) or a grouped table with values or replicates (each category and series is a sample).' : shownKind === 'twogroup' ? 'There is no column or grouped table to compare. A test of two groups needs a column table (one group in each column) or a grouped table with values or replicates (the first two series are compared in each category).' : shownKind === 'multigroup' ? 'There is no column or grouped table to compare. A test of three or more groups needs a column table (one group in each column) or a grouped table with values or replicates (the series are the groups in each category).' : shownKind === 'matched' ? 'There is no table to analyse. Matched binary outcomes need a column table of 0 and 1 (each column a condition, each row a subject), or a contingency table of pair counts for McNemar\'s test.' : shownKind === 'contingency' ? 'There is no contingency table to analyse. This analysis needs a contingency table: the rows are the outcomes, the columns are the groups, and the cells are counts.' : shownKind === 'correlation' ? 'There is no table to correlate. A correlation needs an XY table (X and Y series), or a column or grouped table to correlate every column, or series, with every other.' : 'There is no table this analysis applies to. It needs a column, XY or grouped table.'}</div>}
+      {tables.length > applicable.length && applicable.length > 0 && <p className="muted small">{shownKind === 'regression' ? 'A linear regression needs the X and Y values of an XY table.' : shownKind === 'onesample' ? 'A one-sample test needs a column table (one sample in each column) or a grouped table with values or replicates; one value per independent unit.' : shownKind === 'twogroup' ? 'A test of two groups needs a column table (one group in each column) or a grouped table with values or replicates.' : shownKind === 'multigroup' ? 'A test of three or more groups needs a column table (one group in each column) or a grouped table with values or replicates.' : shownKind === 'matched' ? 'Matched binary outcomes need a column table of 0 and 1 (each column a condition, each row a subject), or a contingency table of pair counts for McNemar\'s test.' : shownKind === 'contingency' ? 'A contingency analysis needs a contingency table: rows are outcomes, columns are groups, cells are counts.' : shownKind === 'correlation' ? 'A correlation needs the values of an XY, column or grouped table; the other tables hold counts or flags.' : `Contingency and survival tables hold counts and event flags (a survival table has no analysis), so ${info.label.toLowerCase()} does not apply to them.`}</p>}
     </Modal>
   );
 }

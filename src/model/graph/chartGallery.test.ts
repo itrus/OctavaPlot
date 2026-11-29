@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHART_TYPES, chartTypeInfo, chartTypesFor } from './chartTypes';
+import { CHART_TYPES, chartTypeInfo, chartTypeSuits, chartTypesFor } from './chartTypes';
 import { GALLERY, availableItems, galleryItems } from './chartGallery';
 import { applyVariant } from './chartVariant';
 import { createChart } from '../defaults';
@@ -63,7 +63,7 @@ describe('gallery contents', () => {
     for (const k of KINDS) {
       const made = galleryItems(k).filter((i) => i.type !== null);
       expect(made).toEqual(availableItems(k));
-      expect(made.every((i) => chartTypeInfo(i.type!)?.tableKind === k)).toBe(true);
+      expect(made.every((i) => chartTypeSuits(i.type!, k))).toBe(true);
       expect(GALLERY[k].every((t) => t.items.length > 0)).toBe(true);
     }
   });

@@ -23,7 +23,9 @@ type HistoryAction =
   | { type: 'commit'; label: string; command: Command; coalesceKey?: string; now: number }
   | { type: 'undo' }
   | { type: 'redo' }
-  | { type: 'replace'; project: Project };
+  | { type: 'replace'; project: Project }
+  /** A change of the project that is no step of its own: a result of R filed with its analysis. Undo and Redo go over it. */
+  | { type: 'attach'; command: Command };
 
 /** A coalesce key tied to the page and selection it was made on, so edits to different objects never merge. */
 export const scopeCoalesceKey = (scope: { view: { kind: string; id: string }; selection: unknown }, key: string | undefined): string | undefined =>
@@ -85,5 +87,9 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
     }
     case 'replace':
       return initialHistory(action.project);
+    case 'attach': {
+      const changed = action.command(state.present);
+      return changed === state.present ? state : { ...state, present: changed };
+    }
   }
 }

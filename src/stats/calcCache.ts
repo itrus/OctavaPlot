@@ -76,7 +76,7 @@ export function calcKey(id: CalcIdentity): string {
 }
 
 /** The result kept for an identity, or undefined; it counts as used. Nothing is calculated. */
-export function peekCalc<T>(id: CalcIdentity): T | undefined {
+function peekCalc<T>(id: CalcIdentity): T | undefined {
   const key = calcKey(id);
   const found = cache.get(key);
   if (!found) return undefined;
@@ -86,7 +86,7 @@ export function peekCalc<T>(id: CalcIdentity): T | undefined {
 }
 
 /** Keep a result that was calculated elsewhere (a worker) under its identity; the oldest results go beyond the budget. */
-export function storeCalc(id: CalcIdentity, value: unknown): void {
+function storeCalc(id: CalcIdentity, value: unknown): void {
   const key = calcKey(id);
   const cost = id.data.length + 1;
   const old = cache.get(key);

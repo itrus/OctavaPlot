@@ -15,7 +15,7 @@ export function useAnalysisBase(analysisId: string) {
   const { settings } = usePreferences();
   const analysis = analysesOf(project).find((a) => a.id === analysisId);
   const table = analysis ? project.dataTables.find((t) => t.id === analysis.dataTableId) : undefined;
-  const configured = (analysis?.test ?? analysis?.twoGroup ?? analysis?.multiGroup ?? analysis?.correlation) !== undefined;
+  const configured = (analysis?.test ?? analysis?.twoGroup ?? analysis?.multiGroup ?? analysis?.correlation ?? analysis?.contingency ?? analysis?.matched) !== undefined;
   const [optionsOpen, setOptionsOpen] = useState(!configured);
   const normality = analysis ? normalityOf(analysis) : false;
   const lognormality = analysis ? lognormalityOf(analysis) : false;

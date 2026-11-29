@@ -49,7 +49,15 @@ export const GALLERY: Record<TableKind, GalleryTab[]> = {
         item('xy.bubble', 'Bubbles', 'Symbols whose area follows a second column: make the table with "Y and size".', 'xyBubble', 'xy.bubble', { bubbles: true }),
         typed('xy.volcano', 'xyVolcano', 'xy.volcano'),
         item('xy.offset', 'Offset traces', 'Several series stacked with a fixed offset and a scale bar.', 'xyOffset', 'xy.offset_traces', { offsetTraces: true }),
-        item('curve.fit', 'Points with a fitted curve', 'A fitted line with its confidence band; choose another model in the panel.', 'xyScatter', 'curve.fit', { fit: { model: 'linear', band: 'confidence' } }),
+        item('curve.fit', 'Points with a fitted line', 'A straight line (lm in R) with its confidence band.', 'xyScatter', 'curve.fit', { fit: { band: 'confidence' } }),
+      ],
+    },
+    {
+      id: 'heat',
+      label: 'Heat map',
+      items: [
+        item('heat.xy.blue', 'Blue heat map', 'Each cell of the table coloured by its value on a single-hue scale, pale to dark blue (the X column is not used). Twenty-six more gradients are in the Inspector.', 'heatmap', 'matrix.heatmap', { heatPalette: 'bs-blue' }),
+        item('heat.xy.gsea', 'GSEA heat map', 'A diverging scale, red through pale to blue, around a middle value (the X column is not used).', 'heatmap', 'matrix.heatmap', { heatPalette: 'gsea' }),
       ],
     },
   ],
@@ -92,6 +100,14 @@ export const GALLERY: Record<TableKind, GalleryTab[]> = {
         typed('ecdf', 'ecdf'),
       ],
     },
+    {
+      id: 'heat',
+      label: 'Heat map',
+      items: [
+        item('heat.col.blue', 'Blue heat map', 'Each cell of the table coloured by its value on a single-hue scale, pale to dark blue. Twenty-six more gradients are in the Inspector.', 'heatmap', 'matrix.heatmap', { heatPalette: 'bs-blue' }),
+        item('heat.col.gsea', 'GSEA heat map', 'A diverging scale, red through pale to blue, around a middle value.', 'heatmap', 'matrix.heatmap', { heatPalette: 'gsea' }),
+      ],
+    },
   ],
   grouped: [
     {
@@ -123,7 +139,7 @@ export const GALLERY: Record<TableKind, GalleryTab[]> = {
         item('heat.blue', 'Blue heat map', 'A single-hue scale, pale to dark blue, for values that are all positive. Twenty-six more gradients are in the Inspector.', 'heatmap', 'matrix.heatmap', { heatPalette: 'bs-blue' }),
         item('heat.purple', 'Purple heat map', 'A single-hue scale, pale to dark purple.', 'heatmap', 'matrix.heatmap', { heatPalette: 'bs-purple' }),
         item('heat.red', 'Red heat map', 'A single-hue scale, pale to dark red.', 'heatmap', 'matrix.heatmap', { heatPalette: 'md-red' }),
-        item('heat.gsea', 'GSEA heat map', 'A diverging scale, blue through pale to red, around a middle value.', 'heatmap', 'matrix.heatmap', { heatPalette: 'gsea' }),
+        item('heat.gsea', 'GSEA heat map', 'A diverging scale, red through pale to blue, around a middle value (blue is high).', 'heatmap', 'matrix.heatmap', { heatPalette: 'gsea' }),
       ],
     },
     {

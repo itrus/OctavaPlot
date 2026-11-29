@@ -17,7 +17,6 @@ export type AppCommandName =
   | 'new-analysis'
   | 'import-csv'
   | 'export-csv'
-  | 'fit-curve'
   | 'make-graph'
   | 'copy-results'
   | 'analysis-options'

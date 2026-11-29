@@ -10,6 +10,17 @@ import type { RInterval, RNum } from './rReply';
  * the sheet with 4 decimals and in a sentence in the style of a report (no zero before the point).
  */
 
+/** A number of a reply as a percentage (a proportion times 100), with its reason when it has none. */
+export const times100 = (x: RNum): RNum => ({ ...x, value: x.value * 100 });
+export const times100Interval = (i: RInterval): RInterval => [times100(i[0]), times100(i[1])];
+
+/** One line under the results of an analysis: what R said or what the browser left out, with the place it is about (the name of a column, or a heading). */
+export interface ResultNote {
+  id: string;
+  label: string;
+  text: string;
+}
+
 /** The significant digits offered as the precision of the numbers shown. */
 export const PRECISION_MIN = 2;
 export const PRECISION_MAX = 10;

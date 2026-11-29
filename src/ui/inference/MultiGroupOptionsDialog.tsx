@@ -11,7 +11,9 @@ import { ProcedurePicker } from './ProcedurePicker';
  * of every pair of groups and the confidence level. Run applies them (Options… at the top opens this window again), and the test
  * runs in R with them; the view runs it again whenever they change.
  */
-export function MultiGroupOptionsDialog({ test, level, display, tableName, onApply, onClose }: {
+export function MultiGroupOptionsDialog({ test, level, display, tableName, grouped = false, onApply, onClose }: {
+  /** The table is a grouped table: the series of each category are the groups. */
+  grouped?: boolean;
   test: MultiGroupTest;
   level: number;
   tableName: string;
@@ -35,7 +37,7 @@ export function MultiGroupOptionsDialog({ test, level, display, tableName, onApp
   const hasInterval = postHoc === 'tukey' || postHoc === 'games_howell';
   return (
     <Modal title="Test of three or more groups" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null}>
-      <p className="muted">Every column of {tableName} is a group; each value must be an independent unit.</p>
+      <p className="muted">{grouped ? `In each category of ${tableName} the series are the groups and their replicates the values: one test for each category (the p-values are not adjusted across the categories); each value must be an independent unit.` : `Every column of ${tableName} is a group; each value must be an independent unit.`}</p>
       <ProcedurePicker info={MULTI_GROUP_INFO} value={procedure} onChange={choose} />
       <div className="test-options">
         {procedure === 'anova' && (

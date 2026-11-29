@@ -1,3 +1,4 @@
+import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { multiGroupHeading, multiGroupInput, multiGroupRequest, multiGroupTestOf } from '../../model/inference/multiGroup';
 import { readMultiGroupReply } from '../../model/inference/multiGroupReply';
@@ -7,7 +8,7 @@ import { composeCommands, patchAnalysis, setMultiGroupTest } from '../../state/c
 import { displayPatch } from '../../model/inference/display';
 import { MultiGroupOptionsDialog } from './MultiGroupOptionsDialog';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
-import { useRRun } from './useRRun';
+import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 
 /**
@@ -15,7 +16,7 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
  * again and the results follow. The options are asked for in a window before the first run; Options… (at the top, and in the
  * Analyze menu) opens it again. The tabs and the commands are the shared RAnalysisView. Nothing of a run is stored in the project.
  */
-export function MultiGroupView({ analysisId }: { analysisId: string }) {
+export function MultiGroupView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, normality, lognormality, convention, precision } = useAnalysisBase(analysisId);
   const test = analysis ? multiGroupTestOf(analysis) : null;
 
@@ -25,24 +26,33 @@ export function MultiGroupView({ analysisId }: { analysisId: string }) {
     // The options are compared by value: multiGroupTestOf makes a new object at each render.
     [configured, test?.procedure, test?.variances, test?.postHoc, analysis?.level, normality, lognormality, input],
   );
-  const r = useRRun(request);
+  const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readMultiGroupReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);
+  // The categories of a grouped table, by the ID of their family.
+  const familyLabels = useMemo(() => Object.fromEntries((input?.families ?? []).map((f) => [f.id, f.label])), [input]);
   const left = useMemo<MultiGroupLeft>(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c])), [input]);
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok) return null;
     const reply = read.reply;
     const result = reply.results[0];
+    const grouped = reply.results.length > 1 || input?.grouped === true;
     return {
-      sheet: multiGroupSheet(reply, labels, left, convention, precision),
-      interpretation: multiGroupInterpretation(reply, labels, multiGroupHeading({ procedure: reply.procedure, variances: reply.options.variances }), precision),
-      rInput: request && table ? multiGroupRScript(request, labels, table.name) : '',
-      rOutput: result?.output ?? '',
+      sheet: multiGroupSheet(reply, labels, left, convention, precision, familyLabels),
+      interpretation: multiGroupInterpretation(reply, labels, multiGroupHeading({ procedure: reply.procedure, variances: reply.options.variances }), precision, familyLabels),
+      rInput: request && table ? multiGroupRScript(request, labels, table.name, familyLabels) : '',
+      rOutput: grouped ? reply.results.map((g) => `# ${familyLabels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n') : (result?.output ?? ''),
       banner: reply.status === 'failed' ? 'R could not test these groups. The notes below say why.' : undefined,
-      notes: result ? multiGroupNotes(result, labels, input?.empty).map((text) => ({ id: result.id, label: 'Groups', text })) : [],
+      notes: [
+        ...(input && input.skipped.length > 0 ? [{ id: 'skipped', label: 'Categories', text: `No test for ${input.skipped.join(', ')}: a category needs values in at least 2 series.` }] : []),
+        ...reply.results.flatMap((g) => multiGroupNotes(g, labels, g === result ? input?.empty : []).map((text) => ({ id: g.id, label: familyLabels[g.id] ?? 'Groups', text }))),
+      ],
     };
-  }, [read, labels, left, convention, precision, request, table, input]);
+  }, [read, labels, left, familyLabels, convention, precision, request, table, input]);
 
+  // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
+  useContentOut(onContent, content);
+  if (onContent) return null;
   if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
   if (!table || !input) return <div className="empty">The table of this test is gone.</div>;
   const openOptions = () => setOptionsOpen(true);
@@ -58,6 +68,7 @@ export function MultiGroupView({ analysisId }: { analysisId: string }) {
       dialog={
         optionsOpen && (
           <MultiGroupOptionsDialog
+            grouped={table.kind === 'grouped'}
             test={test}
             level={analysis.level}
             display={{ normality, lognormality, stars: convention, precision }}

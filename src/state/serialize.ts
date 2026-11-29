@@ -2,13 +2,12 @@ import { checkSettings } from '../model/options/settingSchema';
 import { CHART_SCHEMA, STYLE_SCHEMA } from '../model/project/chartSchema';
 import { ANNOTATION_LINE_SPACING, CHART_PX_MAX, createChart, DEFAULT_STYLE, DEFAULT_SURVIVAL, TYPE_PRESETS } from '../model/defaults';
 import { LABEL_DECIMALS_LIMITS, LABEL_FONT_LIMITS, LABEL_OFFSET_LIMITS } from '../model/options/pointLabelOptions';
-import { CHART_TYPES, chartTypeInfo } from '../model/graph/chartTypes';
+import { CHART_TYPES, chartTypeSuits } from '../model/graph/chartTypes';
 import { defaultChartTypeFor } from '../model/graph/chartGallery';
 import { sanitizeFillKeys } from '../model/graph/fill';
 import { LINE_STYLE_VALUES, sanitizeAxis } from '../model/graph/axis';
 import { DEFAULT_PALETTE_ID, paletteById } from '../model/graph/palettes';
 import { analysisTypeInfo } from '../model/project/analysis';
-import { FIT_MODEL_IDS, sanitizeDegree } from '../model/options/fitOptions';
 import { sanitizeLayerStyles } from '../model/graph/layers';
 import { sanitizeLegendLayout, withoutLegendLayout } from '../model/graph/legendEntries';
 import { FONT_FAMILIES, sanitizeLook, SYMBOL_SHAPES } from '../model/graph/look';
@@ -26,7 +25,10 @@ import { DEFAULT_ONE_SAMPLE_TEST } from '../model/inference/oneSample';
 import { DEFAULT_TWO_GROUP_TEST } from '../model/inference/twoGroup';
 import { DEFAULT_MULTI_GROUP_TEST, MULTI_GROUP_INFO } from '../model/inference/multiGroup';
 import { DEFAULT_CORRELATION_TEST } from '../model/inference/correlation';
-import type { Analysis, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
+import { DEFAULT_CONTINGENCY_TEST } from '../model/inference/contingency/contingency';
+import { hasResultTexts } from '../model/project/layoutResults';
+import { DEFAULT_MATCHED_TEST } from '../model/inference/matched';
+import type { Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
 import { isHex } from '../model/sanitize';
 import { isPrecision } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
@@ -44,9 +46,19 @@ export function stringifyProject(project: Project): string {
   return writeProject(project, { format: FORMAT, version: VERSION });
 }
 
-/** The normality and lognormality tests and the asterisks of an analysis calculated by R; a value that cannot be read is dropped (the default applies), with a note. */
-function parseDisplayOptions(o: Obj, path: string, notes: string[]): Pick<Analysis, 'normality' | 'lognormality' | 'stars' | 'precision' | 'geometric'> {
-  const out: Pick<Analysis, 'normality' | 'lognormality' | 'stars' | 'precision' | 'geometric'> = {};
+/**
+ * The normality and lognormality tests and the asterisks of an analysis calculated by R, and the result kept from its last run (the request
+ * and R's reply); a value that cannot be read is dropped (the default applies, a result is calculated again), with a note.
+ */
+function parseDisplayOptions(o: Obj, path: string, notes: string[]): Pick<Analysis, 'normality' | 'lognormality' | 'stars' | 'precision' | 'geometric' | 'result'> {
+  const out: Pick<Analysis, 'normality' | 'lognormality' | 'stars' | 'precision' | 'geometric' | 'result'> = {};
+  if (o.result !== undefined) {
+    const r = o.result;
+    // The key is the request as JSON text (an object) and the reply an object: anything else is not a result of R.
+    const requestOk = isObj(r) && typeof r.key === 'string' && (() => { try { return isObj(JSON.parse(r.key as string)); } catch { return false; } })();
+    if (isObj(r) && requestOk && isObj(r.reply)) out.result = { key: r.key as string, reply: r.reply };
+    else notes.push(`${path}.result could not be read and was dropped; the analysis is calculated again.`);
+  }
   if (o.geometric !== undefined) {
     if (typeof o.geometric === 'boolean') out.geometric = o.geometric;
     else notes.push(`${path}.geometric had an invalid value and was reset to the default.`);
@@ -110,6 +122,8 @@ function parseTwoGroupTest(raw: unknown, path: string, notes: string[]): TwoGrou
     variances: r.variances === undefined && typeof r.equalVariance === 'boolean' ? (r.equalVariance ? 'student' : 'welch') : pick('variances', oneOf<TwoGroupTest['variances']>('welch', 'student', 'levene')),
     hedges: pick('hedges', isBoolean),
     sides: pick('sides', isSides),
+    // Holm over the categories of a grouped table; an older file may have it for a column table, where it changes nothing.
+    adjust: pick('adjust', isAdjust),
   };
 }
 
@@ -122,6 +136,30 @@ function parseCorrelationTest(raw: unknown, path: string, notes: string[]): Corr
     adjust: pick('adjust', isAdjust),
     pairs: pick('pairs', oneOf<CorrelationTest['pairs']>('xy', 'all')),
   };
+}
+
+/** The settings of an analysis of matched binary outcomes; a setting that cannot be read takes its default, with a note. */
+function parseMatchedTest(raw: unknown, path: string, notes: string[]): MatchedTest {
+  const { pick } = testReader(raw, DEFAULT_MATCHED_TEST, path, notes);
+  return {
+    procedure: pick('procedure', oneOf<MatchedTest['procedure']>('mcnemar', 'cochran_q')),
+    test: pick('test', oneOf<MatchedTest['test']>('chisq', 'exact')),
+  };
+}
+
+/** The settings of a contingency analysis; a setting that cannot be read takes its default, with a note (a response that is not an ID is left out). */
+function parseContingencyTest(raw: unknown, path: string, notes: string[]): ContingencyTest {
+  const { r, pick } = testReader(raw, DEFAULT_CONTINGENCY_TEST, path, notes);
+  const out: ContingencyTest = {
+    procedure: pick('procedure', oneOf<ContingencyTest['procedure']>('response_rate', 'two_by_two', 'table_test', 'proportion_trend')),
+    interval: pick('interval', oneOf<ContingencyTest['interval']>('clopper_pearson', 'wilson', 'agresti_coull')),
+    comparison: pick('comparison', oneOf<ContingencyTest['comparison']>('fisher', 'chisq')),
+  };
+  if (r.response !== undefined) {
+    if (typeof r.response === 'string' && r.response !== '') out.response = r.response;
+    else notes.push(`${path}.response had an invalid value and was left out (the first row is the response).`);
+  }
+  return out;
 }
 
 /** The settings of a test of three or more groups; a setting that cannot be read takes its default, with a note (a post-test the procedure does not allow too). */
@@ -563,8 +601,14 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
     if (id === '') fail(`${ap}.id`, 'must not be empty');
     if (analysisIds.has(id)) fail(`${ap}.id`, 'is duplicated');
     analysisIds.add(id);
-    if (o.kind !== 'descriptive' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation') fail(`${ap}.kind`, 'must be descriptive, curvefit, survival, onesample, twogroup, multigroup or correlation');
-    const kind = o.kind;
+    if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency or matched (curvefit and survival are read from older files)');
+    // Files written before 29 November 2026 may hold curve fits (now a linear regression: the straight line of lm in R) and survival summaries (no longer an analysis).
+    if (o.kind === 'survival') {
+      notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Survival summary'}") was a survival summary, which is no longer an analysis, and was dropped.`);
+      return;
+    }
+    if (o.kind === 'curvefit' && o.model !== undefined && o.model !== 'linear') notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Curve fit'}") was a fit of the model "${String(o.model)}"; curve fits are now a linear regression (a straight line, calculated by R), so it was read as one.`);
+    const kind: AnalysisKind = o.kind === 'curvefit' ? 'regression' : o.kind;
     const dataTableId = str(o.dataTableId, `${ap}.dataTableId`);
     const table = dataTables.find((t) => t.id === dataTableId);
     if (!table) {
@@ -578,18 +622,18 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
     }
     const name = typeof o.name === 'string' && o.name !== '' ? o.name : analysisTypeInfo(kind).label;
     const highlight = highlightOf(o.highlight);
-    if (kind === 'descriptive' || kind === 'survival') {
-      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...(kind === 'descriptive' ? parseDisplayOptions(o, ap, notes) : {}) });
+    if (kind === 'descriptive') {
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes) });
       return;
     }
     if (kind === 'onesample') {
-      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for a one-sample test');
+      if (table.kind !== 'column' && table.kind !== 'grouped') fail(`${ap}.dataTableId`, 'must be a column table (or a grouped table) for a one-sample test');
       // A test without settings has not been run yet: its view asks for them.
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.test === undefined ? {} : { test: parseOneSampleTest(o.test, `${ap}.test`, notes) }) });
       return;
     }
     if (kind === 'twogroup') {
-      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for a test of two groups');
+      if (table.kind !== 'column' && table.kind !== 'grouped') fail(`${ap}.dataTableId`, 'must be a column table (or a grouped table) for a test of two groups');
       // A test without settings has not been run yet: its view asks for them.
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.twoGroup === undefined ? {} : { twoGroup: parseTwoGroupTest(o.twoGroup, `${ap}.twoGroup`, notes) }) });
       return;
@@ -600,17 +644,27 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.correlation === undefined ? {} : { correlation: parseCorrelationTest(o.correlation, `${ap}.correlation`, notes) }) });
       return;
     }
+    if (kind === 'matched') {
+      if (table.kind !== 'column' && table.kind !== 'contingency') fail(`${ap}.dataTableId`, 'must be a column table (or a contingency table of pair counts) for matched binary outcomes');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.matched === undefined ? {} : { matched: parseMatchedTest(o.matched, `${ap}.matched`, notes) }) });
+      return;
+    }
+    if (kind === 'contingency') {
+      if (table.kind !== 'contingency') fail(`${ap}.dataTableId`, 'must be a contingency table for a contingency analysis');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.contingency === undefined ? {} : { contingency: parseContingencyTest(o.contingency, `${ap}.contingency`, notes) }) });
+      return;
+    }
     if (kind === 'multigroup') {
-      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for a test of three or more groups');
+      if (table.kind !== 'column' && table.kind !== 'grouped') fail(`${ap}.dataTableId`, 'must be a column table (or a grouped table) for a test of three or more groups');
       // A test without settings has not been run yet: its view asks for them.
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.multiGroup === undefined ? {} : { multiGroup: parseMultiGroupTest(o.multiGroup, `${ap}.multiGroup`, notes) }) });
       return;
     }
-    // A curve fit applies to an XY table and names one of the models.
-    const model = FIT_MODEL_IDS.find((m) => m === o.model);
-    if (!model) fail(`${ap}.model`, `must be one of ${FIT_MODEL_IDS.join(', ')}`);
-    if (table.kind !== 'xy') fail(`${ap}.dataTableId`, 'must be an XY table for a curve fit');
-    analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, model, degree: sanitizeDegree(o.degree, 2) });
+    // A linear regression applies to an XY table; its result, when there is one, is read like the other analyses'.
+    if (table.kind !== 'xy') fail(`${ap}.dataTableId`, 'must be an XY table for a linear regression');
+    analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...(o.kind === 'regression' ? { ...parseDisplayOptions(o, ap, notes) } : {}) });
   });
   migrateRead({ dataTables, charts }, notes);
   // A link refers to another graph: one to a graph that is missing, to itself, or round in a circle back to itself is dropped.
@@ -637,23 +691,31 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
     const o = obj(l, lp);
     const id = str(o.id, `${lp}.id`);
     const made = sanitizeLayout(o, defaultLayout(id, typeof o.name === 'string' && o.name.trim() !== '' ? o.name.trim() : 'Layout', { showTitle: false }));
+    // A part of an analysis on the page is kept when its analysis exists and has such parts; otherwise it is dropped and its panel emptied.
+    const keptResults = (made.results ?? []).filter((r, ri) => {
+      const a = analyses.find((x) => x.id === r.analysisId);
+      if (a && hasResultTexts(a.kind)) return true;
+      notes.push(`${lp}.results[${ri}] was a part of an analysis that is missing or has no such parts and was dropped.`);
+      return false;
+    });
+    const resultIds = new Set(keptResults.map((r) => r.id));
     const panels = made.panels.map((pid, pi) => {
-      if (pid === null || chartIds.has(pid)) return pid;
+      if (pid === null || chartIds.has(pid) || resultIds.has(pid)) return pid;
       notes.push(`${lp}.panels[${pi}] referred to a graph that is missing and was emptied.`);
       return null;
     });
     // The texts of the page are checked as a graph's are; a page has no axes, so a text is always placed on the page.
     const annotations = cleanAnnotations(o.annotations, `${lp}.annotations`, notes).map(({ anchor: _a, x: _x, y: _y, ...rest }) => rest);
     const drawings = cleanDrawings(o.drawings, `${lp}.drawings`, notes, true);
-    const { annotations: _raw, drawings: _rawDrawings, ...withoutTexts } = made;
-    return { ...withoutTexts, panels, ...(annotations.length > 0 ? { annotations } : {}), ...(drawings.length > 0 ? { drawings } : {}) };
+    const { annotations: _raw, drawings: _rawDrawings, results: _rawResults, ...withoutTexts } = made;
+    return { ...withoutTexts, panels, ...(keptResults.length > 0 ? { results: keptResults } : {}), ...(annotations.length > 0 ? { annotations } : {}), ...(drawings.length > 0 ? { drawings } : {}) };
   });
   if (new Set(layouts.map((l) => l.id)).size !== layouts.length) fail('project.layouts', 'has two layouts with the same ID');
   // A chart type that does not suit its table's type (a hand-edited file) is switched to the table's default chart
   // type, so a graph is never drawn with the wrong reading of the columns.
   for (const [ci, c] of charts.entries()) {
     const kind = dataTables.find((t) => t.id === c.dataTableId)?.kind ?? 'column';
-    if (chartTypeInfo(c.type)?.tableKind !== kind) {
+    if (!chartTypeSuits(c.type, kind)) {
       const fixed = defaultChartTypeFor(kind);
       notes.push(`project.charts[${ci}].type ("${c.name}") was a ${c.type} chart of a ${kind} table; it was changed to ${fixed}.`);
       c.type = fixed;

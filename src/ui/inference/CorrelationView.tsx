@@ -1,3 +1,4 @@
+import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { correlationInput, correlationRequest, correlationTestOf } from '../../model/inference/correlation';
 import { readCorrelationReply } from '../../model/inference/correlationReply';
@@ -7,7 +8,7 @@ import { composeCommands, patchAnalysis, setCorrelationTest } from '../../state/
 import { displayPatch } from '../../model/inference/display';
 import { CorrelationOptionsDialog } from './CorrelationOptionsDialog';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
-import { useRRun } from './useRRun';
+import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 
 /**
@@ -16,7 +17,7 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
  * Options… (at the top, and in the Analyze menu) opens it again. The tabs and the commands are the shared RAnalysisView.
  * Nothing of a run is stored in the project.
  */
-export function CorrelationView({ analysisId }: { analysisId: string }) {
+export function CorrelationView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, normality, lognormality, convention, precision } = useAnalysisBase(analysisId);
   const test = analysis ? correlationTestOf(analysis) : null;
 
@@ -26,7 +27,7 @@ export function CorrelationView({ analysisId }: { analysisId: string }) {
     () => (configured && test && input && analysis ? correlationRequest(test, analysis.level, input) : null),
     [configured, test?.method, test?.sides, test?.adjust, analysis?.level, input],
   );
-  const r = useRRun(request);
+  const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readCorrelationReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries([...(input?.series ?? []), ...(input?.variables ?? [])].map((s) => [s.id, s.label])), [input]);
   const left = useMemo<CorrelationLeft>(() => Object.fromEntries((input?.series ?? []).map((s) => [s.id, s])), [input]);
@@ -47,6 +48,9 @@ export function CorrelationView({ analysisId }: { analysisId: string }) {
     };
   }, [read, labels, left, convention, precision, request, table, input]);
 
+  // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
+  useContentOut(onContent, content);
+  if (onContent) return null;
   if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
   if (!table || !input) return <div className="empty">The table of this correlation is gone.</div>;
   const openOptions = () => setOptionsOpen(true);

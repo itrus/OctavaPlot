@@ -1,3 +1,4 @@
+import { pruneResults, sanitizeResults } from './layoutResults';
 import { mmToPt, ptToMm } from '../units';
 import { highlightOf } from './highlight';
 import type { FrameMm, Layout, LayoutArrangement, LayoutLegend, PageOrientation, PanelLabelStyle, PlotMargins } from '../types';
@@ -188,6 +189,9 @@ export interface Arranged {
 
 const fitFactor = (r: Rect, s: { widthPt: number; heightPt: number }): number => Math.min(r.w / s.widthPt, r.h / s.heightPt);
 
+/** Whether the page has a panel that holds a part of an analysis: then its graphs stand at the top of their panels instead of in the middle. */
+const holdsResults = (layout: Pick<Layout, 'results'>): boolean => (layout.results ?? []).length > 0;
+
 /** Where each graph goes on the page and at what scale; `sizes[i]` is the natural size of the graph in slot i. */
 export function arrangeLayout(layout: Layout, sizes: readonly NaturalSize[], band: LegendBand | null = null): Arranged {
   const frame = pageFrame(layout, band);
@@ -200,6 +204,7 @@ export function arrangeLayout(layout: Layout, sizes: readonly NaturalSize[], ban
   const sc = layout.scaling;
   // The two slots of an inset differ in size on purpose: matching the smallest would draw the large graph as small as the inset, so each fits its own slot.
   const common = layout.arrangement.kind === 'inset' && (sc.mode === 'smallest' || sc.mode === 'largest') ? null : sc.mode === 'percent' ? Math.min(PERCENT_MAX, Math.max(PERCENT_MIN, sc.percent)) / 100 : sc.mode === 'smallest' && placed.length > 0 ? Math.min(...placed) : sc.mode === 'largest' && placed.length > 0 ? Math.max(...placed) : null;
+  const top = holdsResults(layout);
   const placements = rects.map((rect, slot): Placement => {
     const size = sizes[slot];
     const label = panelLabel(layout.labelStyle, slot);
@@ -207,7 +212,8 @@ export function arrangeLayout(layout: Layout, sizes: readonly NaturalSize[], ban
     const factor = common ?? fits[slot] ?? 1;
     const [w, h] = [size.widthPt * factor, size.heightPt * factor];
     // A graph larger than its slot (a chosen percentage) is clipped to the slot, not drawn over its neighbours.
-    return { slot, rect, graph: { x: rect.x + (rect.w - w) / 2, y: rect.y + (rect.h - h) / 2, w, h }, factor, label };
+    // Graphs are centred in their panels; on a page that holds parts of analyses they stand at the top, like the text beside them.
+    return { slot, rect, graph: { x: rect.x + (rect.w - w) / 2, y: top ? rect.y : rect.y + (rect.h - h) / 2, w, h }, factor, label };
   });
   return { frame, placements, commonFactor: common };
 }
@@ -220,7 +226,7 @@ export function arrangeLayout(layout: Layout, sizes: readonly NaturalSize[], ban
  * gets the least margins, in pt of the graph, that bring its plot to the shared edges: never less than its own, so its labels
  * keep their room. `floors[i]` is null where nothing changes. Insets and free frames are returned as they are.
  */
-export function alignAxes(layout: Pick<Layout, 'arrangement'>, arranged: Arranged, margins: ReadonlyArray<PlotMargins | null>): { arranged: Arranged; floors: Array<PlotMargins | null> } {
+export function alignAxes(layout: Pick<Layout, 'arrangement' | 'results'>, arranged: Arranged, margins: ReadonlyArray<PlotMargins | null>): { arranged: Arranged; floors: Array<PlotMargins | null> } {
   const a = layout.arrangement;
   const floors: Array<PlotMargins | null> = arranged.placements.map(() => null);
   if (a.kind !== 'grid') return { arranged, floors };
@@ -235,7 +241,8 @@ export function alignAxes(layout: Pick<Layout, 'arrangement'>, arranged: Arrange
       if (slots.length < 2) continue;
       const rect = placements[slots[0]].rect;
       const largest = Math.max(...slots.map((s) => placements[s].graph![size]));
-      const origin = rect[pos] + (rect[size] - largest) / 2;
+      // The rows of a page that holds results start at the top of the panels (see arrangeLayout).
+      const origin = pos === 'y' && holdsResults(layout) ? rect.y : rect[pos] + (rect[size] - largest) / 2;
       // Page pt per graph pt: the graph's scale on the page.
       const scale = (s: number) => placements[s].factor;
       const from = Math.max(...slots.map((s) => origin + margins[s]![start] * scale(s)));
@@ -309,7 +316,8 @@ export function sanitizeLayout(raw: Partial<Record<keyof Layout, unknown>>, base
   const annotations = 'annotations' in raw ? (Array.isArray(raw.annotations) ? (raw.annotations as Layout['annotations']) : undefined) : base.annotations;
   const highlight = 'highlight' in raw ? highlightOf(raw.highlight) : base.highlight;
   const drawings = 'drawings' in raw ? (Array.isArray(raw.drawings) ? (raw.drawings as Layout['drawings']) : undefined) : base.drawings;
-  return {
+  const results = 'results' in raw ? sanitizeResults(raw.results) : base.results;
+  return pruneResults({
     id: base.id,
     name: typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : base.name,
     ...(highlight ? { highlight } : {}),
@@ -329,7 +337,9 @@ export function sanitizeLayout(raw: Partial<Record<keyof Layout, unknown>>, base
     ...(annotations && annotations.length > 0 ? { annotations } : {}),
     // Shapes and lines on the page, likewise checked where a file is read.
     ...(drawings && drawings.length > 0 ? { drawings } : {}),
-  };
+    // Parts of analyses held by panels; one that no panel holds is dropped.
+    ...(results && results.length > 0 ? { results } : {}),
+  });
 }
 
 /** A new layout with the defaults (landscape, white, a title on top, panels lettered A B C, equal scaling). */

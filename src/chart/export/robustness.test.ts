@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHART_TYPES, supportsHorizontal } from '../../model/graph/chartTypes';
 import { createChart, createColumnTable, createContingencyTable, createGroupedTable, createSurvivalTable, createXyTable } from '../../model/defaults';
-import { NO_FIT_SETTINGS } from '../../model/options/fitOptions';
-import { FIT_MODELS } from '../../stats/fitModels';
+import { recordedFit } from '../../testing/lmFit';
 import type { Chart, DataTable, FitSettings, TableKind } from '../../model/types';
 import { buildAnyModel } from '../anyModel';
 import { chartToSvgString } from './export';
@@ -96,17 +95,17 @@ describe('every chart type with the axis settings switched on', () => {
   }
 });
 
-describe('every fitted curve with awkward data', () => {
+describe('the fitted line with awkward data', () => {
   const xyTypes = CHART_TYPES.filter((i) => i.tableKind === 'xy');
   for (const info of xyTypes) {
-    for (const m of FIT_MODELS) {
+    {
       for (const s of SCENARIOS) {
-        it(`${info.type}: ${m.id}, ${s.name}`, () => {
+        it(`${info.type}: ${s.name}`, () => {
           const table = withScenario(TABLES.xy(), s);
-          const fit: FitSettings = { ...NO_FIT_SETTINGS, model: m.id, degree: 6, band: 'prediction', extend: true, showParameters: true };
+          const fit: FitSettings = recordedFit(table, { band: 'prediction', extend: true, showParameters: true });
           const chart = createChart(table.id, undefined, info.type);
-          check(chart, table, `${info.type} / ${m.id} / ${s.name}`, fit);
-          check({ ...chart, xAxis: { ...chart.xAxis, scale: 'log10' }, yAxis: { ...chart.yAxis, scale: 'log10' } }, table, `${info.type} / ${m.id} / ${s.name} / log`, fit);
+          check(chart, table, `${info.type} / ${s.name}`, fit);
+          check({ ...chart, xAxis: { ...chart.xAxis, scale: 'log10' }, yAxis: { ...chart.yAxis, scale: 'log10' } }, table, `${info.type} / ${s.name} / log`, fit);
         });
       }
     }

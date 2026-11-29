@@ -120,11 +120,91 @@ export const IncludeIcon = () => (
   </Icon>
 );
 
-/** Axes with a curve: fit a curve. */
-export const FitCurveIcon = () => (
+/** Two bars of different height with a bracket and a star over them: the tests of groups. */
+const TestGroupsIcon = () => (
+  <Icon>
+    <path d="M2 14h12" />
+    <path d="M3 14V9.5h3.2V14M9.8 14V6.5H13V14" />
+    <path d="M4.6 7.4V4.4h6.8v1.2" />
+    <path d="M8 .9v2M7 1.9h2" />
+  </Icon>
+);
+
+/** One bar against a dashed line: the test of one sample against a value. */
+const OneSampleIcon = () => (
+  <Icon>
+    <path d="M2 14h12" />
+    <path d="M5.8 14V7.5h4.4V14" />
+    <path d="M2 4.6h12" strokeDasharray="1.8 1.6" />
+  </Icon>
+);
+
+/** Two bars: the test of two groups. */
+const TwoGroupsIcon = () => (
+  <Icon>
+    <path d="M2 14h12" />
+    <path d="M3.2 14V6.8h3.4V14M9.4 14V9.6h3.4V14" />
+  </Icon>
+);
+
+/** Three bars: the test of three or more groups. */
+const ManyGroupsIcon = () => (
+  <Icon>
+    <path d="M2 14h12" />
+    <path d="M2.6 14V8.2h2.6V14M6.7 14V4.6h2.6V14M10.8 14V9.8h2.6V14" />
+  </Icon>
+);
+
+/** A box with its median and whiskers: descriptive statistics (the quartiles, the median and the range). */
+const DescriptiveIcon = () => (
+  <Icon>
+    <rect x="4.5" y="5" width="7" height="6" rx=".6" />
+    <path d="M4.5 8h7M8 5V2.2M8 11v2.8M6 2.2h4M6 13.8h4" />
+  </Icon>
+);
+
+/** Axes with points along a rising line: a correlation. */
+const CorrelationIcon = () => (
   <Icon>
     <path d="M2.5 2.5v11h11" />
-    <path d="M4.5 11c2-.2 3-2 4-4s2-3 3.5-3.2" />
+    <path d="M4.2 11.6l7.6-6.6" />
+    <circle cx="5" cy="10.2" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="7.2" cy="9.4" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="8.6" cy="6.6" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="11.2" cy="6.2" r=".9" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** Pairs of points joined from one side to the other: matched outcomes. */
+const MatchedIcon = () => (
+  <Icon>
+    <path d="M3.5 2.5v11M12.5 2.5v11" strokeOpacity=".45" />
+    <path d="M3.5 5l9 6M3.5 10l9-3.6M3.5 12l9-8" />
+    <circle cx="3.5" cy="5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="3.5" cy="10" r="1" fill="currentColor" stroke="none" />
+    <circle cx="3.5" cy="12" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12.5" cy="11" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12.5" cy="6.4" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12.5" cy="4" r="1" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** A table of two rows and two columns: the analyses of counts. */
+const ContingencyIcon = () => (
+  <Icon>
+    <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+    <path d="M8 2.5v11M2.5 8h11" />
+  </Icon>
+);
+
+/** Axes with a straight line through points: a linear regression. */
+export const RegressionIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" />
+    <path d="M4.5 11.5L12.5 4.5" />
+    <circle cx="6" cy="9" r=".9" />
+    <circle cx="8.5" cy="8.6" r=".9" />
+    <circle cx="11" cy="5.6" r=".9" />
   </Icon>
 );
 
@@ -257,4 +337,21 @@ export const LAYOUT_PAGE_ICONS: Record<'page' | 'panels' | 'graphs' | 'legend' |
   legend: LegendPageIcon,
   notes: NotesPageIcon,
   export: ExportIcon,
+};
+
+/** The icon of each entry of the Analyze menu and of the New analysis window, by the ID of the entry (see model/project/analysis.ts). */
+export const ANALYSIS_ICONS: Readonly<Record<string, () => ReactNode>> = {
+  descriptive: DescriptiveIcon,
+  groups: TestGroupsIcon,
+  correlation: CorrelationIcon,
+  matched: MatchedIcon,
+  contingency: ContingencyIcon,
+  regression: RegressionIcon,
+};
+
+/** The icons of the three tests of groups, chosen under "Tests of groups": one, two and three bars. */
+export const GROUP_TEST_ICONS: Readonly<Record<string, () => ReactNode>> = {
+  onesample: OneSampleIcon,
+  twogroup: TwoGroupsIcon,
+  multigroup: ManyGroupsIcon,
 };

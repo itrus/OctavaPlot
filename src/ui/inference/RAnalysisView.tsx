@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { Interpretation } from '../../model/inference/methods';
 import { interpretationText } from '../../model/inference/methods';
 import type { Sheet } from '../../model/project/resultSheet';
@@ -36,7 +36,7 @@ interface Props {
   /** Shown instead of the results when there is nothing to run (a refusal, options not chosen yet, no column). */
   blocked?: ReactNode;
   /** The state of the run in R and the results read from its reply (null until there is one). */
-  run: RRunState & { retry: () => void };
+  run: RRunState & { retry: () => void; recalculate?: () => void };
   readError?: string;
   content: RContent | null;
   onOptions: () => void;
@@ -71,14 +71,34 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
       : [selection.hasSelection ? selection.selectedText() : sheetText(content.sheet, '\t'), 'Results copied to the clipboard.'];
     setStatus((await copyText(text)) ? done : 'The browser did not allow copying to the clipboard.');
   };
+  // Ctrl+C anywhere in the analysis: what is selected is copied as the browser or the sheet does it; with nothing selected the whole tab is
+  // copied, as Copy does. Ctrl+A on a text tab selects the text of the tab (the sheet has its own selection of cells, on the Results tab only).
+  const selectedTextOnPage = () => !(window.getSelection()?.isCollapsed ?? true);
+  const onScrollerKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (tab === 'results') {
+      selection.onKeyDown(e);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      window.getSelection()?.selectAllChildren(e.currentTarget);
+    }
+  };
+  const onViewKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'c' || e.altKey || e.shiftKey) return;
+    // Text the user selected is copied by the browser; cells selected on the Results tab by Copy (from the sheet itself, which has already prevented the default; from the tab bar, here).
+    if (!(tab === 'results' && selection.hasSelection) && selectedTextOnPage()) return;
+    e.preventDefault();
+    void copy();
+  };
   useCommand('export-csv', exportCsv);
   useCommand('copy-results', () => void copy());
   useCommand('analysis-options', onOptions);
 
   return (
-    <div className="analysis-view">
-      <ResultTabBar tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} />
-      <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={selection.onKeyDown} onCopy={selection.onCopy} onMouseUp={selection.release} onMouseLeave={selection.release}>
+    <div className="analysis-view" onKeyDown={onViewKey}>
+      <ResultTabBar tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} onRecalculate={run.recalculate} />
+      <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={onScrollerKey} onCopy={tab === 'results' ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (
           blocked
         ) : run.status === 'error' ? (

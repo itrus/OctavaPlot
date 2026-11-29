@@ -19,6 +19,7 @@ import { annotationNotices, annotationPlacer } from './shared/scene/annotationPl
 import { visibleAnnotations } from './shared/scene/annotations';
 import { referenceLineNotices, referenceLinesOf, regionNotices, regionsOf } from './shared/scene/referenceLines';
 import { buildXyModel, type XyModel } from './xy/xyModel';
+import { fitKey } from '../model/options/fitOptions';
 
 /**
  * The model of a chart, tagged with the family that decides how it is drawn and which inspector edits it. `shown` is the chart as it is
@@ -32,18 +33,10 @@ export type AnyModel = (
   | { family: 'heatmap'; model: HeatModel }
 ) & { shown?: Chart };
 
-/**
- * With `deferFits` (the screen) a fit that takes long is made in a worker and the model is built without it, with `fitsPending` above 0,
- * until it is done. Without (export, thumbnails of a layout) every fit is final when the model is built.
- */
-interface BuildOptions {
-  deferFits?: boolean;
-}
-
-export function buildAnyModel(written: Chart, table: DataTable, fit?: FitSettings, options: BuildOptions = {}): AnyModel {
+export function buildAnyModel(written: Chart, table: DataTable, fit?: FitSettings): AnyModel {
   // The results written into texts and lines are filled in first: the model and the drawing are made from the chart as it reads then.
   const { chart, notices } = resolveChartTokens(written, table);
-  const built = buildAnyModelUnchecked(chart, table, fit, options);
+  const built = buildAnyModelUnchecked(chart, table, fit);
   built.model.warnings.push(...notices);
   if (chart.referenceLines.length > 0) built.model.warnings.push(...referenceLineNotices(referenceLinesOf(chart, built)));
   if (chart.regions.length > 0) built.model.warnings.push(...regionNotices(regionsOf(chart, built).skipped));
@@ -55,11 +48,11 @@ export function buildAnyModel(written: Chart, table: DataTable, fit?: FitSetting
   return chart === written ? built : { ...built, shown: chart };
 }
 
-function buildAnyModelUnchecked(chart: Chart, table: DataTable, fit: FitSettings | undefined, options: BuildOptions): AnyModel {
+function buildAnyModelUnchecked(chart: Chart, table: DataTable, fit: FitSettings | undefined): AnyModel {
   const family = chartFamily(chart.type);
   switch (family) {
     case 'xy':
-      return { family, model: buildXyModel(chart, table, fit, options) };
+      return { family, model: buildXyModel(chart, table, fit) };
     case 'survival':
       return { family, model: buildSurvivalModel(chart, table) };
     case 'grouped':
@@ -78,7 +71,7 @@ function buildAnyModelUnchecked(chart: Chart, table: DataTable, fit: FitSettings
 /** How many dots the model draws, where the preview may simplify them (see shared/scene/denseDots.ts); 0 for the families that do not. */
 export const previewDotCount = (any: AnyModel, chart: Chart): number => (any.family === 'column' ? drawnDotCount(chart, any.model) : 0);
 
-/** How many fits the model waits for (only an XY chart has fits). */
+/** How many lines the model waits for R to calculate (only an XY chart has them). */
 export const fitsPendingOf = (any: AnyModel): number => (any.family === 'xy' ? (any.model.fitsPending ?? 0) : 0);
 
 const modelCache = new WeakMap<Chart, WeakMap<DataTable, Map<string, AnyModel>>>();
@@ -88,17 +81,16 @@ const modelCache = new WeakMap<Chart, WeakMap<DataTable, Map<string, AnyModel>>>
  * the drawing and the inspector share it. Projects are immutable, so an edit gives new chart or table objects and the old
  * entry is simply never found again (and is collected with them).
  */
-export function buildAnyModelCached(chart: Chart, table: DataTable, fit?: FitSettings, options: BuildOptions = {}): AnyModel {
+export function buildAnyModelCached(chart: Chart, table: DataTable, fit?: FitSettings): AnyModel {
   let byTable = modelCache.get(chart);
   if (!byTable) modelCache.set(chart, (byTable = new WeakMap()));
   let byFit = byTable.get(table);
   if (!byFit) byTable.set(table, (byFit = new Map()));
-  const key = (options.deferFits ? 'deferred:' : '') + (fit ? JSON.stringify(fit) : '');
+  const key = fitKey(fit);
   let model = byFit.get(key);
   if (!model) {
-    model = buildAnyModel(chart, table, fit, options);
-    // A model waiting for a fit is not kept: it is built again when the fit is done (the fit itself is kept by its identity).
-    if (!fitsPendingOf(model)) byFit.set(key, model);
+    model = buildAnyModel(chart, table, fit);
+    byFit.set(key, model);
   }
   return model;
 }

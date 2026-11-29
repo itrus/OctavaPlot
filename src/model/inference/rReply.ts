@@ -50,7 +50,7 @@ interface RAdjustment {
 export const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 export const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 /** R writes a vector of one string as a string and an empty one as []: both are read as a list. */
-const strings = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+export const strings = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 export class ShapeError extends Error {}
 export const need = <T>(v: T | undefined, what: string): T => {

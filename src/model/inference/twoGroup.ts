@@ -1,5 +1,6 @@
 import type { Analysis, DataTable, Id, TestSides, TwoGroupProcedure, TwoGroupTest } from '../types';
 import { scanColumn } from './columns';
+import { groupedAsColumns } from './groupedGroups';
 import { STATS_PROTOCOL } from './rReply';
 
 /**
@@ -13,7 +14,7 @@ import { STATS_PROTOCOL } from './rReply';
  */
 
 
-export const DEFAULT_TWO_GROUP_TEST: TwoGroupTest = { procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two' };
+export const DEFAULT_TWO_GROUP_TEST: TwoGroupTest = { procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two', adjust: 'none' };
 
 /** The procedures, with the rstatix function that runs each (it calls R's own stats function). */
 export const TWO_GROUP_INFO: Record<TwoGroupProcedure, { label: string; about: string; rstatix: string; stats: string }> = {
@@ -52,30 +53,61 @@ export interface TwoGroupComparison {
 
 export interface TwoGroupInput {
   columns: TwoGroupColumn[];
-  /** The names of the columns after the first two, which are not compared. */
+  /** The comparisons, as the indexes in `columns` of the first and the second group: the first two columns of a column table; the first two series of each category of a grouped table. */
+  pairs: Array<[number, number]>;
+  /** What is not compared, in words for a note under the results; absent when everything is. */
+  unusedNote?: string;
+  /** The names of the columns that are not compared. */
   unused: string[];
   /** Why this table cannot be compared; null when it can. */
   refusal: string | null;
 }
 
-export function twoGroupInput(table: DataTable): TwoGroupInput {
-  if (table.kind !== 'column') {
-    return { columns: [], unused: [], refusal: 'A test of two groups needs a column table: each column holds the values of one group.' };
-  }
-  const columns = table.groups.map((g): TwoGroupColumn => {
+const columnsOfTable = (table: DataTable): TwoGroupColumn[] =>
+  table.groups.map((g): TwoGroupColumn => {
     const { cells, missing, excluded } = scanColumn(g);
     return { id: g.id, label: g.name, cells, missing, excluded };
   });
+
+export function twoGroupInput(source: DataTable): TwoGroupInput {
+  if (source.kind === 'grouped') {
+    // A comparison of the first two series in each category.
+    const g = groupedAsColumns(source);
+    if (g.refusal || !g.table) return { columns: [], pairs: [], unused: [], refusal: g.refusal ?? 'This grouped table cannot be compared.' };
+    const columns = columnsOfTable(g.table);
+    const per = g.series.length;
+    if (per < 2) return { columns, pairs: [], unused: [], refusal: 'A test of two groups of a grouped table needs at least 2 series: the first two are compared in each category.' };
+    const has = (c: TwoGroupColumn) => c.cells.some((v) => v !== null);
+    const pairs: Array<[number, number]> = [];
+    const skipped: string[] = [];
+    g.categories.forEach((c, i) => {
+      if (has(columns[i * per]) && has(columns[i * per + 1])) pairs.push([i * per, i * per + 1]);
+      else skipped.push(c.label);
+    });
+    const unused = g.series.slice(2);
+    const parts = [
+      unused.length > 0 ? `only the first two series are compared in each category; not used: ${unused.join(', ')}` : '',
+      skipped.length > 0 ? `no comparison for ${skipped.join(', ')} (a category needs values in both of the first two series)` : '',
+    ].filter((t) => t !== '');
+    const unusedNote = parts.length > 0 ? `${parts.join('; ')}.`.replace(/^./, (ch) => ch.toUpperCase()) : undefined;
+    if (pairs.length === 0) return { columns, pairs, unused, ...(unusedNote ? { unusedNote } : {}), refusal: 'No category has values in both of the first two series.' };
+    return { columns, pairs, unused, ...(unusedNote ? { unusedNote } : {}), refusal: null };
+  }
+  if (source.kind !== 'column') {
+    return { columns: [], pairs: [], unused: [], refusal: 'A test of two groups needs a column table (each column holds the values of one group) or a grouped table (the first two series of each category are compared).' };
+  }
+  const columns = columnsOfTable(source);
   const unused = columns.slice(2).map((c) => c.label);
-  if (columns.length < 2) return { columns, unused, refusal: 'A test of two groups needs at least 2 columns to compare.' };
-  if (columns.every((c) => c.cells.every((v) => v === null))) return { columns, unused, refusal: 'The table has no values to compare.' };
-  return { columns, unused, refusal: null };
+  const unusedNote = unused.length > 0 ? `Only the first two columns are compared; not used: ${unused.join(', ')}.` : undefined;
+  if (columns.length < 2) return { columns, pairs: [], unused, refusal: 'A test of two groups needs at least 2 columns to compare.' };
+  if (columns.every((c) => c.cells.every((v) => v === null))) return { columns, pairs: [[0, 1]], unused, refusal: 'The table has no values to compare.' };
+  return { columns, pairs: [[0, 1]], unused, ...(unusedNote ? { unusedNote } : {}), refusal: null };
 }
 
-/** The comparison of the first two columns (none when the table has fewer): one comparison, in a list as the request has it. */
+/** The comparisons of the input (one for a column table, one for each category of a grouped table), in a list as the request has it. */
 export function twoGroupComparisons(input: TwoGroupInput, test: Pick<TwoGroupTest, 'paired'>): TwoGroupComparison[] {
   const cols = input.columns;
-  const pairs: Array<[TwoGroupColumn, TwoGroupColumn]> = cols.length >= 2 ? [[cols[0], cols[1]]] : [];
+  const pairs: Array<[TwoGroupColumn, TwoGroupColumn]> = input.pairs.flatMap(([i, j]) => (cols[i] && cols[j] ? [[cols[i], cols[j]] as [TwoGroupColumn, TwoGroupColumn]] : []));
   return pairs.map(([a, b]): TwoGroupComparison => {
     const rows = Math.max(a.cells.length, b.cells.length);
     const side = (c: TwoGroupColumn, values: number[]) => ({ id: c.id, label: c.label, values, missing: c.missing, excluded: c.excluded });
@@ -103,7 +135,7 @@ export function twoGroupRequest(test: TwoGroupTest, level: number, comparisons: 
   return {
     protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { sides: test.sides, level, normality, lognormality, paired: test.paired, variances: test.variances, hedges: test.hedges },
+    options: { sides: test.sides, level, normality, lognormality, paired: test.paired, variances: test.variances, hedges: test.hedges, ...(test.adjust === 'holm' ? { adjust: 'holm' as const } : {}) },
     input: {
       design: 'two-group',
       comparisons: comparisons.map((c) => ({ id: c.id, a: { id: c.a.id, values: c.a.values }, b: { id: c.b.id, values: c.b.values } })),

@@ -16,7 +16,7 @@ interface HeatGradient {
 const g = (value: string, family: HeatGradient['family'], name: string, colors: readonly string[], diverging = false): HeatGradient => ({ value, family, name, diverging, colors });
 
 export const HEAT_GRADIENTS: readonly HeatGradient[] = [
-  g('gsea', 'GSEA', 'Default', ['#4500AD', '#2700D1', '#6B58EF', '#8888FF', '#C7C1FF', '#D5D5FF', '#FFC0E5', '#FF8989', '#FF7080', '#FF5A5A', '#EF4040', '#D60C00'], true),
+  g('gsea', 'GSEA', 'Default', ['#D60C00', '#EF4040', '#FF5A5A', '#FF7080', '#FF8989', '#FFC0E5', '#D5D5FF', '#C7C1FF', '#8888FF', '#6B58EF', '#2700D1', '#4500AD'], true),
   g('bs-blue', 'Bootstrap 5', 'Blue', ['#CFE2FF', '#9EC5FE', '#6EA8FE', '#3D8BFD', '#0D6EFD', '#0A58CA', '#084298', '#052C65', '#031633']),
   g('bs-indigo', 'Bootstrap 5', 'Indigo', ['#E0CFFC', '#C29FFA', '#A370F7', '#8540F5', '#6610F2', '#520DC2', '#3D0A91', '#290661', '#140330']),
   g('bs-purple', 'Bootstrap 5', 'Purple', ['#E2D9F3', '#C5B3E6', '#A98EDA', '#8C68CD', '#6F42C1', '#59359A', '#432874', '#2C1A4D', '#160D27']),

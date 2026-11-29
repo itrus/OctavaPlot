@@ -1,4 +1,5 @@
 import type { Sheet, SheetRow } from '../project/resultSheet';
+import { seriesOfGroupId } from './groupedGroups';
 import type { Id, StarsConvention } from '../types';
 import { stars } from './display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
@@ -26,7 +27,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const postHocOf = (g: GroupsResult) => (g.postHoc && !g.postHoc.unavailable && g.postHoc.comparisons.length > 0 ? g.postHoc : undefined);
 
 /** The results sheet: a column for all the groups (the overall test) and one for each pair of the post-test (or for each group when there is none). */
-export function multiGroupSheet(reply: MultiGroupReply, labels: Labels, left: MultiGroupLeft = {}, convention: StarsConvention = 'four', precision = PRECISION_DEFAULT): Sheet {
+function sheetOfOne(reply: MultiGroupReply, labels: Labels, left: MultiGroupLeft, convention: StarsConvention, precision: number): Sheet {
   const g = reply.results[0];
   const anova = reply.procedure === 'anova';
   const heading = `${anova ? (reply.options.variances === 'welch' ? "Welch's ANOVA" : 'One-way ANOVA') : 'Kruskal-Wallis test'}`;
@@ -134,7 +135,7 @@ export function multiGroupNotes(g: GroupsResult, labels: Labels, empty: readonly
  * in bold; the methods (the tests and their options in bold, the effect size, the adjustment, the Shapiro-Wilk diagnostic, the
  * software) and the references.
  */
-export function multiGroupInterpretation(reply: MultiGroupReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT): Interpretation {
+function interpretationOfOne(reply: MultiGroupReply, labels: Labels, heading: string, precision: number): Interpretation {
   const anova = reply.procedure === 'anova';
   const { level, variances } = reply.options;
   const g = reply.results[0];
@@ -202,4 +203,48 @@ export function multiGroupInterpretation(reply: MultiGroupReply, labels: Labels,
     software: reply.provenance,
     usesRstatix: true,
   });
+}
+
+/** The reply with one family of groups only (a category of a grouped table, or the whole of a column table). */
+const familyReply = (reply: MultiGroupReply, result: GroupsResult): MultiGroupReply => ({ ...reply, results: [result] });
+
+/**
+ * The results sheet. For a column table, one family of groups: the overall test and each pair. For a grouped table there is a family for each
+ * category (`familyLabels`: its names by ID), and the sheet is the sheet of each one under the other, under a row with the name of the category;
+ * the columns are those of all the families (a column is the same group or pair in each).
+ */
+export function multiGroupSheet(reply: MultiGroupReply, labels: Labels, left: MultiGroupLeft = {}, convention: StarsConvention = 'four', precision = PRECISION_DEFAULT, familyLabels: Labels = {}): Sheet {
+  if (reply.results.length <= 1) return sheetOfOne(reply, labels, left, convention, precision);
+  // The columns of every category are the same groups or pairs of series: a column is told by its series (see seriesOfGroupId), and written
+  // without the category's name.
+  const seriesKey = (id: string) => (id === 'all' ? id : seriesOfGroupId(id));
+  const blocks = reply.results.map((r) => {
+    const sheet = sheetOfOne(familyReply(reply, r), labels, left, convention, precision);
+    const prefix = `${familyLabels[r.id] ?? r.id}: `;
+    return { id: r.id, sheet: { ...sheet, columns: sheet.columns.map((c) => ({ id: seriesKey(c.id), label: c.label.split(prefix).join('') })) } };
+  });
+  const columns: Sheet['columns'] = [];
+  for (const b of blocks) for (const c of b.sheet.columns) if (!columns.some((x) => x.id === c.id)) columns.push(c);
+  const place = (sheet: Sheet, cells: string[] | undefined) => columns.map((c) => cells?.[sheet.columns.findIndex((x) => x.id === c.id)] ?? '');
+  const rows: SheetRow[] = [];
+  blocks.forEach((b, i) => {
+    if (i > 0) rows.push({ key: `gap:${b.id}`, label: '', cells: columns.map(() => ''), blank: true });
+    rows.push({ key: `family:${b.id}`, label: familyLabels[b.id] ?? b.id, cells: columns.map(() => ''), exact: columns.map(() => '') });
+    for (const row of b.sheet.rows) rows.push({ ...row, key: `${b.id}:${row.key}`, cells: place(b.sheet, row.cells), ...(row.exact ? { exact: place(b.sheet, row.exact) } : {}), ...(row.blank ? {} : { indent: true }) });
+  });
+  return { corner: `${blocks[0].sheet.corner}, by category`, columns, rows };
+}
+
+/**
+ * The Interpretation. For a grouped table the blocks of each category follow each other, their headings beginning with its name; the
+ * methods and the references are those of the test, said once.
+ */
+export function multiGroupInterpretation(reply: MultiGroupReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT, familyLabels: Labels = {}): Interpretation {
+  if (reply.results.length <= 1) return interpretationOfOne(reply, labels, heading, precision);
+  const parts = reply.results.map((r) => ({ id: r.id, text: interpretationOfOne(familyReply(reply, r), labels, heading, precision) }));
+  return {
+    results: parts.flatMap((p) => p.text.results.map((block) => ({ ...block, heading: [b(`${familyLabels[p.id] ?? p.id}: `), ...block.heading.map((h) => (typeof h === 'string' ? b(h) : h))] }))),
+    methods: [...parts[0].text.methods, ' The test was made for each category on its own; the p-values are not adjusted across the categories.'],
+    references: parts[0].text.references,
+  };
 }

@@ -3,14 +3,13 @@ import type { XyModel } from '../../../chart/xy/xyModel';
 import { analysesOf } from '../../../model/project/analysis';
 import { newId } from '../../../model/ids';
 import type { Chart, ChartFit, DataTable } from '../../../model/types';
-import { fitModelById } from '../../../stats/fitModels';
 import { useCommands, useNavigation, useProject, useSelection } from '../../../state/AppContext';
 import { addAnalysis, addAnnotation, composeCommands, patchLook } from '../../../state/commands';
 import { Check, Field, GroupBox, SelectInput } from '../common/controls';
 
 /**
- * The fitted curve of an XY chart (spec 17). The model and its confidence level belong to a curve fit of the Results;
- * the chart picks one and chooses how the curve is drawn.
+ * The fitted line of an XY chart (spec 17). The line, its bands and its numbers come from a linear regression of the Results (lm in R);
+ * the chart picks one and chooses how the line is drawn.
  */
 export function FitSection({ chart, table, model }: { chart: Chart; table: DataTable; model: XyModel }) {
   const { project } = useProject();
@@ -18,14 +17,14 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
   const { setView } = useNavigation();
   const { setSelection } = useSelection();
   const f = chart.fit;
-  const fits = analysesOf(project).filter((a) => a.kind === 'curvefit' && a.dataTableId === table.id);
+  const fits = analysesOf(project).filter((a) => a.kind === 'regression' && a.dataTableId === table.id);
   const chosen = fits.find((a) => a.id === f.analysisId);
   const on = !!chosen;
   const set = (label: string, patch: Partial<ChartFit>) => run(label, patchLook(chart.id, { fit: { ...f, ...patch } }));
-  // A new curve fit of this table, drawn by this chart; its model is chosen in the Results.
+  // A new linear regression of this table, drawn by this chart.
   const create = () => {
     const id = newId('analysis');
-    run('New curve fit', composeCommands(addAnalysis(id, table.id, 'curvefit'), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
+    run('New linear regression', composeCommands(addAnalysis(id, table.id, 'regression'), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
   };
   const fitted = model.series.filter((s) => s.fit);
   // The parameters as an ordinary text annotation, top left in the plot where the automatic text goes: editable like any other.
@@ -36,33 +35,33 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
     setSelection({ kind: 'annotation', annotationId: id });
   };
   return (
-    <GroupBox title="Fitted curve">
-      <Field label="Curve fit" hint="The model is chosen in the curve fit of the Results; each data set is fitted on its own, using every replicate value">
+    <GroupBox title="Fitted line">
+      <Field label="Linear regression" hint="The line is a linear regression of the Results (lm in R); each data set is fitted on its own, using every replicate value">
         <SelectInput<string> dropdown
           value={chosen?.id ?? ''}
           options={[{ value: '', label: 'None' }, ...fits.map((a) => ({ value: a.id, label: a.name }))]}
-          onChange={(v) => set('Fitted curve', { analysisId: v === '' ? null : v })}
+          onChange={(v) => set('Fitted line', { analysisId: v === '' ? null : v })}
         />
       </Field>
       <div className="button-row">
-        <button onClick={create} title="Add a curve fit of this table to the Results and draw it here">New curve fit</button>
-        {chosen && <button onClick={() => setView({ kind: 'analysis', id: chosen.id })} title="Open the results to change the model or see the numbers">Open results</button>}
+        <button onClick={create} title="Add a linear regression of this table to the Results and draw it here">New linear regression</button>
+        {chosen && <button onClick={() => setView({ kind: 'analysis', id: chosen.id })} title="Open the results to see the numbers and the analysis of variance table">Open results</button>}
       </div>
-      {on && model.fit.model !== 'none' && <div className="muted small">{fitModelById(model.fit.model).label}: {fitModelById(model.fit.model).formula}</div>}
+      {on && <div className="muted small">Y = Intercept + Slope × X, calculated by lm in R</div>}
       <Field label="Band">
         <SelectInput<ChartFit['band']>
           value={f.band}
           disabled={!on}
           options={[
             { value: 'none', label: 'None' },
-            { value: 'confidence', label: 'Confidence band of the curve' },
+            { value: 'confidence', label: 'Confidence band of the line' },
             { value: 'prediction', label: 'Prediction band (new values)' },
           ]}
           onChange={(v) => set('Fit band', { band: v })}
         />
       </Field>
       <Field label="Extend over the whole X axis">
-        <Check checked={f.extend} disabled={!on} onChange={(v) => set('Extend fitted curve', { extend: v })} />
+        <Check checked={f.extend} disabled={!on} onChange={(v) => set('Extend fitted line', { extend: v })} />
       </Field>
       <Field label="Write parameters on the graph">
         <Check checked={f.showParameters} disabled={!on} onChange={(v) => set('Fit parameters', { showParameters: v })} />
@@ -71,8 +70,8 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
         fitted.map((s) => (
           <div key={s.groupId} className="small">
             <strong style={{ color: s.style.lineColor }}>{s.label}</strong>
-            {s.fit?.pending && <div className="muted">Fitting…</div>}
-            {s.fit?.failure && <div className="muted">No curve: {s.fit.failure}</div>}
+            {s.fit?.pending && <div className="muted">Waiting for R…</div>}
+            {s.fit?.failure && <div className="muted">No line: {s.fit.failure}</div>}
             {s.fit?.summary && (
               <>
                 {fitLines(s.fit.summary, model.fit.level).map((l) => (

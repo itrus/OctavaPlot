@@ -19,6 +19,7 @@ import { RepairNotesDialog } from './ui/dialogs/RepairNotesDialog';
 import { LOAD_OTHER_TAB_WARNING, RecoveryConflictBanner } from './ui/components/RecoveryConflictBanner';
 import { WheelRange } from './ui/components/WheelRange';
 import { downloadBlob } from './util/download';
+import { ResultProbes } from './ui/inference/ResultProbes';
 import { exportFileName } from './util/fileName';
 
 /** The browser's save-file dialog (File System Access API; not in every browser). */
@@ -252,10 +253,14 @@ function Shell() {
     highlight: (table ?? chart ?? analysis ?? (onLayout ? project.layouts?.find((l) => l.id === view.id) : undefined))?.highlight,
     itemNoun: table ? 'table' : chart ? 'graph' : onLayout ? 'layout' : analysis ? 'result' : null,
     tableCount: project.dataTables.length,
+    // The table on screen, or the table of the graph or the result on screen.
+    tableKind: (table ?? project.dataTables.find((t) => t.id === (chart?.dataTableId ?? analysis?.dataTableId)))?.kind,
     hasInspector,
     canUndo,
     canRedo,
     navOpen,
+    headOpen,
+    toggleHead,
     inspectorOpen,
     setNavOpen,
     setInspectorOpen,
@@ -412,6 +417,7 @@ function Shell() {
       {recoveryConflict && <RecoveryConflictBanner onKeep={keepThisTab} onLoad={() => window.confirm(LOAD_OTHER_TAB_WARNING) && loadOtherTab()} onSave={() => void saveProject()} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {recoveryOpen && <RecoveryDialog onClose={() => setRecoveryOpen(false)} />}
+      <ResultProbes />
     </div>
   );
 }

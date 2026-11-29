@@ -84,6 +84,8 @@ Not planned (dropped by decision, 1 November 2026); the section number stays so 
 
 ## 10. Fitted and generated curves
 
+> **Superseded on 29 November 2026 for fits.** A fit is the linear regression of section 19g (`lm` in R); the nonlinear models, the worker and the browser fitting listed below were removed, so the models, solver and band rules of this section describe what was dropped. Generated functions are not built.
+
 - A fit is a chart-bound producer of a curve and optional uncertainty. Raw observations remain a separate layer. The displayed X range never changes the fit domain. Visual log axes do not select log fitting. Separate fit per series; no global fit.
 - Models (P): `linear`, `polynomial` (degree 2-6, X normalised internally), `exp_decay`, `exp_association`, `exp_two_phase`, `gaussian_peak`, `hyperbola`, `hill_4pl`, `asymmetric_5pl`, `custom` (validated expression; no code execution or I/O). Distinguish raw concentration X from a precomputed log so logs are not applied twice.
 - Linear least squares uses a stable solver. Nonlinear: bounded, convergence-checked, reproducible start. Scaling, fixed values and bounds belong to the calculation identity. A failed or singular fit is never shown as converged. Defaults: 1000 iterations, tolerance 1e-8, 150 curve segments.
@@ -216,7 +218,7 @@ Dates are counted with integer calendar arithmetic. `Date` and the machine's tim
 - **Log:** a time axis is linear. A log scale set on it is not applied and a notice says so.
 - **Breaks and reversal:** as on a numeric axis (a broken axis is not reversed). Ticks are only where there is axis; a stretch with no boundary gets its end values.
 - **Not used, and said so:** a major tick interval (the ticks follow the calendar), minor ticks on a date or time axis.
-- **Curve fits** are not made on a time X axis (a fit needs numbers; the X values are 1.7 billion seconds from an arbitrary origin). Equal units are not applied.
+- **Fitted lines** are not drawn on a time X axis (a fit needs numbers; the X values are 1.7 billion seconds from an arbitrary origin). Equal units are not applied.
 - The tooltip of a point writes its X as a date, time or duration.
 
 **File.** `time` on the first column of an XY table: `{"kind":"date","unit":"d"}`, `{"kind":"datetime","unit":"s"}`, `{"kind":"duration","unit":"s"|"min"|"h"|"d"}`. Optional, so a file without it opens as before and no migration step is needed; no version change. A `time` that is not one of these, or on any other column, refuses the file. An older program ignores it and reads the numbers as plain ones.
@@ -292,6 +294,71 @@ A correlation tests the X column of an XY table against each Y series, or every 
 - **Several series.** Each is tested on its own; Holm's adjustment over the series tested is optional. A series or pair that cannot be tested is skipped and the others go on, in the server and in the R script the app writes (which tests a pair only when it has 3 rows with both values and some variation in each, and catches any other error of one pair).
 - **Not checked against other programs.** The p-values and the Spearman interval are not compared with GraphPad Prism's: Prism's exact permutation p-value for few pairs and its Spearman interval may differ from R's algorithms.
 - **Checked.** Against R's own results for x = 1 to 10 against two series (`cor.test`: Pearson r = 0.9806, t = 14.159 on 8 df, p = 6.022e-07, interval 0.9175 to 0.9956; the second series r = −0.7676, p = 0.009541; Spearman rho = 0.9758, S = 4, and with ties rho = −0.7768, p = 0.008213; Kendall tau = 0.9111, T = 43, p = 2.976e-05, and with ties tau-b = −0.6441, z = −2.535, p = 0.01124; the Spearman interval 0.8618 to 0.9960 from the formula above), taken from replies of the server (`src/model/inference/correlationReply.test.ts`).
+
+## 19e. Contingency tables: response rate (calculated by R)
+
+The first analysis of a contingency table: the proportion of each group that has one outcome, with a confidence interval (contract version 12; `scripts/plumber2.R`, procedure `response_rate`, base R only); the comparison of two groups follows it.
+
+- **Reading the table.** Rows are outcomes and columns are groups of subjects (a column is one whole, as in a pie chart). The rows used are those up to the last one with a count or a title. A cell must be a whole number of 0 or more; an excluded cell, a negative or a fractional count is refused with its place (never guessed). An empty cell in the rows used counts as 0, and the notes say how many did. A column whose total is 0 is not sent and is named in the notes.
+- **The response.** One row (the first unless another is chosen). For a group, x is the count of that row and n the total of its column, so the other outcomes, however many, are "without the outcome". The proportion is x / n.
+- **Clopper-Pearson.** `stats::binom.test(x, n, conf.level)$conf.int`: the exact interval, conservative (its coverage is at least the level); 0 to the upper limit when x = 0 and the lower limit to 1 when x = n.
+- **Wilson score.** `stats::prop.test(x, n, conf.level, correct = FALSE)$conf.int`, the score interval without a continuity correction. The test of p = 0.5 that prop.test also makes is not used, and its chi-squared warning is not passed on.
+- **Agresti-Coull.** With z = qnorm((1 + level) / 2), n' = n + z², p' = (x + z² / 2) / n': p' ± z · sqrt(p' (1 − p') / n'), cut to 0 and 1. Written in base R in the server and in the script of the app.
+- **Printed output.** R's own print of binom.test or prop.test for each group (including its test of p = 0.5, which the sheet does not show), or of the Agresti-Coull data frame.
+- **Checked.** Against R's own values for 8/20, 0/10 and 15/15 at 95%: Clopper-Pearson 0.19119 to 0.63946, 0 to 0.30850 and 0.78198 to 1; Wilson 0.21881 to 0.61342, 0 to 0.27753 and 0.79612 to 1; Agresti-Coull 0.21826 to 0.61397, 0 to 0.32089 and 0.76144 to 1 (the last worked out apart from R, in JavaScript, from the formula above). Not compared with GraphPad Prism.
+- **Not done.** Several outcomes at once. Paired and matched designs are a separate analysis, below (section 19f).
+
+### 2 × 2 comparison (procedure `two_by_two`, contract version 13)
+
+The first two columns of the table are the groups, in that order (the others are not used and the notes say so); the response is one row against all the others, so each group is x with the outcome and n − x without it. The table given to R has the groups as rows and "with" and "without" as columns.
+
+- **Risk difference.** The response rate of the first group minus that of the second, with the interval of `stats::prop.test(c(x1, x2), c(n1, n2), conf.level, correct = FALSE)$conf.int` (a normal approximation; Newcombe's Wilson-based interval is not offered). Its own test is not used.
+- **Odds ratio.** `stats::fisher.test(tab, conf.level)`: the conditional maximum-likelihood estimate (not the sample odds ratio (x1 / (n1 − x1)) / (x2 / (n2 − x2))) and the exact interval. A zero cell gives an infinite estimate or limit, shown as ∞. GraphPad Prism's Baptista-Pike interval is a different procedure and is not offered.
+- **Test of the two proportions.** Fisher's exact test (two-sided, the p-value of `fisher.test`), or `stats::chisq.test(tab)`, which applies Yates' continuity correction to a 2 × 2 table as R's default; R's own warning about small expected counts is passed on in the notes. Only two-sided tests are offered.
+- **When nobody has the outcome (or everybody has it).** The odds ratio and the test are not defined: R would give 0 or NaN without saying so, so the server marks both unavailable with the reason and keeps the risk difference.
+- **Checked.** Against R's own values for 12 of 20 against 5 of 20 at 95%: risk difference 0.35 (0.06345 to 0.63655), odds ratio 4.3191 (0.98171 to 21.947), Fisher p = 0.053551, chi-squared (Yates) 3.6829 on 1 df, p = 0.054974; 10 of 10 against 0 of 10 (odds ratio ∞, lower limit 11.136, Fisher p = 1.0825e-05) and 0 of 10 against 0 of 10 (no odds ratio, no test). Not compared with GraphPad Prism.
+
+### The whole table (procedure `table_test`, contract version 14)
+
+Every column with a subject is a group and every row with a subject an outcome (a row or column with none is left out and the notes say so; at least 2 of each, at most 50 of each). No response is chosen.
+
+- **Chi-squared.** `stats::chisq.test(tab)`: Pearson's test of independence of outcome and group, on (r − 1)(c − 1) df. R applies Yates' continuity correction only when the table is 2 × 2; for a larger table there is none. R's warning when an expected count is under 5 is passed on in the notes.
+- **Fisher.** `stats::fisher.test(tab, workspace = 2e7)`: the exact test (the Freeman-Halton extension for a table larger than 2 × 2). A table too large for the workspace gives R's error as the reason the test is unavailable, and the effect size and the expected counts are still given.
+- **Cramér's V.** sqrt(X² / (n · (min(rows, columns) − 1))) from the chi-squared without continuity correction, whichever test was chosen. No verbal magnitude (small, large) is given: there is no rule in the app for them.
+- **Expected counts.** The smallest expected count and the number of cells under 5, from `chisq.test(tab, correct = FALSE)$expected`, to judge whether the chi-squared approximation can be trusted.
+- **Checked.** Against R's own values for the table 20, 10, 5 / 12, 15, 8 / 6, 14, 15 (groups in columns): X² = 14.509 on 4 df, p = 0.005835, Fisher-Freeman-Halton p = 0.006503, Cramér's V = 0.26285, smallest expected count 9.333 (V worked out from X²); and for 3, 1, 0 / 1, 2, 1 / 0, 2, 3: X² = 7.1175, p = 0.1298, every expected count under 5 with R's warning.
+
+### The trend of the response (procedure `proportion_trend`, contract version 14)
+
+The groups are the columns with subjects, in the order of the table, with the scores 1, 2, 3 and so on; the response is one row against all the others (as in the response rate).
+
+- **Test.** `stats::prop.trend.test(x, n, score)`: the chi-squared test for trend in proportions, on 1 df. It is two-sided in effect (a chi-squared), and the direction is that of the slope. R's own warning (for example "ANOVA F-tests on an essentially perfect fit are unreliable", when the rates lie exactly on a line) is passed on in the notes.
+- **Slope.** The coefficient of `lm(x / n ~ score, weights = n)`: the change of the response rate per step, the line the test is based on. The scores are always equally spaced; other scores are not offered.
+- **Checked.** Against R's own values for 4, 9, 14 and 19 responses of 30: X² = 17.626 on 1 df, p = 2.688e-05, slope 0.1667 per step.
+
+## 19f. Matched binary outcomes (calculated by R)
+
+Outcomes of the same subjects under two or more conditions (contract version 15; `scripts/plumber2.R`, procedures `mcnemar` and `cochran_q`).
+
+- **Layout.** A column table at the level of the subject: each column is a condition, each row a subject, each value 0 (no outcome) or 1 (the outcome). It is not a contingency table of counts: those hold groups of different subjects. A value that is not 0 or 1 is refused with its column and row. A subject (row) with an empty or excluded value under a condition used is left out of every condition, and the notes count them. McNemar's test uses the first two columns (the others are named as not used); Cochran's Q test every column with values, two or more (a column with none is named).
+- **Counts of pairs.** McNemar's test can instead be given the four counts (the outcome under both conditions, under the first only, under the second only, under neither) as a contingency table: its first two rows are the result under the first condition (outcome, then none) and its first two columns the result under the second (outcome, then none), so the cell in row 1 and column 2 holds the pairs with the outcome under the first condition only. Counts must be whole numbers of 0 or more (an excluded cell, a negative or a fractional count is refused with its place); an empty cell counts as 0 and is said; rows and columns beyond the first two are not used and the notes say so; at least one pair is needed. Everything after the table of pairs is the same as for subjects, and R gives the same numbers for the same pairs (checked). Cochran's Q test needs the subjects.
+- **McNemar's test.** The 2 × 2 table of the pairs (rows: the first condition, 1 then 0; columns: the second condition) has the discordant pairs b (outcome under the first only) and c (under the second only). The default is `stats::mcnemar.test(tab)`, the chi-squared statistic (|b − c| − 1)² / (b + c) with R's continuity correction, on 1 df; the other is the exact binomial test `stats::binom.test(b, b + c, 0.5)` (two-sided). With no discordant pair (b + c = 0) there is no test and no odds ratio, and the server says so.
+- **Odds ratio of the discordant pairs.** b / c, with the exact interval of `binom.test(b, b + c, 0.5, conf.level)` (Clopper-Pearson for b / (b + c)) turned into odds, p / (1 − p); infinite when c = 0. This is the conditional estimate of the odds ratio of matched pairs. No interval for the difference of the two proportions is given.
+- **Cochran's Q test.** `rstatix::cochran_qtest(data, value ~ group | id)`: Q = (k − 1)(k · Σ C² − T²) / (k · T − Σ R²) for k conditions (C: the number with the outcome in each column, R: in each row, T: all), on k − 1 df. With k = 2 it is McNemar's chi-squared without continuity correction. Only the overall test is given: the pairs of conditions are not compared.
+- **Checked.** McNemar against R's own values for 20 subjects with the outcome under both conditions, 12 under the first only, 4 under the second only and 4 under neither: X² = 3.0625, p = 0.08012; exact p = 0.07681; odds ratio 3 with the exact interval 0.9092 to 12.76. Cochran's Q against R and against the formula worked out by hand from the totals: 12 subjects, three conditions with 8, 4 and 2 outcomes, Q = 9.3333 on 2 df, p = 0.009404 (rstatix gives it at full precision). Not compared with GraphPad Prism.
+- **What R cannot calculate is said, not shown as NaN.** With every subject having the same outcome under every condition (all or none, the denominator of Q is 0) there is no Q and the reply says so; the same for the trend of a response that nobody has, or everybody; for the odds ratio and the tests of a 2 × 2 table with no subject with the outcome or none without it; and for Fisher's test of a table too large for R's algorithm ("the exact test cannot be calculated for a table this large"), where the chi-squared test can be used.
+- **Counts.** Every count (a cell, the events or the size of a group, a pair count) is a whole number from 0 to 2 147 483 647, the largest whole number R holds; the browser refuses a cell above it with its place and the server answers 400 for a request that has one.
+- **Not done.** Pairwise comparisons after Cochran's Q test (rstatix has a pairwise McNemar test with adjustment), an interval for the difference of the two proportions, Cochran's Q test from counts (it needs the subjects).
+
+## 19g. Linear regression (calculated by R)
+
+Since 29 November 2026 the Results analysis Linear regression (kind `regression`, an XY table) is calculated by R in base R (procedure `lm` of `POST /v1/run`, contract version 18), replacing the curve fits made in the browser. For each Y series, `lm(y ~ x)` by least squares over the pairs with X and Y both present (every replicate a point of its own; fewer than 3 points, or every X the same, is refused for that series with a reason). The reply gives what R gives and nothing is recalculated in the browser:
+
+- **Coefficients** (`Intercept`, `Slope`): the estimate, its standard error, the t statistic and the two-sided P value of `summary(lm)`, and the confidence interval of `confint` at the level (t based, n − 2 degrees of freedom).
+- **Analysis of variance table** (`anova(lm)`): the regression (1 df) and the residuals, with sums of squares, mean squares, F and its P value. With one predictor F is the square of the slope's t and has its P value.
+- **R squared, adjusted R squared** and the **residual standard error** (`sigma`, Sy.x).
+- **The line and its bands** for a graph: `predict(lm, interval = "confidence")` and `interval = "prediction"` at the level, on 201 values of X from half a data range below the smallest X to half a range above the largest. The graph draws the line from the two coefficients and the bands from this grid; `extend` carries the line over the whole axis, and the band as far as the grid goes.
+- Tested: the shape of the reply (units) and, against the real R, the sheet and the graph (`e2e/realR.spec.ts`). The numbers in the tests of the shape are made by hand and are not R's.
 
 ## 20. Descriptive statistics (calculated by R)
 

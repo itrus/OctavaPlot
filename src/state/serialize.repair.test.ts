@@ -16,7 +16,7 @@ function base(): Project {
     charts: [...p.charts, createChart(xy.id, undefined, 'xyLine')],
     analyses: [
       { id: 'an-1', name: 'Stats', kind: 'descriptive', dataTableId: p.dataTables[0].id, level: 0.95 },
-      { id: 'an-2', name: 'Fit', kind: 'curvefit', dataTableId: xy.id, level: 0.95, model: 'hyperbola' as never, degree: 2 },
+      { id: 'an-2', name: 'Fit', kind: 'regression', dataTableId: xy.id, level: 0.95 },
     ],
   };
 }
@@ -51,9 +51,16 @@ describe('a damaged scientific structure refuses the file', () => {
     const text = edit((j) => (j.project.analyses[1].id = 'an-1'));
     expect(() => parseProjectWithNotes(text)).toThrow(/project\.analyses\[1\]\.id.*duplicated/);
   });
-  it('a curve fit with an unknown model is refused, not dropped', () => {
-    const text = edit((j) => (j.project.analyses[1].model = 'wiggle'));
-    expect(() => parseProjectWithNotes(text)).toThrow(/project\.analyses\[1\]\.model/);
+  it('a curve fit of an older file is read as a linear regression (with a note when its model was not a line), and a survival summary is dropped with a note', () => {
+    const line = parseProjectWithNotes(edit((j) => ((j.project.analyses[1].kind = 'curvefit'), (j.project.analyses[1].model = 'linear'))));
+    expect(line.project.analyses?.[1].kind).toBe('regression');
+    expect(line.notes.join(' ')).not.toMatch(/curve fits are now/);
+    const curved = parseProjectWithNotes(edit((j) => ((j.project.analyses[1].kind = 'curvefit'), (j.project.analyses[1].model = 'hyperbola'))));
+    expect(curved.project.analyses?.[1].kind).toBe('regression');
+    expect(curved.notes.join(' ')).toMatch(/hyperbola.*linear regression/);
+    const gone = parseProjectWithNotes(edit((j) => (j.project.analyses[1].kind = 'survival')));
+    expect(gone.project.analyses).toHaveLength(1);
+    expect(gone.notes.join(' ')).toMatch(/survival summary/);
   });
   it('a graph data set entry that cannot be read is refused', () => {
     const t = edit((j) => (j.project.charts[0].extraGroups = [{ groupId: 'x' }]));

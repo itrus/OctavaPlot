@@ -26,6 +26,7 @@ const answerLikeR = (sent: Sent[]) => async (route: Route) => {
 async function newOneSampleTest(page: Page) {
   await page.getByRole('button', { name: /New Analysis…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'New analysis' });
+  await dialog.getByRole('radio', { name: /^Tests of groups/ }).click();
   await dialog.getByRole('radio', { name: /One-sample test/ }).click();
   await dialog.getByRole('button', { name: 'Create analysis' }).click();
 }

@@ -31,6 +31,7 @@ const answerLikeR = (sent: Sent[]) => async (route: Route) => {
 async function newMultiGroupTest(page: Page) {
   await page.getByRole('button', { name: /New Analysis…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'New analysis' });
+  await dialog.getByRole('radio', { name: /^Tests of groups/ }).click();
   await dialog.getByRole('radio', { name: /Test of three or more groups/ }).click();
   await dialog.getByRole('button', { name: 'Create analysis' }).click();
 }

@@ -1,5 +1,6 @@
 import type { Analysis, DataTable, Id, MultiGroupProcedure, MultiGroupTest, PostHoc } from '../types';
 import { scanColumn } from './columns';
+import { groupedAsColumns } from './groupedGroups';
 import { STATS_PROTOCOL } from './rReply';
 
 /**
@@ -55,37 +56,78 @@ export interface MultiGroupColumn {
   excluded: number;
 }
 
-export interface MultiGroupInput {
-  /** The columns that have values, in the order of the table. */
+/** A family of groups tested together: the columns of a column table, or the series of one category of a grouped table. */
+interface MultiGroupFamily {
+  /** "groups" for a column table; the ID of the category (its row) for a grouped table. */
+  id: Id;
+  /** The name of the category; empty for a column table. */
+  label: string;
   columns: MultiGroupColumn[];
+}
+
+export interface MultiGroupInput {
+  /** The columns that have values, in the order of the table (those of every family, for a grouped table). */
+  columns: MultiGroupColumn[];
+  /** The families tested: one for a column table, one for each category with at least 2 series with values for a grouped table. */
+  families: MultiGroupFamily[];
+  /** True for a grouped table: the request has families. */
+  grouped: boolean;
   /** The names of the columns that have no value left (not tested). */
   empty: string[];
+  /** The categories of a grouped table that have fewer than 2 series with values (not tested). */
+  skipped: string[];
   /** Why this table cannot be tested; null when it can. */
   refusal: string | null;
 }
 
-export function multiGroupInput(table: DataTable): MultiGroupInput {
-  if (table.kind !== 'column') {
-    return { columns: [], empty: [], refusal: 'A test of three or more groups needs a column table: each column holds the values of one group.' };
-  }
-  const all = table.groups.map((g): MultiGroupColumn => {
+const refusedGroups = (refusal: string): MultiGroupInput => ({ columns: [], families: [], grouped: false, empty: [], skipped: [], refusal });
+
+const columnsOf = (table: DataTable): MultiGroupColumn[] =>
+  table.groups.map((g): MultiGroupColumn => {
     const { cells, missing, excluded } = scanColumn(g);
     return { id: g.id, label: g.name, values: cells.filter((v): v is number => v !== null), missing, excluded };
   });
+
+export function multiGroupInput(table: DataTable): MultiGroupInput {
+  if (table.kind === 'grouped') {
+    const g = groupedAsColumns(table);
+    if (g.refusal || !g.table) return refusedGroups(g.refusal ?? 'This grouped table cannot be tested.');
+    const all = columnsOf(g.table);
+    const per = g.series.length;
+    const families: MultiGroupFamily[] = [];
+    const skipped: string[] = [];
+    g.categories.forEach((c, i) => {
+      const columns = all.slice(i * per, (i + 1) * per).filter((x) => x.values.length > 0);
+      if (columns.length >= 2) families.push({ id: c.id, label: c.label, columns });
+      else skipped.push(c.label);
+    });
+    const empty = all.filter((x) => x.values.length === 0).map((x) => x.label);
+    const columns = families.flatMap((f) => f.columns);
+    if (families.length === 0) return { columns, families, grouped: true, empty, skipped, refusal: 'A test of three or more groups of a grouped table needs a category with values in at least 2 series (or 3 for three or more).' };
+    return { columns, families, grouped: true, empty, skipped, refusal: null };
+  }
+  if (table.kind !== 'column') return refusedGroups('A test of three or more groups needs a column table (each column holds the values of one group) or a grouped table (the series of each category are the groups).');
+  const all = columnsOf(table);
   const columns = all.filter((c) => c.values.length > 0);
   const empty = all.filter((c) => c.values.length === 0).map((c) => c.label);
-  if (columns.length < 2) return { columns, empty, refusal: 'A test of groups needs at least 2 columns with values to compare.' };
-  return { columns, empty, refusal: null };
+  if (columns.length < 2) return { columns, families: [], grouped: false, empty, skipped: [], refusal: 'A test of groups needs at least 2 columns with values to compare.' };
+  return { columns, families: [{ id: 'groups', label: '', columns }], grouped: false, empty, skipped: [], refusal: null };
 }
+
+/** What is sent: one family of groups (a column table), or a family for each category (a grouped table). */
+type MultiGroupSent = { design: 'multi-group'; groups: Array<{ id: Id; values: number[] }> } | { design: 'multi-group'; families: Array<{ id: Id; groups: Array<{ id: Id; values: number[] }> }> };
 
 /** The request of protocol 1 (null when there is nothing to test). */
 export function multiGroupRequest(test: MultiGroupTest, level: number, input: MultiGroupInput, normality: boolean, lognormality: boolean) {
   if (input.refusal) return null;
+  const sent: MultiGroupSent = input.grouped
+    ? { design: 'multi-group', families: input.families.map((f) => ({ id: f.id, groups: f.columns.map((c) => ({ id: c.id, values: c.values })) })) }
+    : { design: 'multi-group', groups: input.columns.map((c) => ({ id: c.id, values: c.values })) };
   return {
     protocol: STATS_PROTOCOL,
     procedure: test.procedure,
     options: { level, normality, lognormality, postHoc: test.postHoc, ...(test.procedure === 'anova' ? { variances: test.variances } : {}) },
-    input: { design: 'multi-group', groups: input.columns.map((c) => ({ id: c.id, values: c.values })) },
+    input: sent,
   };
 }
 export type MultiGroupRequest = NonNullable<ReturnType<typeof multiGroupRequest>>;

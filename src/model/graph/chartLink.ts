@@ -1,4 +1,4 @@
-import { chartTypeInfo, usesSeriesBlocks } from './chartTypes';
+import { chartTypeSuits, usesSeriesBlocks } from './chartTypes';
 import { isObj, type Obj } from '../../util/isObj';
 import { defaultChartTypeFor } from './chartGallery';
 import { createChart, PRESET_KEYS } from '../defaults';
@@ -53,7 +53,7 @@ function layerIdMap(sourceChartId: Id, chartId: Id, to: ReadonlyMap<Id, Id>): (k
  */
 export function inheritChart(source: Chart, sourceTable: DataTable, table: DataTable, id: Id): Chart {
   const sameKind = sourceTable.kind === table.kind;
-  const type = sameKind && chartTypeInfo(source.type)?.tableKind === table.kind ? source.type : defaultChartTypeFor(table.kind);
+  const type = sameKind && chartTypeSuits(source.type, table.kind) ? source.type : defaultChartTypeFor(table.kind);
   const fresh = { ...createChart(table.id, { widthPx: source.widthPx, heightPx: source.heightPx }, type), id, name: table.name, title: table.name };
   // Extra ticks are values on this graph's axis (a threshold, a cut-off): like the range and the breaks they belong to the data.
   const axis = (from: AxisConfig, to: AxisConfig): AxisConfig => {

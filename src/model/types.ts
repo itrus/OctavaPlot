@@ -1,4 +1,4 @@
-import type { FitModelId } from '../stats/fitModels';
+import type { RegressionReply } from './inference/regressionReply';
 import type { TimeColumn } from '../util/timeColumn';
 
 /** Typed project model. Everything here is plain JSON-serialisable data. */
@@ -62,8 +62,8 @@ export interface DataRow {
 /**
  * What the columns of a table mean. Column: each column is a group of replicate values. XY: the first column is the
  * numeric X coordinate and every other column is a Y series measured at those X values. Grouped: each row is a
- * category and each block of columns a series. Contingency: rows are groups of subjects, columns are outcomes, cells
- * are counts. Survival: the first column is the time and every other column a group (1 = event, 0 = censored).
+ * category and each block of columns a series. Contingency: rows are outcomes, columns are groups of subjects, cells
+ * are counts (so a column is one whole: one pie). Survival: the first column is the time and every other column a group (1 = event, 0 = censored).
  */
 export type TableKind = 'column' | 'xy' | 'grouped' | 'contingency' | 'survival';
 
@@ -446,9 +446,9 @@ export interface HeatmapOptions {
   customColours: HeatCustomColours;
 }
 
-/** How an XY chart shows a curve fit of the Results: which one, and how it is drawn. The model itself belongs to the analysis. */
+/** How an XY chart shows a linear regression of the Results: which one, and how its line is drawn. */
 export interface ChartFit {
-  /** The curve fit analysis the curves come from; null = no curve. */
+  /** The regression analysis the lines come from; null = no line. */
   analysisId: Id | null;
   band: 'none' | 'confidence' | 'prediction';
   /** Carry the curve over the whole X axis rather than over the data. */
@@ -457,14 +457,16 @@ export interface ChartFit {
   showParameters: boolean;
 }
 
-/** A curve fit as the chart is drawn from it: the chart's choices together with the model and level of the analysis. */
+/** A fitted line as the chart is drawn from it: the chart's choices together with the answer of R to the regression it points to. */
 export interface FitSettings {
-  /** 'none' draws no curve. */
-  model: FitModelId | 'none';
-  /** Polynomial only. */
-  degree: number;
+  /** A regression of the Results is chosen (false draws no line). */
+  chosen: boolean;
+  /** What R answered for the data as it is now; null while there is no answer (the line waits for it). */
+  reply: RegressionReply | null;
+  /** The request the reply answers, as text (null when the table cannot be fitted). */
+  key: string | null;
   band: ChartFit['band'];
-  /** Confidence level of the band and of the parameter intervals, as a fraction. */
+  /** Confidence level of the band and of the intervals, as a fraction. */
   level: number;
   extend: boolean;
   showParameters: boolean;
@@ -963,10 +965,10 @@ export interface LayerStyle {
 }
 
 /**
- * The analyses of the Results section: descriptive statistics of each column, curve fits of an XY table, the survival
- * summary, and one-sample tests (calculated by R on the server).
+ * The analyses of the Results section: descriptive statistics of each column, the linear regression of an XY table, and the
+ * tests (all calculated by R on the server).
  */
-export type AnalysisKind = 'descriptive' | 'curvefit' | 'survival' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation';
+export type AnalysisKind = 'descriptive' | 'regression' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation' | 'contingency' | 'matched';
 
 /** The procedures of a one-sample test: the t test (about the mean) and the Wilcoxon signed-rank test (about the location). */
 export type OneSampleProcedure = 'one_sample_t' | 'wilcoxon_signed_rank';
@@ -1004,6 +1006,8 @@ export interface TwoGroupTest {
   hedges: boolean;
   /** The alternative hypothesis: the first group differs from the second, is below it, or is above it. */
   sides: TestSides;
+  /** A grouped table has a comparison for each category: Holm's adjustment of the p-values over the categories, or none. Absent = none. */
+  adjust?: 'none' | 'holm';
 }
 
 /** The coefficients of a correlation: Pearson's r (linear), Spearman's rho and Kendall's tau (ranks). */
@@ -1018,6 +1022,42 @@ export interface CorrelationTest {
   adjust: 'none' | 'holm';
   /** XY tables: X against each Y series (`xy`), or every variable against every other (`all`). Column and grouped tables are always `all`. */
   pairs: 'xy' | 'all';
+}
+
+/** The analyses of matched binary outcomes (a 0 or 1 for each subject under each condition): McNemar's test of two conditions, Cochran's Q test of two or more. */
+export type MatchedProcedure = 'mcnemar' | 'cochran_q';
+/** McNemar's test: the chi-squared test with R's continuity correction, or the exact binomial test of the discordant pairs. */
+export type MatchedTestKind = 'chisq' | 'exact';
+
+/** The settings of an analysis of matched binary outcomes of a column table (each column a condition, each row a subject, 1 = the outcome). The confidence level is the analysis's `level`. */
+export interface MatchedTest {
+  procedure: MatchedProcedure;
+  /** McNemar's test: the test. Not used by Cochran's Q test. */
+  test: MatchedTestKind;
+}
+
+/**
+ * The analyses of a contingency table: the response rate of each group (one proportion with its interval), two groups compared as a 2 x 2 table
+ * (risk difference, odds ratio, test), a test of the whole table (chi-squared or Fisher), or the trend of the response over the groups in order.
+ */
+export type ContingencyProcedure = 'response_rate' | 'two_by_two' | 'table_test' | 'proportion_trend';
+/** The test of the two proportions of a 2 x 2 comparison: Fisher's exact test, or the chi-squared test (with Yates' continuity correction, as R does for a 2 x 2 table). */
+export type ContingencyComparisonTest = 'fisher' | 'chisq';
+/** The confidence interval of a proportion: Clopper-Pearson (exact), Wilson score or Agresti-Coull. */
+export type ContingencyInterval = 'clopper_pearson' | 'wilson' | 'agresti_coull';
+
+/**
+ * The settings of an analysis of a contingency table (rows are outcomes, columns are groups). The confidence level is the
+ * analysis's `level`.
+ */
+export interface ContingencyTest {
+  procedure: ContingencyProcedure;
+  /** The outcome that counts as the response: the ID of its row. Absent = the first row. */
+  response?: Id;
+  /** Response rate: the interval of each group's response rate. */
+  interval: ContingencyInterval;
+  /** Two groups as a 2 x 2 table (the first two columns), or the whole table: the test, Fisher's exact test or the chi-squared test. */
+  comparison: ContingencyComparisonTest;
 }
 
 /** The procedures of a test of three or more groups: one-way ANOVA (about the means) and the Kruskal-Wallis test (about the locations). */
@@ -1044,6 +1084,12 @@ export interface MultiGroupTest {
 export type StarsConvention = 'none' | 'four' | 'three';
 
 /** An analysis of one data table. Its results are never stored: they are recalculated from the table each time (by R, for a test). */
+/** What R answered to a request: the request as JSON text (what the reply is of) and the reply. */
+export interface StoredResult {
+  key: string;
+  reply: unknown;
+}
+
 export interface Analysis {
   id: Id;
   name: string;
@@ -1053,9 +1099,6 @@ export interface Analysis {
   dataTableId: Id;
   /** Confidence level of the intervals, 0 < level < 1. */
   level: number;
-  /** Curve fits: the model (a FitModelId) and, for a polynomial, its degree. */
-  model?: FitModelId;
-  degree?: number;
   /** One-sample tests: the settings; absent until they are chosen the first time (the test is not run before). */
   test?: OneSampleTest;
   /** Tests of two groups: the settings; absent until they are chosen the first time (the test is not run before). */
@@ -1064,6 +1107,16 @@ export interface Analysis {
   multiGroup?: MultiGroupTest;
   /** Correlations: the settings; absent until they are chosen the first time (the test is not run before). */
   correlation?: CorrelationTest;
+  /** Matched binary outcomes: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  matched?: MatchedTest;
+  /** Contingency tables: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  contingency?: ContingencyTest;
+  /**
+   * The result of the last run of R for this analysis, kept in the file: the request it answers (as text) and R's reply, as R sent it.
+   * The tabs of the analysis are made from the reply; a project opened later shows them without asking R again. It is replaced only
+   * when the request changes (another setting, other data). Absent before the first run.
+   */
+  result?: StoredResult;
   /** The Shapiro-Wilk test of the values, for information. Absent = on for a test, off for descriptive statistics. */
   normality?: boolean;
   /** The Shapiro-Wilk test of the logarithms of the values (lognormality), for information; needs all values above 0. Absent = off. */
@@ -1117,6 +1170,21 @@ export interface LayoutLegend {
   hideGraphLegends: boolean;
 }
 
+/** The parts of an analysis that a panel of a page can show: its table, its Interpretation, the R input and the R output. */
+export type ResultPart = 'table' | 'interpretation' | 'rinput' | 'routput';
+
+/** A part of an analysis on a page (a live link: the text follows the analysis). Its text is shrunk to fit the panel, from `fontSizePt` down. */
+export interface LayoutResult {
+  /** Local to the layout; it is what `panels` holds. */
+  id: Id;
+  analysisId: Id;
+  part: ResultPart;
+  /** Shown above the text; empty = none. */
+  title: string;
+  /** The largest size of the text, pt. */
+  fontSizePt: number;
+}
+
 export interface Layout {
   id: Id;
   name: string;
@@ -1126,8 +1194,10 @@ export interface Layout {
   /** Page colour; null = transparent. */
   background: string | null;
   arrangement: LayoutArrangement;
-  /** The graph in each slot of the arrangement, or null for an empty placeholder. */
+  /** The content of each slot of the arrangement: the ID of a graph, the ID of one of `results`, or null for an empty placeholder. */
   panels: Array<Id | null>;
+  /** Parts of analyses held by panels (see model/project/layoutResults.ts); absent = none. Every one is held by a panel. */
+  results?: LayoutResult[];
   scaling: LayoutScaling;
   labelStyle: PanelLabelStyle;
   labelSizePt: number;

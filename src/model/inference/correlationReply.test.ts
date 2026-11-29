@@ -194,31 +194,51 @@ describe('the reply of R to a correlation of every variable with every other', (
     expect(pairOf(reply, 'v3', 'v4')?.p?.raw.value).toBeCloseTo(0.3333333, 6);
   });
 
-  it('makes the matrices: a row for each variable in the blocks of the coefficient, the P values and the number of pairs, the diagonal 1 and the counts', () => {
+  it('makes the matrices as tables one under the other, each with the lower left triangle only: no diagonal, no repeated half', () => {
     const sheet = correlationSheet(read(COR_MATRIX_PEARSON_REPLY), NAMES, {}, 'four', 4, VARIABLES);
     expect(sheet.corner).toBe('Pearson correlation matrix');
-    expect(sheet.columns.map((c) => c.label)).toEqual(['Dose', 'Response', 'Noise', 'Marker', 'Few']);
+    // A column for each variable but the last, a row for each variable but the first.
+    expect(sheet.columns.map((c) => c.label)).toEqual(['Dose', 'Response', 'Noise', 'Marker']);
     const row = (label: string) => sheet.rows.find((r) => r.label === label)?.cells;
-    expect(row("Pearson's r: Dose")).toEqual(['1', '0.9647', '-0.6807', '1', '']);
-    expect(row("Pearson's r: Response")).toEqual(['0.9647', '1', '-0.6025', '0.9664', '']);
-    expect(row("Pearson's r: Few")).toEqual(['', '', '', '', '1']);
-    expect(row('P value: Dose')).toEqual(['', '0.0001', '0.0923', '< 0.0001', '']);
-    expect(row('P value, Holm-adjusted: Dose')?.slice(0, 2)).toEqual(['', '0.0005 ***']);
-    expect(row('P value, Holm-adjusted: Noise')?.[0]).toBe('0.2770 ns');
-    expect(row('Number of pairs: Dose')).toEqual(['8', '8', '7', '4', '2']);
-    expect(row('Number of pairs: Marker')).toEqual(['4', '4', '4', '4', '1']);
+    expect(row("Pearson's r: Dose")).toBeUndefined();
+    expect(row("Pearson's r: Response")).toEqual(['0.9647', '', '', '']);
+    expect(row("Pearson's r: Noise")).toEqual(['-0.6807', '-0.6025', '', '']);
+    expect(row("Pearson's r: Marker")).toEqual(['1', '0.9664', '-0.8', '']);
+    expect(row("Pearson's r: Few")).toEqual(['', '', '', '']);
+    expect(row('P value: Response')).toEqual(['0.0001', '', '', '']);
+    expect(row('P value: Marker')).toEqual(['< 0.0001', '0.0336', '0.2000', '']);
+    expect(row('P value, Holm-adjusted: Noise')).toEqual(['0.2770', '0.3044', '', '']);
+    expect(row('Number of pairs: Few')).toEqual(['2', '2', '1', '1']);
     // The screen shows the rounded value, the copy the exact one.
-    expect(sheet.rows.find((r) => r.label === "Pearson's r: Dose")?.exact?.[1]).toBe('0.96470329196415');
-    // The matrix is symmetric.
-    const r1 = row("Pearson's r: Dose")!;
-    expect(r1[1]).toBe(row("Pearson's r: Response")![0]);
+    expect(sheet.rows.find((r) => r.label === "Pearson's r: Response")?.exact?.[0]).toBe('0.96470329196415');
+    // Nothing on or above the diagonal in any row of any table.
+    const order = ['Dose', 'Response', 'Noise', 'Marker', 'Few'];
+    for (const r of sheet.rows.filter((x) => !x.blank)) {
+      const at = order.indexOf(r.label.split(': ')[1]);
+      r.cells.forEach((cell, c) => { if (c >= at) expect(cell).toBe(''); });
+    }
   });
 
-  it('shows one P value block without asterisks when the convention is none and no adjustment was asked for', () => {
+  it('keeps the symbols of the P values out of the tables of numbers, in a table of their own (the adjusted P values with the Holm adjustment)', () => {
+    const sheet = correlationSheet(read(COR_MATRIX_PEARSON_REPLY), NAMES, {}, 'four', 4, VARIABLES);
+    const row = (label: string) => sheet.rows.find((r) => r.label === label)?.cells;
+    for (const r of sheet.rows.filter((x) => x.label.startsWith('P value') && !x.label.startsWith('P value summary'))) for (const cell of r.cells) expect(cell).not.toMatch(/[*]|ns/);
+    expect(row('P value summary (adjusted): Response')).toEqual(['***', '', '', '']);
+    expect(row('P value summary (adjusted): Noise')).toEqual(['ns', 'ns', '', '']);
+    expect(row('P value summary (adjusted): Marker')).toEqual(['****', 'ns', 'ns', '']);
+    // With no adjustment the symbols are those of the P values themselves; with the convention none there is no such table.
+    const plain = correlationSheet(read(COR_MATRIX_SPEARMAN_REPLY), NAMES, {}, 'three', 4, VARIABLES);
+    expect(plain.rows.find((r) => r.label === 'P value summary: Response')?.cells).toEqual(['**', '', '', '']);
+    expect(plain.rows.some((r) => r.label.startsWith('P value summary (adjusted)'))).toBe(false);
+    const none = correlationSheet(read(COR_MATRIX_SPEARMAN_REPLY), NAMES, {}, 'none', 4, VARIABLES);
+    expect(none.rows.some((r) => r.label.startsWith('P value summary'))).toBe(false);
+  });
+
+  it('shows one P value table without symbols when the convention is none and no adjustment was asked for', () => {
     const sheet = correlationSheet(read(COR_MATRIX_SPEARMAN_REPLY), NAMES, {}, 'none', 4, VARIABLES);
     expect(sheet.rows.some((r) => r.label.startsWith('P value, Holm-adjusted'))).toBe(false);
-    expect(sheet.rows.find((r) => r.label === 'P value (two-sided): Dose')?.cells.slice(0, 3)).toEqual(['', '0.0011', '0.1150']);
-    expect(correlationFootnote('spearman', 'matrix')).toMatch(/Bonett-Wright.*Each pair uses the rows where both values are present/);
+    expect(sheet.rows.find((r) => r.label === 'P value (two-sided): Noise')?.cells.slice(0, 2)).toEqual(['0.1150', '0.1591']);
+    expect(correlationFootnote('spearman', 'matrix')).toMatch(/Bonett-Wright.*Each pair uses the rows where both values are present.*lower left triangle/);
   });
 
   it('says in the Interpretation how many pairs were significant and lists those, with the Holm-adjusted p-value', () => {
@@ -258,16 +278,15 @@ describe('a matrix with a constant variable and a variable of two values', () =>
     expect(reply.results.find((g) => g.id === 'v1~v3')?.n).toBe(COR_MATRIX_CONSTANT_ROWS);
   });
 
-  it('shows no 1 on the diagonal for a constant variable: it has no correlation, not even with itself', () => {
+  it('has no result for a pair with a constant variable, and no diagonal to show a 1 or an NA for it', () => {
     const sheet = correlationSheet(read(COR_MATRIX_CONSTANT_REPLY), NAMES, {}, 'four', 4, VARIABLES);
     const row = (label: string) => sheet.rows.find((r) => r.label === label)?.cells;
-    expect(row("Pearson's r: Flat")).toEqual(['', '', 'NA', '', '']);
-    expect(row("Pearson's r: Dose")?.[0]).toBe('1');
-    expect(row("Pearson's r: Dose")?.[2]).toBe('');
-    // Its number of values is still its own.
-    expect(row('Number of pairs: Flat')?.[2]).toBe('100');
-    // Without the variables (not known whether they vary) the diagonal is 1 as before.
-    expect(correlationSheet(read(COR_MATRIX_CONSTANT_REPLY), NAMES).rows.find((r) => r.label === "Pearson's r: Flat")?.cells[2]).toBe('1');
+    // Flat (the third variable) correlates with nothing: its row and its column are empty, and the others are as R gave them.
+    expect(row("Pearson's r: Flat")).toEqual(['', '', '', '']);
+    expect(row("Pearson's r: Two")?.[2]).toBe('');
+    expect(row("Pearson's r: Response")).toEqual(['0.988', '', '', '']);
+    // Its number of values is still its own, in the pairs it has.
+    expect(row('Number of pairs: Flat')).toEqual(['100', '100', '', '']);
   });
 
   it('explains the pairs without a result by their reason in the Interpretation: too few rows, and the variable that is the same in every row used', () => {

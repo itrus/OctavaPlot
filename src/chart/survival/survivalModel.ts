@@ -132,7 +132,7 @@ export const BAND_OPACITY = DEFAULT_BAND_OPACITY;
  * group's column (1 = event, 0 = censored). An entry that is neither, or a row with no valid time (a number, 0 or more), is left out
  * and counted. Pure; the survival chart and the Results read the table through this, so they cannot disagree.
  */
-export function readSurvivalSubjects(table: DataTable): Array<{ series: ReturnType<typeof xySeries>[number]; subjects: Array<{ time: number; event: boolean; row: number }>; invalidStatus: number; noTime: number }> {
+function readSurvivalSubjects(table: DataTable): Array<{ series: ReturnType<typeof xySeries>[number]; subjects: Array<{ time: number; event: boolean; row: number }>; invalidStatus: number; noTime: number }> {
   const times = table.groups[0]?.observations.map((o) => o.value) ?? [];
   return xySeries(table).map((series) => {
     const subjects: Array<{ time: number; event: boolean; row: number }> = [];

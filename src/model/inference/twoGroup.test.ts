@@ -83,7 +83,7 @@ describe('twoGroupRequest', () => {
 
 describe('the settings and the name of the test', () => {
   it('start as Welch\'s t test of the first two columns, two-sided, and keep what the analysis chose', () => {
-    expect(twoGroupTestOf({})).toEqual({ procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two' });
+    expect(twoGroupTestOf({})).toEqual({ procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two', adjust: 'none' });
     expect(twoGroupTestOf({ twoGroup: { ...DEFAULT_TWO_GROUP_TEST, paired: true } }).paired).toBe(true);
   });
 

@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { createChart, createXyTable } from '../../model/defaults';
 import { NO_FIT_SETTINGS } from '../../model/options/fitOptions';
+import { recordedFit } from '../../testing/lmFit';
 import { layersOf } from '../../model/graph/layers';
 import type { Chart, FitSettings } from '../../model/types';
 import { calcStats } from '../../stats/calcCache';
@@ -12,7 +13,7 @@ import { BAND_OPACITY } from '../survival/survivalModel';
 
 const table = createXyTable('XY', true);
 const base = createChart(table.id, undefined, 'xyLine');
-const fit: FitSettings = { ...NO_FIT_SETTINGS, model: 'linear', band: 'confidence', level: 0.95 };
+const fit: FitSettings = recordedFit(table);
 const withFit = (c: Chart, extra: Partial<Chart> = {}): Chart => ({ ...c, ...extra, fit: { ...c.fit, analysisId: 'a1', band: 'confidence' } });
 const style = (c: Chart, patch: Record<string, unknown>): Chart => ({ ...c, layers: c.layers.map((l, i) => (i === 0 ? { ...l, style: { ...l.style, ...patch } } : l)) });
 

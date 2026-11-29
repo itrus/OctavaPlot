@@ -10,6 +10,8 @@ import { annotationBox } from '../../chart/shared/scene/annotations';
 import { AnnotationEditor } from '../inspector/sections/AnnotationEditor';
 import { focusWhenShown } from '../inspector/common/nav';
 import { useCommands, useLayoutViewport, useProject } from '../../state/AppContext';
+import { useResultTexts } from '../../state/resultTexts';
+import { LayoutResultsEditor } from '../inspector/sections/LayoutResultsEditor';
 import { addDrawing, addFreePanel, composeCommands, freeLayout, patchDrawings, patchLayout, removeDrawings, removeFreePanel, setFrame, setLayoutPanel } from '../../state/commands';
 import { createDrawing, DRAWING_WIDTH, pointsOfDrag, presetById } from '../../model/graph/drawingPresets';
 import { hitFromTarget, pointerToChartPt } from '../../chart/shared/scene/hitTest';
@@ -123,7 +125,8 @@ function LayoutPage({ layout }: { layout: Layout }) {
   const { run, setStatus } = useCommands();
   const { layoutZoom, setLayoutZoom } = useLayoutViewport();
   // The shapes and lines are drawn by the page itself, over the picture, so that they follow a drag at once (an export draws them in the picture).
-  const drawing = useMemo(() => drawLayout(layout, project, { withoutDrawings: true }), [layout, project]);
+  const texts = useResultTexts();
+  const drawing = useMemo(() => drawLayout(layout, project, { withoutDrawings: true, results: texts }), [layout, project, texts]);
   const [selected, setSelected] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [inspPage, setInspPage] = useState<LayoutInspectorPage>('page');
@@ -573,11 +576,14 @@ function LayoutPage({ layout }: { layout: Layout }) {
               <Field key={i} label={`Panel ${drawing.arranged.placements[i]?.label || i + 1}`}>
                 <SelectInput<string> dropdown
                   value={id ?? ''}
-                  options={[{ value: '', label: '(empty)' }, ...project.charts.map((c) => ({ value: c.id, label: c.name }))]}
+                  options={[{ value: '', label: '(empty)' }, ...project.charts.map((c) => ({ value: c.id, label: c.name })), ...(layout.results ?? []).filter((r) => r.id === id).map((r) => ({ value: r.id, label: `Result: ${r.title || 'untitled'}` }))]}
                   onChange={(v) => run('Graph in panel', setLayoutPanel(layout.id, i, v === '' ? null : v))}
                 />
               </Field>
             ))}
+          </Section>
+          <Section title="Results in the panels">
+            <LayoutResultsEditor layout={layout} project={project} labels={drawing.arranged.placements.map((pl) => pl.label)} />
           </Section>
           <Section title="Size of the graphs">
             <Field label="Scaling factor" hint="Scaling factor = size on the page / size in Graphs. Equal factors give equal fonts and line widths.">

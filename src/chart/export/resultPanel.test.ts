@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import { createExampleProject } from '../../model/defaults';
+import { readMcNemarReply, type McNemarReply } from '../../model/inference/matchedReply';
+import { mcnemarInterpretation, mcnemarSheet } from '../../model/inference/matchedText';
+import { MC_CHISQ_REPLY } from '../../model/inference/__tests__/rReplies';
+import { RESULT_FIT_MIN_PT, type ResultTexts } from '../../model/project/layoutResults';
+import type { LayoutResult } from '../../model/types';
+import { addAnalysis, addLayout, setLayoutResult } from '../../state/commands';
+import { drawLayout } from './layoutExport';
+import { drawResult } from './resultPanel';
+
+const reply = ((): McNemarReply => {
+  const r = readMcNemarReply(MC_CHISQ_REPLY);
+  if (!r.ok) throw new Error(r.error);
+  return r.reply;
+})();
+const LABELS = { c1: 'Before', c2: 'After' };
+/** The four texts of an analysis, as its view shows them (R's own reply for a McNemar test of 40 pairs). */
+const TEXTS: ResultTexts = {
+  sheet: mcnemarSheet(reply, LABELS, 'three', 4),
+  interpretation: mcnemarInterpretation(reply, LABELS, "McNemar's test", 4),
+  rInput: 'tab <- matrix(c(20, 12, 4, 4), nrow = 2, byrow = TRUE)\nprint(mcnemar.test(tab))\n',
+  rOutput: '\tMcNemar\'s Chi-squared test with continuity correction\n\ndata:  tab\nMcNemar\'s chi-squared = 3.0625, df = 1, p-value = 0.08012\n',
+};
+const result = (over: Partial<LayoutResult> = {}): LayoutResult => ({ id: 'r1', analysisId: 'an', part: 'interpretation', title: 'Matched outcomes', fontSizePt: 8, ...over });
+const BOX = { x: 10, y: 20, w: 300, h: 220 };
+const textsOf = (svg: string) => [...svg.matchAll(/<text[^>]*>(.*?)<\/text>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
+
+describe('drawResult', () => {
+  it('writes the title, then the table, as text inside the panel; the largest size is kept when it fits', () => {
+    const d = drawResult(result({ part: 'table' }), TEXTS, 'Analysis', { x: 10, y: 20, w: 600, h: 300 }, 0, 'res');
+    const texts = textsOf(d.svg);
+    expect(texts[0]).toBe('Matched outcomes');
+    expect(texts).toContain('Discordant pairs');
+    expect(texts).toContain("McNemar's test");
+    expect(texts).toContain('16');
+    expect(d.fontPt).toBe(8);
+    expect(d.clipped).toBe(false);
+    expect(d.svg).toContain('<line ');
+    expect(d.svg).toContain('clip-path="url(#res-clip)"');
+  });
+
+  it('wraps the Interpretation in the panel, with the headings in bold, and keeps within the width', () => {
+    const d = drawResult(result(), TEXTS, 'Analysis', BOX, 0, 'res');
+    const texts = textsOf(d.svg);
+    expect(texts).toContain('Conditions');
+    expect(texts.some((t) => t.includes('Before: 32 of 40 subjects had the outcome, 80%.'))).toBe(true);
+    expect(texts).toContain('Methods');
+    expect(texts).toContain('References');
+    expect(d.svg).toContain('font-weight="700"');
+    // Long paragraphs are broken into lines: more text elements than blocks.
+    expect(texts.length).toBeGreaterThan(12);
+    expect(d.clipped).toBe(false);
+  });
+
+  it('shrinks the text to fit a smaller panel, a quarter of a point at a time, and says so by its size', () => {
+    const big = drawResult(result({ fontSizePt: 14 }), TEXTS, 'Analysis', { x: 0, y: 0, w: 400, h: 400 }, 0, 'a');
+    const small = drawResult(result({ fontSizePt: 14 }), TEXTS, 'Analysis', { x: 0, y: 0, w: 200, h: 150 }, 0, 'b');
+    expect(small.fontPt).toBeLessThan(big.fontPt);
+    expect(small.fontPt).toBeGreaterThanOrEqual(RESULT_FIT_MIN_PT);
+    expect((small.fontPt * 4) % 1).toBeCloseTo(0, 6);
+    expect(small.clipped).toBe(false);
+  });
+
+  it('cuts the text off at the smallest size when it still does not fit', () => {
+    const d = drawResult(result(), TEXTS, 'Analysis', { x: 0, y: 0, w: 60, h: 30 }, 0, 'tiny');
+    expect(d.fontPt).toBe(RESULT_FIT_MIN_PT);
+    expect(d.clipped).toBe(true);
+  });
+
+  it('writes R input and R output line by line in a fixed-width font, keeping the spaces', () => {
+    const input = drawResult(result({ part: 'rinput', title: '' }), TEXTS, 'Analysis', BOX, 0, 'in');
+    expect(input.svg).toContain("font-family=\"'Courier New', Courier, monospace\"");
+    expect(input.svg).toContain('xml:space="preserve"');
+    expect(textsOf(input.svg)).toEqual(['tab &lt;- matrix(c(20, 12, 4, 4), nrow = 2, byrow = TRUE)', 'print(mcnemar.test(tab))']);
+    const output = drawResult(result({ part: 'routput', title: '' }), TEXTS, 'Analysis', BOX, 0, 'out');
+    expect(textsOf(output.svg).some((t) => t.includes('p-value = 0.08012'))).toBe(true);
+  });
+
+  it('leaves out the title when it is empty, and leaves room at the top for the letter of the panel', () => {
+    const withTitle = drawResult(result({ part: 'rinput' }), TEXTS, 'Analysis', BOX, 0, 'a');
+    const without = drawResult(result({ part: 'rinput', title: '' }), TEXTS, 'Analysis', BOX, 0, 'b');
+    expect(textsOf(withTitle.svg)).toHaveLength(textsOf(without.svg).length + 1);
+    const firstY = (svg: string) => Number(/<text x="[\d.]+" y="([\d.]+)"/.exec(svg)?.[1]);
+    expect(firstY(drawResult(result({ part: 'rinput', title: '' }), TEXTS, 'Analysis', BOX, 20, 'c').svg)).toBeCloseTo(firstY(without.svg) + 20, 1);
+  });
+
+  it('says in the panel why there is no text: no result yet, or the analysis is gone', () => {
+    expect(textsOf(drawResult(result(), null, 'Matched of Data 1', BOX, 0, 'n').svg)[0]).toMatch(/^Matched of Data 1: no result yet/);
+    expect(textsOf(drawResult(result(), undefined, undefined, BOX, 0, 'g').svg)[0]).toBe('The analysis is no longer in the project.');
+  });
+});
+
+describe('a page with a result in a panel', () => {
+  const page = () => {
+    let p = createExampleProject();
+    p = addAnalysis('an', p.dataTables[0].id, 'descriptive')(p);
+    p = addLayout('lay', { arrangement: { kind: 'grid', cols: 2, rows: 1 } })(p);
+    return setLayoutResult('lay', 1, 'r1', 'an', 'table', 'Descriptives')(p);
+  };
+
+  it('draws the title and the table into the panel with the texts it is given, and the letter stays', () => {
+    const p = page();
+    const d = drawLayout((p.layouts ?? [])[0], p, { results: { an: TEXTS } });
+    const texts = textsOf(d.svg);
+    expect(texts).toContain('Descriptives');
+    expect(texts).toContain('Discordant pairs');
+    expect(texts).toContain('B');
+    expect(d.svg).toContain('id="layout-result-1"');
+  });
+
+  it('says that there is no result yet while the texts are not there, and draws nothing of the analysis', () => {
+    const p = page();
+    const d = drawLayout((p.layouts ?? [])[0], p);
+    expect(textsOf(d.svg).some((t) => t.includes('no result yet'))).toBe(true);
+    expect(textsOf(d.svg)).not.toContain('Discordant pairs');
+  });
+
+  it('notices a text that was shrunk to fit, and one that is cut off', () => {
+    const p = page();
+    const layout = (p.layouts ?? [])[0];
+    const shrunk = drawLayout({ ...layout, results: [{ ...layout.results![0], part: 'interpretation', fontSizePt: 14 }] }, p, { results: { an: TEXTS } });
+    expect(shrunk.notices.join(' ')).toMatch(/Panel B: the text is shown at [\d.]+ pt \(the largest chosen is 14 pt\) to fit the panel\./);
+    const long = { ...TEXTS, rOutput: Array.from({ length: 400 }, (_, i) => `line ${i}`).join('\n') };
+    const cut = drawLayout({ ...layout, results: [{ ...layout.results![0], part: 'routput' }] }, p, { results: { an: long } });
+    expect(cut.notices.join(' ')).toMatch(/Panel B: the text does not fit the panel even at 3 pt and is cut off/);
+  });
+});
+
+describe('wrapping of R input and output', () => {
+  const long = 'result <- t.test(extra ~ group, data = sleep, paired = FALSE, var.equal = FALSE, conf.level = 0.95, alternative = "two.sided")';
+  const withText = (rInput: string): ResultTexts => ({ ...TEXTS, rInput });
+  const narrow = { x: 0, y: 0, w: 220, h: 300 };
+
+  it('breaks a line that is wider than the panel at a space, the rest under it moved right by two characters, at the size chosen', () => {
+    const d = drawResult(result({ part: 'rinput', title: '', fontSizePt: 8 }), withText(long), 'A', narrow, 0, 'w');
+    const lines = textsOf(d.svg).map((t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"'));
+    expect(lines.length).toBeGreaterThan(1);
+    expect(d.fontPt).toBe(8);
+    expect(d.clipped).toBe(false);
+    // Nothing is lost: the lines joined are the line again, and every line fits the columns of the panel.
+    expect(lines.map((l) => l.trim()).join(' ')).toBe(long);
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(Math.floor(220 / (8 * 0.6)));
+    // The continuation lines are moved right.
+    expect(lines[0].startsWith(' ')).toBe(false);
+    expect(lines.slice(1).every((l) => l.startsWith('  '))).toBe(true);
+  });
+
+  it('keeps an indent of the line and breaks a word that is longer than a line in the middle', () => {
+    const word = 'x'.repeat(100);
+    const d = drawResult(result({ part: 'rinput', title: '', fontSizePt: 8 }), withText(`    ${word}`), 'A', narrow, 0, 'x');
+    const lines = textsOf(d.svg);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.join('').replace(/\s/g, '')).toBe(word);
+  });
+
+  it('does not change a line that fits, and keeps blank lines', () => {
+    const d = drawResult(result({ part: 'rinput', title: '' }), withText('a <- 1\n\nb <- 2\n'), 'A', BOX, 0, 'k');
+    expect(textsOf(d.svg)).toEqual(['a &lt;- 1', 'b &lt;- 2']);
+  });
+
+  it('shrinks the text, as before, when the wrapped lines are too many for the height', () => {
+    const many = Array.from({ length: 40 }, () => long).join('\n');
+    const d = drawResult(result({ part: 'rinput', title: '', fontSizePt: 8 }), withText(many), 'A', narrow, 0, 's');
+    expect(d.fontPt).toBeLessThan(8);
+  });
+});
+
+describe('where the graphs stand on a page with results', () => {
+  const build = (withResult: boolean) => {
+    let p = createExampleProject();
+    p = addAnalysis('an', p.dataTables[0].id, 'descriptive')(p);
+    p = addLayout('lay', { arrangement: { kind: 'grid', cols: 2, rows: 1 } }, p.charts[0].id)(p);
+    return withResult ? setLayoutResult('lay', 1, 'r1', 'an', 'table', 'T')(p) : p;
+  };
+  const graphTop = (p: ReturnType<typeof build>) => {
+    const d = drawLayout((p.layouts ?? [])[0], p, { results: { an: TEXTS } });
+    const pl = d.arranged.placements[0];
+    return { graphY: pl.graph!.y, rectY: pl.rect.y, rectH: pl.rect.h, graphH: pl.graph!.h };
+  };
+
+  it('are at the top of their panels, level with the text in the next panel, so that the letters are on one line', () => {
+    const a = graphTop(build(true));
+    expect(a.graphY).toBeCloseTo(a.rectY, 6);
+    const d = drawLayout((build(true).layouts ?? [])[0], build(true), { results: { an: TEXTS } });
+    const letters = [...d.svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="16" font-weight="700"[^>]*>([AB])<\/text>/g)].map((m) => [m[3], Number(m[2])] as const);
+    expect(letters).toHaveLength(2);
+    expect(letters[0][1]).toBeCloseTo(letters[1][1], 6);
+  });
+
+  it('stay in the middle of their panels on a page without results, as before', () => {
+    const a = graphTop(build(false));
+    expect(a.graphY).toBeCloseTo(a.rectY + (a.rectH - a.graphH) / 2, 6);
+    expect(a.graphY).toBeGreaterThan(a.rectY + 1);
+  });
+});

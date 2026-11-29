@@ -45,6 +45,8 @@ interface ChartTypeInfo {
   type: ChartType;
   /** The table type it is drawn from. */
   tableKind: TableKind;
+  /** Other table types it is also drawn from (the heat map reads any table of values). */
+  alsoFor?: readonly TableKind[];
   label: string;
   description: string;
 }
@@ -73,7 +75,7 @@ export const CHART_TYPES: readonly ChartTypeInfo[] = [
   { type: 'groupedFloating', tableKind: 'grouped', label: 'Floating bars (min to max)', description: 'A bar from the smallest to the largest value of each series in each category, with a line at the mean or median.' },
   { type: 'groupedBox', tableKind: 'grouped', label: 'Grouped box and whiskers', description: 'A box plot for every series in each category.' },
   { type: 'groupedViolin', tableKind: 'grouped', label: 'Grouped violin', description: 'A violin for every series in each category.' },
-  { type: 'heatmap', tableKind: 'grouped', label: 'Heat map', description: 'Each cell coloured by its value: rows are the categories, columns the series.' },
+  { type: 'heatmap', tableKind: 'grouped', alsoFor: ['column', 'xy'], label: 'Heat map', description: 'Each cell coloured by its value: rows are the rows of the table (the categories of a grouped table), columns the columns or series (the X column of an XY table is not used).' },
   { type: 'groupedLine', tableKind: 'grouped', label: 'Lines over categories', description: 'One line per series joining its means across the categories.' },
   { type: 'pie', tableKind: 'contingency', label: 'Pie charts', description: 'The rows of a column as parts of a circle.' },
   { type: 'doughnut', tableKind: 'contingency', label: 'Doughnut charts', description: 'Pie charts with a hole, and the total of the column in it.' },
@@ -87,7 +89,12 @@ export const CHART_TYPES: readonly ChartTypeInfo[] = [
 ];
 
 export const chartTypeInfo = (type: ChartType): ChartTypeInfo | undefined => CHART_TYPES.find((c) => c.type === type);
-export const chartTypesFor = (kind: TableKind): ChartTypeInfo[] => CHART_TYPES.filter((c) => c.tableKind === kind);
+/** Whether a chart type can be drawn from a table of this type: its own table type, or one it is also drawn from. */
+export const chartTypeSuits = (type: ChartType, kind: TableKind): boolean => {
+  const info = chartTypeInfo(type);
+  return info !== undefined && (info.tableKind === kind || (info.alsoFor ?? []).includes(kind));
+};
+export const chartTypesFor = (kind: TableKind): ChartTypeInfo[] => CHART_TYPES.filter((c) => c.tableKind === kind || (c.alsoFor ?? []).includes(kind));
 export const tableTypeInfo = (kind: TableKind): TableTypeInfo => TABLE_TYPES.find((t) => t.kind === kind) ?? TABLE_TYPES[0];
 
 /** How a chart type is drawn: which model and drawing it uses, and so which inspector. */

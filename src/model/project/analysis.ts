@@ -19,17 +19,17 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
   {
     kind: 'onesample',
     label: 'One-sample test',
-    description: 'Tests whether each column of a column table is centred on a value you give: the t test (mean, with Cohen\'s d) or the Wilcoxon signed-rank test (pseudo-median), with confidence intervals and a Shapiro-Wilk test for information. Calculated by R; it runs again when the table or the options change.',
+    description: 'Tests whether each column of a column table (or each category and series of a grouped table) is centred on a value you give: the t test (mean, with Cohen\'s d) or the Wilcoxon signed-rank test (pseudo-median), with confidence intervals and a Shapiro-Wilk test for information. Calculated by R; it runs again when the table or the options change.',
   },
   {
     kind: 'twogroup',
     label: 'Test of two groups',
-    description: 'Compares the first two columns of a column table: the t test (Welch\'s or Student\'s, with Cohen\'s d or Hedges\' g) or the Wilcoxon (Mann-Whitney) test, independent or paired, with confidence intervals, calculated by R (rstatix).',
+    description: 'Compares the first two columns of a column table (or the first two series in each category of a grouped table, with a Holm adjustment over the categories if you choose): the t test (Welch\'s or Student\'s, with Cohen\'s d or Hedges\' g) or the Wilcoxon (Mann-Whitney) test, independent or paired, with confidence intervals, calculated by R (rstatix).',
   },
   {
     kind: 'multigroup',
     label: 'Test of three or more groups',
-    description: "Compares every column of a column table: one-way ANOVA (classic or Welch's, with eta squared) or the Kruskal-Wallis test, then Tukey HSD, Games-Howell, pairwise t tests or Dunn's test for every pair of groups. Calculated by R (rstatix).",
+    description: "Compares every column of a column table (or the series in each category of a grouped table, one test per category): one-way ANOVA (classic or Welch's, with eta squared) or the Kruskal-Wallis test, then Tukey HSD, Games-Howell, pairwise t tests or Dunn's test for every pair of groups. Calculated by R (rstatix).",
   },
   {
     kind: 'correlation',
@@ -37,16 +37,41 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
     description: "Correlates the X column of an XY table with each Y series, or every column, or series, with every other (a matrix, for column, grouped and XY tables): Pearson's r (with r squared and a confidence interval), Spearman's rho (with an approximate interval) or Kendall's tau, with the p-value, one- or two-sided. Calculated by R (rstatix).",
   },
   {
-    kind: 'survival',
-    label: 'Survival summary',
-    description: 'For each group of a survival table: the number of subjects, events and censored, and the median survival time from the Kaplan-Meier estimate (or "Not reached").',
+    kind: 'matched',
+    label: 'Matched binary outcomes',
+    description: "Compares outcomes of the same subjects under two or more conditions, from a column table of 0 and 1 (each column a condition, each row a subject): McNemar's test (exact or chi-squared, with the discordant pairs and their odds ratio) for two conditions, Cochran's Q test for two or more. McNemar's test also reads a contingency table as a 2 × 2 table of pair counts. Calculated by R.",
   },
   {
-    kind: 'curvefit',
-    label: 'Curve fit',
-    description: 'Fits a line, a polynomial, an exponential, a peak or a dose-response (logistic) curve to each Y series of an XY table, with the parameters, their errors and confidence intervals, and the goodness of fit. A graph of the table can draw the curve and its band.',
+    kind: 'contingency',
+    label: 'Contingency table analysis',
+    description: 'Analyses a contingency table (rows are outcomes, columns are groups of subjects): the response rate of each group, with a Clopper-Pearson, Wilson score or Agresti-Coull confidence interval. Calculated by R.',
+  },
+  {
+    kind: 'regression',
+    label: 'Linear regression',
+    description: 'Fits a straight line to each Y series of an XY table with lm in R: the intercept and slope with their errors, t tests and confidence intervals, R squared, and the analysis of variance table. A graph of the table can draw the line with its confidence or prediction band. Calculated by R.',
   },
 ];
+
+/** The kinds that the one entry "Tests of groups" stands for: one sample against a value, two groups, three or more groups. */
+const GROUP_KINDS: readonly AnalysisKind[] = ['onesample', 'twogroup', 'multigroup'];
+
+/** An entry of the Analyze menu and of the New analysis window: one analysis, or a choice among several kinds (asked in the window). */
+export interface AnalysisEntry {
+  /** The kind, for an entry of one kind; "groups" for the tests of groups. */
+  id: string;
+  label: string;
+  description: string;
+  kinds: readonly AnalysisKind[];
+}
+
+/** The entries in the order of the menu: the three tests of groups are one entry, the other analyses one each. */
+export const ANALYSIS_ENTRIES: readonly AnalysisEntry[] = ANALYSIS_TYPES.flatMap((a, i): AnalysisEntry[] => {
+  if (!GROUP_KINDS.includes(a.kind)) return [{ id: a.kind, label: a.label, description: a.description, kinds: [a.kind] }];
+  // The first of the group kinds stands for all three.
+  if (ANALYSIS_TYPES.findIndex((x) => GROUP_KINDS.includes(x.kind)) !== i) return [];
+  return [{ id: 'groups', label: 'Tests of groups', description: 'One sample against a value, two groups, or three or more groups: the t test, the Wilcoxon and Mann-Whitney tests, one-way ANOVA and Kruskal-Wallis with post-tests, of a column table or a grouped table with values or replicates. You choose which one next. Calculated by R.', kinds: GROUP_KINDS }];
+});
 
 export const analysisTypeInfo = (kind: AnalysisKind): AnalysisTypeInfo => ANALYSIS_TYPES.find((a) => a.kind === kind) ?? ANALYSIS_TYPES[0];
 
@@ -54,11 +79,14 @@ export const analysisTypeInfo = (kind: AnalysisKind): AnalysisTypeInfo => ANALYS
 export const analysisApplies = (kind: TableKind): boolean => kind === 'column' || kind === 'xy' || kind === 'grouped';
 
 /**
- * Whether an analysis of this kind can be made of a table of this type: a curve fit needs the X and Y of an XY table, a correlation an XY, column or grouped table, a
- * survival summary a survival table, a one-sample test or a test of two or more groups a column table (one sample in each column).
+ * Whether an analysis of this kind can be made of a table of this type: a linear regression needs the X and Y of an XY table, a correlation an XY, column or grouped table, a
+ * one-sample test or a test of two or more groups a column table (one sample in each column).
  */
 export const analysisKindApplies = (analysis: AnalysisKind, table: TableKind): boolean =>
-  analysis === 'curvefit' ? table === 'xy' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'survival' ? table === 'survival' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' : analysisApplies(table);
+  analysis === 'regression' ? table === 'xy' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'contingency' ? table === 'contingency' : analysis === 'matched' ? table === 'column' || table === 'contingency' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' || table === 'grouped' : analysisApplies(table);
+
+/** Whether an entry of the menu has an analysis that can be made of a table of this type. */
+export const entryApplies = (entry: AnalysisEntry, table: TableKind): boolean => entry.kinds.some((k) => analysisKindApplies(k, table));
 
 export const analysesOf = (p: Pick<Project, 'analyses'>): Analysis[] => p.analyses ?? [];
 
