@@ -16,7 +16,7 @@ import { ImportCsvDialog, type CsvImportData } from '../dialogs/ImportCsvDialog'
 import { AppendRowsDialog } from '../dialogs/AppendRowsDialog';
 import { FillSeriesDialog, type SeriesDirection } from '../dialogs/FillSeriesDialog';
 import { TimeDialog } from '../dialogs/TimeDialog';
-import { offsetNote, type TimeColumn } from '../../util/timeColumn';
+import { detectCellTime, offsetNote, type TimeColumn } from '../../util/timeColumn';
 import { FactorDialog } from '../dialogs/FactorDialog';
 import { RowsMenu } from './RowsMenu';
 import { leadingColumns, usesSeriesBlocks } from '../../model/graph/chartTypes';
@@ -55,7 +55,10 @@ const editText = (table: DataTable, row: number, col: number, separator: Decimal
   col < 0 ? rowTitleAt(table, row) : formatCellFor(table.groups[col]?.observations[row]?.value ?? null, separator, table.groups[col]?.time);
 
 /** What a cell of a typed column wants written, for the message of a refused edit. */
-const valueWord = (time: TimeColumn | undefined): string => (!time ? 'a number' : time.kind === 'date' ? 'a date such as 2025-03-04' : time.kind === 'datetime' ? 'a date and time such as 2025-03-04T10:30:00' : 'a duration such as 1:30:00');
+const valueWord = (time: TimeColumn | undefined): string => (!time ? 'a number' : time.kind === 'date' ? 'a date such as 2025-03-04' : time.kind === 'datetime' ? 'a date and time such as 2025-03-04T10:30:00' : time.kind === 'time' ? 'a time of day such as 14:30' : 'a duration such as 1:30:00');
+
+/** What the column of a type is called in a sentence. */
+const typeWords = (time: TimeColumn): string => (time.kind === 'date' ? 'dates' : time.kind === 'datetime' ? 'dates and times' : time.kind === 'time' ? 'times of day' : `durations in ${time.unit}`);
 
 const bounds = (s: Sel): CellBounds => ({
   r0: Math.min(s.ar, s.fr),
@@ -234,7 +237,12 @@ export function DataTableView({ table }: { table: DataTable }) {
   const [sel, setSel] = useState<Sel>({ ar: 0, ac: 0, fr: 0, fc: 0 });
   const [editing, setEditing] = useState<Editing | null>(null);
   const editRef = useRef<Editing | null>(null);
-  const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const editHint = editing && editing.col === 0 && table.kind === 'xy'
+    ? table.groups[0]?.time
+      ? `Type ${valueWord(table.groups[0].time)}${table.groups[0].time.kind === 'duration' ? '' : ' (ISO 8601: year-month-day, a time as HH:MM)'}. Esc cancels.`
+      : 'Type a number. A date typed here (2026-11-30) or a time (14:30) offers to make this column dates or times.'
+    : null;
+  const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string; action?: { label: string; apply: () => void } } | null>(null);
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
   const scrollerRef = useRef<HTMLDivElement>(null);
   const csvRef = useRef<HTMLInputElement>(null);
@@ -340,6 +348,28 @@ export function DataTableView({ table }: { table: DataTable }) {
       // Leaving the editor with the text it opened with changes nothing: a time or a duration is shown to a microsecond and would read back as another number.
       const untouched = ed.text === editText(table, ed.row, ed.col, settings.decimalSeparator);
       const parsed: ReturnType<typeof parseCellFor> = untouched ? { ok: true, value: table.groups[ed.col]?.observations[ed.row]?.value ?? null } : parseCellFor(ed.text, settings.decimalSeparator, table.groups[ed.col]?.time);
+      if (!parsed.ok && ed.col === 0 && table.kind === 'xy' && !table.groups[0]?.time) {
+        // A date or a time typed into a numeric X: switch the column to that type (at once when it holds nothing else, otherwise on a click).
+        const suggested = detectCellTime(ed.text);
+        const read = suggested ? parseCellFor(ed.text, settings.decimalSeparator, suggested) : null;
+        if (suggested && read?.ok) {
+          const typed = ed.text;
+          const row = ed.row;
+          const others = (table.groups[0]?.observations ?? []).some((o, i) => i !== row && o.value !== null);
+          const apply = () => {
+            run('Set X type', composeCommands(setColumnTime(table.id, suggested), setCells(table.id, [{ row, col: 0, value: read.value }])));
+            setEdit(null);
+            setMessage({ kind: 'info', text: `The X column is now read as ${typeWords(suggested)}, and "${typed.trim()}" is entered. Change it back in X type…; no other number was changed.` });
+          };
+          if (!others) {
+            apply();
+            return;
+          }
+          setMessage({ kind: 'error', text: `Row ${row + 1}: "${typed.trim()}" is not a number. The X column holds numbers; to enter ${typeWords(suggested)}, change its type. The numbers already there would be read as ${typeWords(suggested)} (a plain 5 in a date column is 1970-01-06).`, action: { label: `Make the X column ${typeWords(suggested)}`, apply } });
+          if (mode === 'blur') setEdit(null);
+          return;
+        }
+      }
       if (!parsed.ok) {
         setMessage({ kind: 'error', text: `Row ${ed.row + 1}, ${table.groups[ed.col]?.name ?? 'column'}: ${parsed.message}. Enter ${valueWord(table.groups[ed.col]?.time)} or leave the cell empty.` });
         if (mode === 'blur') {
@@ -766,6 +796,16 @@ export function DataTableView({ table }: { table: DataTable }) {
         <button className="icon-text" onClick={() => setDialog('kind')} title={`Table type: ${kindText.label}. Change the type of this table, or how its series are entered (single values, replicates, values already calculated): its data stay, and the choice decides what the columns mean and which graphs it can have`}>
           <TableTypeIcon /> Table type
         </button>
+        {table.kind === 'xy' && (
+          <button className="icon-text" onClick={() => setDialog('time')} title="X type: say that the X column holds dates, times or durations (ISO 8601), so that the axis has ticks on calendar boundaries. No number is changed">
+            X type…
+          </button>
+        )}
+        {table.kind === 'xy' && (
+          <button className="icon-text" onClick={fitLine} title="Linear regression: a straight line for each Y series, calculated by R; the results go to the Results section">
+            <RegressionIcon /> Linear regression
+          </button>
+        )}
         <span className="sep" />
         <button className="icon-text" onClick={() => run(ADD_COLUMN_LABEL[table.kind], addGroup(table.id))} title={ADD_COLUMN_LABEL[table.kind]}>
           <AddColumnIcon /> {ADD_COLUMN_LABEL[table.kind]}
@@ -791,23 +831,10 @@ export function DataTableView({ table }: { table: DataTable }) {
         <button className="icon-text" onClick={() => excludeSelection(false)} title="Include: use the selected values again">
           <IncludeIcon /> Include
         </button>
-        {table.kind === 'xy' && (
-          <button className="icon-text" onClick={() => setDialog('time')} title="X type: say that the X column holds dates, times or durations (ISO 8601), so that the axis has ticks on calendar boundaries. No number is changed">
-            X type…
-          </button>
-        )}
         {table.kind === 'grouped' && (
           <button className="icon-text" onClick={() => setDialog('factor')} title="Factor: name the second grouping level of the selected series; series with the same factor are drawn together inside each category">
             Factor…
           </button>
-        )}
-        {table.kind === 'xy' && (
-          <>
-            <span className="sep" />
-            <button className="icon-text" onClick={fitLine} title="Linear regression: a straight line for each Y series, calculated by R; the results go to the Results section">
-              <RegressionIcon /> Linear regression
-            </button>
-          </>
         )}
         <input
           ref={csvRef}
@@ -957,7 +984,7 @@ export function DataTableView({ table }: { table: DataTable }) {
           onSet={(time) => {
             setDialog(null);
             run(time ? 'Set X type' : 'Clear X type', setColumnTime(table.id, time));
-            setMessage({ kind: 'info', text: time ? `The X column is read as ${time.kind === 'date' ? 'dates' : time.kind === 'datetime' ? 'dates and times' : `durations in ${time.unit}`}. No number was changed.` : 'The X column is read as plain numbers again. No number was changed.' });
+            setMessage({ kind: 'info', text: time ? `The X column is read as ${typeWords(time)}. No number was changed.` : 'The X column is read as plain numbers again. No number was changed.' });
           }}
           onClose={() => setDialog(null)}
         />
@@ -993,7 +1020,7 @@ export function DataTableView({ table }: { table: DataTable }) {
         />
       )}
       <div className={`table-status${message?.kind === 'error' ? ' error' : ''}`} role="status">
-        {message ? message.text : kindText.hint + 'Click a cell, type to edit. Enter ↓, Tab →. Paste tab-separated values from Excel (Ctrl+V); pasting at the Row title column fills titles first, then the value columns.'}
+        {message ? <>{message.text}{message.action && <>{' '}<button className="small-btn" onMouseDown={(e) => e.preventDefault()} onClick={message.action.apply}>{message.action.label}</button></>}</> : editHint ?? kindText.hint + 'Click a cell, type to edit. Enter ↓, Tab →. Paste tab-separated values from Excel (Ctrl+V); pasting at the Row title column fills titles first, then the value columns.'}
       </div>
     </div>
   );

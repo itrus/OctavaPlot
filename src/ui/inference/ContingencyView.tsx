@@ -1,3 +1,4 @@
+import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { contingencyInput, contingencyRequest, contingencyTestOf, countTable } from '../../model/inference/contingency/contingency';
@@ -45,40 +46,44 @@ export function ContingencyView({ analysisId, onContent }: { analysisId: string;
     const reply = read.reply;
     const script = (make: (req: NonNullable<typeof request>) => string) => (request ? make(request) : '');
     if (reply.procedure === 'two_by_two') {
+      const rInput = script((q) => comparisonRScript(q, labels, table.name, response));
       return {
         sheet: comparisonSheet(reply, labels, response, convention, precision),
         interpretation: comparisonInterpretation(reply, labels, response, 'Comparison', precision),
-        rInput: script((q) => comparisonRScript(q, labels, table.name, response)),
-        rOutput: reply.results[0]?.output ?? '',
+        rInput,
+        rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? 'R could not compare the two groups. The notes below say why.' : undefined,
         notes: comparisonNotes(reply.results[0], input),
       };
     }
     if (reply.procedure === 'table_test') {
+      const rInput = script((q) => tableRScript(q, labels, outcomeTitles, table.name));
       return {
         sheet: tableSheet(reply, labels, outcomeTitles, countTable(input), convention, precision),
         interpretation: tableInterpretation(reply, labels, 'Test of the table', precision),
-        rInput: script((q) => tableRScript(q, labels, outcomeTitles, table.name)),
-        rOutput: reply.results[0]?.output ?? '',
+        rInput,
+        rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? 'R could not test the table. The notes below say why.' : undefined,
         notes: tableNotes(reply.results[0], input),
       };
     }
     if (reply.procedure === 'proportion_trend') {
+      const rInput = script((q) => trendRScript(q, labels, table.name, response));
       return {
         sheet: trendSheet(reply, labels, response, convention, precision),
         interpretation: trendInterpretation(reply, labels, response, 'Trend of the response', precision),
-        rInput: script((q) => trendRScript(q, labels, table.name, response)),
-        rOutput: reply.results[0]?.output ?? '',
+        rInput,
+        rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? 'R could not test the trend. The notes below say why.' : undefined,
         notes: trendNotes(reply.results[0], input),
       };
     }
+    const rInput = script((q) => contingencyRScript(q, labels, table.name, response));
     return {
       sheet: contingencySheet(reply, labels, response, precision),
       interpretation: contingencyInterpretation(reply, labels, response, 'Response rate', precision),
-      rInput: script((q) => contingencyRScript(q, labels, table.name, response)),
-      rOutput: reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'),
+      rInput,
+      rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not calculate any interval. The notes below say why.' : undefined,
       notes: contingencyNotes(reply, labels, input),
     };

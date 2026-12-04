@@ -1,3 +1,4 @@
+import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { twoGroupComparisons, twoGroupHeading, twoGroupInput, twoGroupRequest, twoGroupTestOf } from '../../model/inference/twoGroup';
@@ -37,11 +38,12 @@ export function TwoGroupView({ analysisId, onContent }: { analysisId: string; on
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !test) return null;
     const reply = read.reply;
+    const rInput = request && table ? twoGroupRScript(request, labels, table.name) : '';
     return {
       sheet: twoGroupSheet(reply, labels, left, convention, precision),
       interpretation: twoGroupInterpretation(reply, labels, twoGroupHeading({ procedure: reply.procedure, paired: reply.options.paired, variances: reply.options.variances }), precision),
-      rInput: request && table ? twoGroupRScript(request, labels, table.name) : '',
-      rOutput: reply.results.map((g) => `# ${labels[g.a.id] ?? g.a.id} vs ${labels[g.b.id] ?? g.b.id}\n${g.output.trim()}`).join('\n\n'),
+      rInput,
+      rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.a.id] ?? g.a.id} vs ${labels[g.b.id] ?? g.b.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not test any comparison. The notes below say why.' : undefined,
       notes: [
         ...(input?.unusedNote ? [{ id: 'unused', label: table?.kind === 'grouped' ? 'Series' : 'Columns', text: input.unusedNote }] : []),

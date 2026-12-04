@@ -1,7 +1,7 @@
 import { utcDay, utcHour, utcMinute, utcMonday, utcMonth, utcSecond, utcYear, type TimeInterval } from 'd3';
 import { extent } from '../../../model/units';
 import type { AxisBreak, AxisConfig } from '../../../model/types';
-import { civilFromDays, formatTimeCell, UNIT_SECONDS, type TimeColumn } from '../../../util/timeColumn';
+import { civilFromDays, formatTimeCell, instantFromWall, UNIT_SECONDS, wallFromInstant, type TimeColumn } from '../../../util/timeColumn';
 import { segmentsOf, BREAK_GAP_PT } from './axisScale';
 import { clean, MAX_TICKS_PER_AXIS, type YAxisInput, type YAxisScale } from './scales';
 
@@ -117,7 +117,10 @@ const DEFAULT_TICK_FONT_PT = 12;
 const labelRoom = (hint: number, chars: number, fontPt: number): number => Math.max(2, Math.floor((hint * 120) / (chars * 0.6 * fontPt + 16)));
 
 /** Room on each side of a single value (nothing to measure a range by): a day, an hour, or one of the unit. */
-const lone = (time: TimeColumn): number => (time.kind === 'date' ? 1 : time.kind === 'datetime' ? 3600 : 1);
+/** A time of day is drawn like a duration (a length from midnight): ticks on round steps of seconds, minutes and hours. */
+const isLength = (time: TimeColumn): boolean => time.kind === 'duration' || time.kind === 'time';
+
+const lone = (time: TimeColumn): number => (time.kind === 'date' ? 1 : time.kind === 'datetime' ? 3600 : time.kind === 'time' ? 60 : 1);
 
 /**
  * Resolve a date, time or duration axis. Limits set by hand are used as they are (in the unit of the column); a pair that cannot be
@@ -127,7 +130,7 @@ const lone = (time: TimeColumn): number => (time.kind === 'date' ? 1 : time.kind
 export function resolveTimeAxis(input: YAxisInput, cfg: TimeAxisSettings, time: TimeColumn): YAxisScale {
   const warnings: string[] = [];
   if (input.majorInterval !== null) warnings.push('The major tick interval is not used on a date or time axis: ticks fall on calendar boundaries (on multiples of a round step for a duration).');
-  if (cfg.minorTicks > 0 && time.kind !== 'duration') warnings.push('Minor ticks are not drawn on a date or time axis.');
+  if (cfg.minorTicks > 0 && !isLength(time)) warnings.push('Minor ticks are not drawn on a date or time axis.');
   const finite = input.values.filter((v) => Number.isFinite(v));
   let { min, max } = input;
   if (min !== null && max !== null && min >= max) {
@@ -139,7 +142,7 @@ export function resolveTimeAxis(input: YAxisInput, cfg: TimeAxisSettings, time: 
   // Automatic range: the data and 5% each side, as on a numeric axis, then out to the ticks (below).
   let [lo, hi] = finite.length > 0 ? extent(finite) : [0, 1];
   if (finite.length === 0) {
-    lo = time.kind === 'duration' ? 0 : lo;
+    lo = isLength(time) ? 0 : lo;
     hi = lo + lone(time) * 2;
   } else if (lo === hi) {
     lo -= lone(time);
@@ -169,7 +172,7 @@ export function resolveTimeAxis(input: YAxisInput, cfg: TimeAxisSettings, time: 
   let label: (v: number) => string;
   let stepLabel: string;
 
-  if (time.kind === 'duration') {
+  if (isLength(time)) {
     const lowest = min ?? lo;
     const highest = max ?? hi;
     const span = Math.abs(highest - lowest) * unitSeconds;
@@ -190,19 +193,24 @@ export function resolveTimeAxis(input: YAxisInput, cfg: TimeAxisSettings, time: 
     const lowest = min ?? lo;
     const highest = max ?? hi;
     const spanSeconds = Math.abs(toMs(highest) - toMs(lowest)) / 1000;
+    // In this computer's time zone the calendar boundaries are those of the wall clock: the work is done on wall-clock readings (counted as if
+    // they were UTC) and the ticks are turned back into instants one by one, so a change of clocks moves a tick and not the calendar.
+    const local = time.zone === 'local';
+    const wall = (v: number): number => (local ? wallFromInstant(v * unitSeconds) / unitSeconds : v);
+    const instant = (v: number): number => (local ? instantFromWall(v * unitSeconds) / unitSeconds : v);
     const steps = time.kind === 'date' ? CALENDAR_STEPS.filter((s) => s.seconds >= 86400) : CALENDAR_STEPS;
     const step = pickByNearest(steps, spanSeconds, hint, (s) => labelRoom(hint, LABEL_CHARS[s.level], fontPt), (s) => s.seconds);
-    const auto: [number, number] = [fromMs(step.interval.floor(new Date(toMs(lo))).getTime()), fromMs(step.interval.ceil(new Date(toMs(hi))).getTime())];
+    const auto: [number, number] = [instant(fromMs(step.interval.floor(new Date(toMs(wall(lo)))).getTime())), instant(fromMs(step.interval.ceil(new Date(toMs(wall(hi)))).getTime()))];
     domain = limited(auto);
     // Ticks are the boundaries inside the domain, the domain's own ends included when they are boundaries.
-    const found = step.interval.range(new Date(toMs(domain[0])), new Date(toMs(domain[1]) + 1));
-    ticks = found.slice(0, MAX_TICKS_PER_AXIS).map((d) => clean(fromMs(d.getTime())));
+    const found = step.interval.range(new Date(toMs(wall(domain[0]))), new Date(toMs(wall(domain[1])) + 1));
+    ticks = found.slice(0, MAX_TICKS_PER_AXIS).map((d) => clean(instant(fromMs(d.getTime()))));
     const onStep = new Set(ticks);
-    label = (v) => (onStep.has(v) ? calendarLabel(toMs(v), step.level) : formatTimeCell(v, time));
+    label = (v) => (onStep.has(v) ? calendarLabel(toMs(wall(v)), step.level) : formatTimeCell(v, time));
     stepLabel = step.level === 'second' || step.level === 'minute' || step.level === 'hour' ? durationLength(step.seconds) : `${step.every} ${step.level}${step.every === 1 ? '' : 's'}`;
   }
 
-  const minor = time.kind === 'duration' && cfg.minorTicks > 0 ? minorDuration(domain, ticks, cfg.minorTicks) : [];
+  const minor = isLength(time) && cfg.minorTicks > 0 ? minorDuration(domain, ticks, cfg.minorTicks) : [];
   const segments = cfg.reverse ? null : segmentsOf(domain, cfg.breaks ?? []);
   const shared = { domain, tickLabel: label, stepLabel, warnings, log: null, reverse: cfg.reverse };
   if (!segments) return { ...shared, ticks, minorTicks: minor };

@@ -1,3 +1,4 @@
+import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { matchedInput, matchedRequest, matchedTestOf } from '../../model/inference/matched';
@@ -40,7 +41,7 @@ export function MatchedView({ analysisId, onContent }: { analysisId: string; onC
         sheet: cochranSheet(reply, labels, convention, precision),
         interpretation: cochranInterpretation(reply, labels, "Cochran's Q test", precision),
         rInput,
-        rOutput: reply.results[0]?.output ?? '',
+        rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? "R could not run Cochran's Q test. The notes below say why." : undefined,
         notes: matchedNotes(reply.results[0], input ?? { notes: [] }),
       };
@@ -49,7 +50,7 @@ export function MatchedView({ analysisId, onContent }: { analysisId: string; onC
       sheet: mcnemarSheet(reply, labels, convention, precision),
       interpretation: mcnemarInterpretation(reply, labels, "McNemar's test", precision, input?.pairs !== undefined),
       rInput,
-      rOutput: reply.results[0]?.output ?? '',
+      rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
       banner: reply.status === 'failed' ? "R could not run McNemar's test. The notes below say why." : undefined,
       notes: matchedNotes(reply.results[0], input ?? { notes: [] }),
     };

@@ -44,6 +44,12 @@ function AboutTab() {
           Free software:{' '}
           <a href="https://github.com/itrus/OctavaPlot/blob/main/LICENSE" target="_blank" rel="noreferrer">GNU General Public License v3.0</a>
         </dd>
+        <dt>Join in</dt>
+        <dd>
+          In beta, and open to contributors, beta-testers, translators, bug-hunters, and anyone with an idea. Found a bug or have a request?{' '}
+          <a href="https://github.com/itrus/OctavaPlot/issues" target="_blank" rel="noreferrer">Open an issue on GitHub</a>. Want to change the code or a translation? Send a pull request. Or write to{' '}
+          <a href="mailto:m9n96xnn4@mozmail.com">m9n96xnn4@mozmail.com</a>.
+        </dd>
         {SHOW_SUPPORT && (
           <>
             <dt>Support</dt>
@@ -63,12 +69,14 @@ function AboutTab() {
  * counted as in the README's version table and `scripts/loc-history.mjs` (.ts, .tsx, .css, .html and .rs files, tests included).
  */
 const PLANS: readonly string[] = [
-  'Statistics: tests calculated in R.',
+  'Beta-testing: the statistics, on all platforms.',
+  'Comparing the statistics with the certified values of the NIST Statistical Reference Datasets (in progress).',
   'Curve fitting.',
   'Bootstrap.',
   'Localisation: the app in other languages.',
 ];
 const NEWS: ReadonlyArray<{ date: string; title: string; text: ReactNode }> = [
+  { date: '29 Nov 2026', title: 'v0.4: statistics in beta', text: 'Every statistical analysis is now calculated by R (with the rstatix package) and none in the browser: descriptive statistics, tests of one, two and three or more groups, correlation, contingency tables and linear regression. It works on Android too. The Results folder is marked beta, not alpha, and beta-testing begins.' },
   { date: '26 Nov 2026', title: 'v0.3: R attached', text: 'OctavaPlot talks to R through plumber2. The first step is a health check: the R tab of this window shows whether the R server answers. From build #94; 71.9 k lines of code at the first build.' },
   { date: '24 Nov 2026', title: 'octava.be registered', text: 'The app has its own address.' },
   { date: '24 Nov 2026', title: 'No webR', text: 'Decision: R will not run in the browser (webR), because nloptr and Rmpfr are not ported to it. Statistical tests will be calculated by R on a server.' },

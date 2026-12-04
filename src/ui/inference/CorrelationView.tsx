@@ -1,3 +1,4 @@
+import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { correlationInput, correlationRequest, correlationTestOf } from '../../model/inference/correlation';
@@ -34,11 +35,12 @@ export function CorrelationView({ analysisId, onContent }: { analysisId: string;
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !input) return null;
     const reply = read.reply;
+    const rInput = request && table ? correlationRScript(request, labels, table.name, input.xLabel) : '';
     return {
       sheet: correlationSheet(reply, labels, left, convention, precision, input.variables),
       interpretation: correlationInterpretation(reply, labels, input.xLabel, input.pooled, precision, input.averaged),
-      rInput: request && table ? correlationRScript(request, labels, table.name, input.xLabel) : '',
-      rOutput: reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'),
+      rInput,
+      rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not correlate any series or pair. The notes below say why.' : undefined,
       notes: [
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not tested: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no ${input.design === 'matrix' ? 'values' : 'pair of X and Y values'}.` }] : []),

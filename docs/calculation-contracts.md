@@ -192,9 +192,10 @@ Built for the X column of an XY table (29 October 2026). Y columns, survival, hi
 |---|---|---|
 | `date` | whole days since 1970-01-01 (proleptic Gregorian, years 0001 to 9999) | `2025-03-04` |
 | `datetime` | seconds since 1970-01-01T00:00:00, a fraction to a microsecond (exact within about 270 years of 1970; at the far ends of the years 1 to 9999 a double holds it to about 30 microseconds, so a fraction there is rounded to that) | `2025-03-04T10:30:00` (a space is read too) |
+| `time` | seconds since midnight, 0 up to 86400 (hours 0 to 23; no date, no zone) | `14:30`, or `14:30:05` when seconds are written |
 | `duration` | a length in the unit of the column (days, hours, minutes or seconds) | `1:30:00` (hours may pass 24) |
 
-Dates are counted with integer calendar arithmetic. `Date` and the machine's time zone are never used for values, so a file reads the same everywhere.
+Dates are counted with integer calendar arithmetic. `Date` and the machine's time zone are never used for values, so a file reads the same everywhere, with one opt-in exception: a `datetime` column with `zone: "local"` (X type… → Time zone). It still stores the instant in UTC, but reads a time written without an offset as the wall clock of the computer, shows every value as that clock reads (daylight saving included) and puts the axis ticks on local boundaries; the same file shows other text on a computer in another zone (an exported graph carries the labels of the computer that exported it). A time skipped by the clocks going forward is read as the hour after.
 
 **Reading (ISO 8601 first).**
 - A date column takes `YYYY-MM-DD` only; a datetime column takes a date, `T` or a space, and `hh:mm` or `hh:mm:ss[.ffffff]`. A date in a datetime column, or a time of day in a date column, is refused, not completed or cut. Nothing else is guessed (`03/04/2025`, `4 March 2025`, `2025-3-4`, `2025-03`, `20250304` are refused with the form to use). A month or day that does not exist, a leap second (:60), 24:00 and more than six fraction digits are refused.

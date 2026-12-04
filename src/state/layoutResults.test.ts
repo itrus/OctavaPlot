@@ -27,9 +27,9 @@ describe('a part of an analysis in a panel of a layout', () => {
     expect(layoutOf(next).results).toEqual([{ id: 'r1', analysisId: 'an', part: 'interpretation', title: 'My title', fontSizePt: RESULT_PT_DEFAULT }]);
   });
 
-  it('is refused for an analysis that has no such parts (a curve fit), a missing analysis, a panel that is not there, or an ID used twice', () => {
+  it('is accepted for a linear regression, and refused for a missing analysis, a panel that is not there, or an ID used twice', () => {
     const p = project();
-    expect(setLayoutResult('lay', 0, 'r1', 'fit', 'table', 't')(p)).toBe(p);
+    expect(layoutOf(setLayoutResult('lay', 0, 'r1', 'fit', 'table', 't')(p)).results).toHaveLength(1);
     expect(setLayoutResult('lay', 0, 'r1', 'nope', 'table', 't')(p)).toBe(p);
     expect(setLayoutResult('lay', 5, 'r1', 'an', 'table', 't')(p)).toBe(p);
     const once = setLayoutResult('lay', 0, 'r1', 'an', 'table', 't')(p);
@@ -123,7 +123,7 @@ describe('results on a page in the file', () => {
 
   it('are dropped, with a note and the panel emptied, when their analysis is missing or has no such parts', () => {
     const env = JSON.parse(stringifyProject(withResult())) as { project: { layouts: Array<{ results: Array<{ analysisId: string }> }>; analyses: unknown[] } };
-    env.project.layouts[0].results[0].analysisId = 'fit';
+    env.project.layouts[0].results[0].analysisId = 'gone';
     const { project: read, notes } = parseProjectWithNotes(JSON.stringify(env));
     expect(layoutOf(read).results).toBeUndefined();
     expect(layoutOf(read).panels).toEqual([null, null]);

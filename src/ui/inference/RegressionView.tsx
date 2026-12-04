@@ -11,13 +11,15 @@ import { useCommand } from '../components/appCommands';
 import { RegressionOptionsDialog } from './RegressionOptionsDialog';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { useRegressionRun } from './useRegressionRun';
+import { withSoftware } from '../../model/inference/rReply';
+import { useContentOut, type ContentOut } from './useContentOut';
 
 /**
  * The linear regression of an XY table: `lm` of each Y series on X, calculated by R like the other analyses (whenever its table or its
  * level change it is run again, and the results are kept with the analysis). A graph of the table draws the line, with its band,
  * from the same result. The tabs and the commands are the shared RAnalysisView.
  */
-export function RegressionView({ analysisId }: { analysisId: string }) {
+export function RegressionView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, setStatus } = useCommands();
   const { setView } = useNavigation();
   const { settings } = usePreferences();
@@ -30,11 +32,12 @@ export function RegressionView({ analysisId }: { analysisId: string }) {
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !input) return null;
     const reply = read.reply;
+    const rInput = request && table ? regressionRScript(request, labels, table.name, input.xLabel) : '';
     return {
       sheet: regressionSheet(reply, labels, convention, precision),
       interpretation: regressionInterpretation(reply, labels, 'Linear regression', input.xLabel, input.pooled, precision),
-      rInput: request && table ? regressionRScript(request, labels, table.name, input.xLabel) : '',
-      rOutput: reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'),
+      rInput,
+      rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not fit a line to any series. The notes below say why.' : undefined,
       notes: [
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
@@ -52,7 +55,10 @@ export function RegressionView({ analysisId }: { analysisId: string }) {
     setView({ kind: 'chart', id });
     setStatus('Made a graph that draws the line.');
   };
-  useCommand('make-graph', makeGraph);
+  // A probe (see ResultProbes) does not answer the menu's commands.
+  useCommand('make-graph', () => { if (!onContent) makeGraph(); });
+  useContentOut(onContent, content);
+  if (onContent) return null;
 
   if (!analysis) return <div className="empty">This analysis no longer exists.</div>;
   if (!table || !input) return <div className="empty">The table of this analysis is gone, or is not an XY table.</div>;

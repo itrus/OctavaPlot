@@ -10,6 +10,7 @@ import { DescriptiveView } from './DescriptiveView';
 import { MatchedView } from './MatchedView';
 import { MultiGroupView } from './MultiGroupView';
 import { OneSampleView } from './OneSampleView';
+import { RegressionView } from './RegressionView';
 import { TwoGroupView } from './TwoGroupView';
 import type { ContentOut } from './useContentOut';
 
@@ -19,6 +20,8 @@ function probeOf(analysis: Analysis, out: ContentOut) {
   switch (analysis.kind) {
     case 'descriptive':
       return <DescriptiveView {...props} />;
+    case 'regression':
+      return <RegressionView {...props} />;
     case 'onesample':
       return <OneSampleView {...props} />;
     case 'twogroup':

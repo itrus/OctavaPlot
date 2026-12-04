@@ -106,6 +106,7 @@ function tableFormat(table: DataTable): MenuEntry[] {
   return grouped(
     [
       item('Table type…', act('type'), { icon: <TableTypeIcon />, title: 'Change the type of this table, or how its series are entered' }),
+      ...(table.kind === 'xy' ? [item('X type…', act('x-type'), { title: 'Say that the X column holds dates, times or durations' })] : []),
       item(ADD_COLUMN_LABEL[table.kind], act('add-column'), { icon: <AddColumnIcon /> }),
     ],
     [
@@ -120,7 +121,6 @@ function tableFormat(table: DataTable): MenuEntry[] {
     [
       item('Exclude', act('exclude'), { icon: <ExcludeIcon />, title: 'Keep the selected values in the table but leave them out of every chart and calculation' }),
       item('Include', act('include'), { icon: <IncludeIcon />, title: 'Use the selected values again' }),
-      ...(table.kind === 'xy' ? [item('X type…', act('x-type'), { title: 'Say that the X column holds dates, times or durations' })] : []),
       ...(table.kind === 'grouped' ? [item('Factor…', act('factor'), { title: 'Name the second grouping level of the selected series' })] : []),
     ],
   );
@@ -220,7 +220,7 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
             c.run('Reset settings', resetAllDataSets(chart.id));
             c.setStatus('Settings reset to defaults.');
           },
-          { icon: <ResetIcon />, hidden: !chart, title: "Reset the whole graph to a new graph's settings: data set styles, axes, grid, legend, fonts, colours, size. Kept: the title and axis titles, which data sets are shown and their order, annotations and the chosen fit. Reference lines are removed. Undo restores everything." },
+          { icon: <ResetIcon />, hidden: !chart, title: "Reset the whole graph to a new graph's settings: data set styles, axes, grid, legend, fonts, colours, size. Kept: the title and axis titles, which data sets are shown and their order, annotations and the fitted line with its band. Reference lines are removed. Undo restores everything." },
         ),
       ],
     },

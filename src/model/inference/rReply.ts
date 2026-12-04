@@ -47,6 +47,17 @@ interface RAdjustment {
   size: number;
 }
 
+/**
+ * What R printed, headed by what printed it: the version of R and of the packages the script uses (stats, which comes with R, and
+ * rstatix when the script loads it), as the server reported them, and when. `script` is the R input shown beside the output.
+ */
+export function withSoftware(output: string, p: { r?: string; platform?: string; time?: string; packages?: Record<string, string> }, script: string): string {
+  const used = ['stats', ...(script.includes('library(rstatix)') ? ['rstatix'] : [])];
+  const versions = used.map((n) => `${n} ${p.packages?.[n] ?? 'version not reported'}`).join(', ');
+  const head = [`# R version ${p.r ?? 'not reported'}${p.platform ? ` (${p.platform})` : ''}`, `# Packages: ${versions}`, ...(p.time ? [`# Calculated ${p.time}`] : [])];
+  return `${head.join('\n')}\n\n${output}`;
+}
+
 export const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 export const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 /** R writes a vector of one string as a string and an empty one as []: both are read as a list. */

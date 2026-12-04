@@ -24,8 +24,8 @@ const sameView = (a: ViewRef, b: ViewRef) => a.kind === b.kind && a.id === b.id;
 
 /** Sections that are not finished yet: shown with a lock and not reachable. */
 const LOCKED_SECTIONS: readonly string[] = [];
-/** Folders still in development: they carry an "alpha" label. */
-const ALPHA_FOLDERS: readonly FolderKey[] = ['results'];
+/** Folders still being tested: they carry a "beta" label. */
+const BETA_FOLDERS: readonly FolderKey[] = ['results'];
 
 export function Navigator() {
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -161,7 +161,7 @@ export function Navigator() {
       </button>
       <button className="nav-folder" data-folder={key} onClick={() => setView({ kind: 'folder', id: key })} title={`See all ${FOLDER_TITLE[key].toLowerCase()} as pictures: select, rename, reorder or delete several`} aria-current={view.kind === 'folder' && view.id === key ? 'page' : undefined}>
         {FOLDER_TITLE[key]}
-        {ALPHA_FOLDERS.includes(key) && <span className="nav-badge nav-alpha" title="Still in development: it may change">alpha</span>}
+        {BETA_FOLDERS.includes(key) && <span className="nav-badge nav-beta" title="Still in testing: it may change">beta</span>}
       </button>
     </div>
   );

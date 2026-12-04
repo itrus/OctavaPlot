@@ -74,7 +74,7 @@ export interface DescriptiveReply {
   /** `normality` and `lognormality`: the Shapiro-Wilk tests of the column, when they were asked for. */
   results: Array<{ id: string; stats: Record<string, RNum>; normality?: NormalityResult; lognormality?: NormalityResult }>;
   output: string;
-  provenance: { r?: string; platform?: string; stats?: string; time?: string };
+  provenance: { r?: string; platform?: string; stats?: string; time?: string; packages: Record<string, string> };
 }
 
 /** The reply of R, or what this version cannot read of it. */
@@ -98,7 +98,7 @@ export function readDescriptiveReply(reply: unknown): { ok: true; reply: Descrip
     const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
     return {
       ok: true,
-      reply: { level, normality: isObj(reply.options) && reply.options.normality === true, results, output: str(reply.output) ?? '', provenance: { r: str(p.r), platform: str(p.platform), stats: str(packages.stats), time: str(p.time) } },
+      reply: { level, normality: isObj(reply.options) && reply.options.normality === true, results, output: str(reply.output) ?? '', provenance: { r: str(p.r), platform: str(p.platform), stats: str(packages.stats), time: str(p.time), packages: Object.fromEntries(Object.entries(packages).filter((e): e is [string, string] => typeof e[1] === 'string')) } },
     };
   } catch (e) {
     if (e instanceof ShapeError) return { ok: false, error: `This version cannot read ${e.message} of the reply.` };

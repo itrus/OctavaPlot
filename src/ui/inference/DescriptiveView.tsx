@@ -1,3 +1,4 @@
+import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo, useState } from 'react';
 import { analysesOf } from '../../model/project/analysis';
@@ -52,11 +53,12 @@ export function DescriptiveView({ analysisId, onContent }: { analysisId: string;
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !request) return null;
+    const rInput = descriptiveRScript(request, labels, geometric);
     return {
       sheet: descriptiveSheet(read.reply, labels, convention, geometric, precision),
       interpretation: descriptiveInterpretation(read.reply, labels, geometric, precision),
-      rInput: descriptiveRScript(request, labels, geometric),
-      rOutput: `# Columns: ${read.reply.results.map((g) => `${g.id} = ${labels[g.id] ?? g.id}`).join('; ')}\n${read.reply.output}`,
+      rInput,
+      rOutput: withSoftware(`# Columns: ${read.reply.results.map((g) => `${g.id} = ${labels[g.id] ?? g.id}`).join('; ')}\n${read.reply.output}`, read.reply.provenance, rInput),
       footnote: `Missing cells and excluded values are left out, not counted as zero. A statistic that cannot be calculated from the values (too few values${geometric ? ', or a geometric mean of values that are not all above 0' : ''}) is left empty.`,
     };
   }, [read, request, labels, convention, geometric, precision]);

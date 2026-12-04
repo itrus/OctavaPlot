@@ -192,7 +192,7 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .recovery-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .recovery-refresh { margin-right: auto; }
 .nav-item .nav-badge + .nav-badge { margin-left: 4px; }
-.nav-folder .nav-alpha { margin-left: 8px; text-transform: uppercase; letter-spacing: 0.04em; color: #fff; background: var(--danger); border-color: var(--danger); border-radius: 8px; padding: 0 6px; }
+.nav-folder .nav-beta { margin-left: 8px; text-transform: uppercase; letter-spacing: 0.04em; color: #fff; background: var(--accent-strong); border-color: var(--accent-strong); border-radius: 8px; padding: 0 6px; }
 .nav-badge { margin-left: auto; font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; }
 .col-head { position: relative; }
 .col-head.two-row { padding: 0; gap: 0; justify-content: flex-end; }

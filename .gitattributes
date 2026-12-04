@@ -1,2 +1,5 @@
 # LF everywhere, so golden SVG snapshots and Linux CI behave the same as on Windows checkouts.
 * text=auto eol=lf
+
+# Test data (NIST StRD, a conversion): not source code for the language statistics and the diffs.
+src/model/inference/fixtures/** linguist-vendored

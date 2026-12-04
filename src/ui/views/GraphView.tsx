@@ -441,7 +441,7 @@ export function GraphView({ prepared }: { prepared: PreparedChart }) {
             run('Reset settings', resetAllDataSets(chart.id));
             setStatus('Settings reset to defaults.');
           }}
-          title="Reset the whole graph to a new graph's settings: data set styles, axes, grid, legend, fonts, colours, size. Kept: the title and axis titles, which data sets are shown and their order, annotations and the chosen fit. Reference lines are removed. Undo restores everything."
+          title="Reset the whole graph to a new graph's settings: data set styles, axes, grid, legend, fonts, colours, size. Kept: the title and axis titles, which data sets are shown and their order, annotations and the fitted line with its band. Reference lines are removed. Undo restores everything."
         >
           <ResetIcon />
           Reset

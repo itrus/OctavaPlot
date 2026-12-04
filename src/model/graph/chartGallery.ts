@@ -41,6 +41,7 @@ export const GALLERY: Record<TableKind, GalleryTab[]> = {
       label: 'XY',
       items: [
         typed('xyLineSymbols', 'xyLineSymbols'),
+        item('curve.fit', 'Points with a fitted line', 'A straight line (lm in R) with its confidence band.', 'xyScatter', 'curve.fit', { fit: { band: 'confidence' } }),
         typed('xyScatter', 'xyScatter'),
         typed('xyLine', 'xyLine'),
         typed('xy.bars', 'xyBars', 'xy.bars'),
@@ -49,7 +50,6 @@ export const GALLERY: Record<TableKind, GalleryTab[]> = {
         item('xy.bubble', 'Bubbles', 'Symbols whose area follows a second column: make the table with "Y and size".', 'xyBubble', 'xy.bubble', { bubbles: true }),
         typed('xy.volcano', 'xyVolcano', 'xy.volcano'),
         item('xy.offset', 'Offset traces', 'Several series stacked with a fixed offset and a scale bar.', 'xyOffset', 'xy.offset_traces', { offsetTraces: true }),
-        item('curve.fit', 'Points with a fitted line', 'A straight line (lm in R) with its confidence band.', 'xyScatter', 'curve.fit', { fit: { band: 'confidence' } }),
       ],
     },
     {

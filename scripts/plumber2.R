@@ -456,6 +456,16 @@ two_group_comparison <- function(procedure, id, a, b, paired, variances, hedges,
 # asked for, a post-test of every pair of groups: Tukey HSD or Games-Howell (differences of means, with intervals), pairwise
 # t tests with the pooled SD (Holm), or Dunn's test (Holm). The groups are those the browser sent (a column with no value is
 # left out there), in the order of the table. Differences are second minus first, as rstatix and TukeyHSD give them.
+# F, p and eta squared of a one-way ANOVA do not change when every value is shifted and scaled (by a positive number), but the
+# arithmetic of the sums of squares does: values near 1e12 that differ in the first decimal lose most of their digits, and values
+# that differ only in the 7th digit are taken for a perfect fit. The ANOVA is therefore done on the values centred on their mean
+# and in units of their SD. The groups' means, the Levene test and the post-tests keep the original units.
+conditioned <- function(data) {
+  s <- stats::sd(data$value)
+  if (is.finite(s) && s > 0) data$value <- (data$value - mean(data$value)) / s
+  data
+}
+
 multi_group_omnibus <- function(procedure, variances, data) {
   if (procedure == "kruskal") {
     run <- catching(rstatix::kruskal_test(data, value ~ group))
@@ -470,6 +480,7 @@ multi_group_omnibus <- function(procedure, variances, data) {
                 effect = effect, warnings = unique(c(run$warnings, es$warnings)), output = printed(kt)))
   }
   welch <- variances == "welch"
+  data <- conditioned(data)
   run <- catching(if (welch) rstatix::welch_anova_test(data, value ~ group) else rstatix::anova_test(data, value ~ group))
   if (is.null(run$value)) return(list(unavailable = run$error, warnings = run$warnings))
   at <- run$value

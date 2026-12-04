@@ -23,8 +23,8 @@ export const RESULT_PT_MAX = 14;
 /** The smallest size the text is shrunk to when it does not fit; below it the text is cut off, and the page says so. */
 export const RESULT_FIT_MIN_PT = 3;
 
-/** The analyses whose results can be put on a page: those calculated by R, which have all four parts. */
-const WITH_TEXTS: readonly AnalysisKind[] = ['descriptive', 'onesample', 'twogroup', 'multigroup', 'correlation', 'contingency', 'matched'];
+/** The analyses whose results can be put on a page: all of them (each is calculated by R and has a table; the page offers its table). */
+const WITH_TEXTS: readonly AnalysisKind[] = ['descriptive', 'regression', 'onesample', 'twogroup', 'multigroup', 'correlation', 'contingency', 'matched'];
 export const hasResultTexts = (kind: AnalysisKind): boolean => WITH_TEXTS.includes(kind);
 
 /** The texts of one analysis, as its view shows them in its four tabs. */

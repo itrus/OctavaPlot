@@ -1,3 +1,4 @@
+import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { oneSampleInput, oneSampleRequest, oneSampleTestOf } from '../../model/inference/oneSample';
@@ -34,11 +35,12 @@ export function OneSampleView({ analysisId, onContent }: { analysisId: string; o
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok) return null;
     const reply = read.reply;
+    const rInput = request && table ? oneSampleRScript(request, labels, table.name) : '';
     return {
       sheet: oneSampleSheet(reply, labels, counts, convention, precision),
       interpretation: interpretation(reply, labels, precision),
-      rInput: request && table ? oneSampleRScript(request, labels, table.name) : '',
-      rOutput: reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'),
+      rInput,
+      rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not test any column. The notes below say why.' : undefined,
       notes: reply.results.flatMap((g) => notesOf(g).map((text) => ({ id: g.id, label: labels[g.id] ?? g.id, text }))),
     };

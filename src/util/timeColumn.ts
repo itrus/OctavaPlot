@@ -12,11 +12,16 @@
  * read that did that says so (`offset: true`; `parseTimeBatch` counts them). A column is all one or all the other. Times are always shown in UTC.
  */
 
-export type TimeKind = 'date' | 'datetime' | 'duration';
+export type TimeKind = 'date' | 'datetime' | 'time' | 'duration';
 export type TimeUnit = 'd' | 'h' | 'min' | 's';
 
 export interface TimeColumn {
   kind: TimeKind;
+  /**
+   * Only for a date and time: 'local' reads and shows the times in the time zone of this computer (the stored number is still the instant in UTC,
+   * seconds since 1970-01-01T00:00:00Z). Absent: UTC, the same text on every computer.
+   */
+  zone?: 'local';
   /** The unit of the stored numbers: days for a date, seconds for a datetime, the chosen one for a duration. */
   unit: TimeUnit;
 }
@@ -24,6 +29,7 @@ export interface TimeColumn {
 export const TIME_KINDS: ReadonlyArray<{ value: TimeKind; label: string }> = [
   { value: 'date', label: 'Date (2025-03-04)' },
   { value: 'datetime', label: 'Date and time (2025-03-04T10:30:00)' },
+  { value: 'time', label: 'Time of day (14:30)' },
   { value: 'duration', label: 'Duration (1:30:00, PT1H30M)' },
 ];
 
@@ -38,17 +44,37 @@ export const DURATION_UNITS: ReadonlyArray<{ value: TimeUnit; label: string }> =
 export const UNIT_SECONDS: Record<TimeUnit, number> = { d: 86400, h: 3600, min: 60, s: 1 };
 
 /** The column of a kind; a date is counted in days and a datetime in seconds whatever unit is asked for. */
-export function timeColumn(kind: TimeKind, unit: TimeUnit = 's'): TimeColumn {
-  return { kind, unit: kind === 'date' ? 'd' : kind === 'datetime' ? 's' : unit };
+export function timeColumn(kind: TimeKind, unit: TimeUnit = 's', zone?: 'local'): TimeColumn {
+  return { kind, unit: kind === 'date' ? 'd' : kind === 'datetime' || kind === 'time' ? 's' : unit, ...(kind === 'datetime' && zone === 'local' ? { zone } : {}) };
+}
+
+/**
+ * The time zone of this computer, the one place that uses it (a column asks for it with `zone: 'local'`). The stored number is an instant;
+ * the wall-clock reading of it is the instant moved by the zone's offset at that moment (daylight saving included).
+ */
+export function wallFromInstant(seconds: number): number {
+  const off = -new Date(seconds * 1000).getTimezoneOffset() * 60;
+  return Number.isFinite(off) ? seconds + off : seconds;
+}
+
+/** The instant at which a wall clock of this computer reads `wall` (a reading counted as if it were UTC). A reading skipped by the clocks going forward is read as the hour after. */
+export function instantFromWall(wall: number): number {
+  const whole = Math.floor(wall);
+  const w = new Date(whole * 1000);
+  const d = new Date(0);
+  d.setFullYear(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate());
+  d.setHours(w.getUTCHours(), w.getUTCMinutes(), w.getUTCSeconds(), 0);
+  const t = d.getTime() / 1000;
+  return Number.isFinite(t) ? t + (wall - whole) : wall;
 }
 
 /** A stored column type, or null when it is not one (wrong kind or unit, or a unit that does not belong to the kind). */
 export function timeColumnOf(raw: unknown): TimeColumn | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const { kind, unit } = raw as Record<string, unknown>;
-  if (kind !== 'date' && kind !== 'datetime' && kind !== 'duration') return null;
+  if (kind !== 'date' && kind !== 'datetime' && kind !== 'time' && kind !== 'duration') return null;
   if (unit !== 'd' && unit !== 'h' && unit !== 'min' && unit !== 's') return null;
-  const col = timeColumn(kind, unit);
+  const col = timeColumn(kind, unit, (raw as Record<string, unknown>).zone === 'local' ? 'local' : undefined);
   return col.unit === unit ? col : null;
 }
 
@@ -93,6 +119,8 @@ export type CellParse = { ok: true; value: number | null; offset?: boolean } | {
 const bad = (message: string): CellParse => ({ ok: false, message });
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,6}))?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/;
+/** A time of day: hours 0 to 23 and minutes, with seconds (and a fraction) when they are written. */
+const TIME_RE = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d)(?:[.,](\d{1,6}))?)?$/;
 const CLOCK_RE = /^([+-])?(\d+):([0-5]\d)(?::([0-5]\d)(?:[.,](\d{1,6}))?)?$/;
 const ISO_DURATION_RE = /^([+-])?P(?:(\d+(?:[.,]\d+)?)W)?(?:(\d+(?:[.,]\d+)?)D)?(?:T(?:(\d+(?:[.,]\d+)?)H)?(?:(\d+(?:[.,]\d+)?)M)?(?:(\d+(?:[.,]\d+)?)S)?)?$/;
 const QUANTITY_RE = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(s|sec|min|h|hr|d)?$/;
@@ -147,6 +175,8 @@ export function parseTimeCell(text: string, col: TimeColumn): CellParse {
     if (mm > 59) return bad(`"${t}" has no minute ${mm}`);
     if (ss > 59) return bad(`"${t}" has second ${ss}: seconds are 0 to 59 (leap seconds are not read)`);
     let seconds = day.days * 86400 + hh * 3600 + mm * 60 + ss + fraction(m[7]);
+    // A column in this computer's time zone reads a time written without an offset as the wall clock here.
+    if (m[8] === undefined && col.zone === 'local') seconds = instantFromWall(seconds);
     let offset = false;
     if (m[8] !== undefined) {
       const shift = offsetSeconds(m[8], t);
@@ -156,6 +186,16 @@ export function parseTimeCell(text: string, col: TimeColumn): CellParse {
     }
     if (seconds < MIN_DAY * 86400 || seconds >= (MAX_DAY + 1) * 86400) return bad(`"${t}" is outside the years 0001 to 9999 once its offset is applied`);
     return { ok: true, value: seconds, ...(offset ? { offset: true } : {}) };
+  }
+  if (col.kind === 'time') {
+    const m = TIME_RE.exec(t);
+    if (!m) {
+      if (DATETIME_RE.test(t) || DATE_RE.test(t)) return bad(`"${t}" has a date, but the column holds times of day: write it as HH:MM (14:30), or set the column to date and time`);
+      return bad(`"${t}" is not a time of day: write it as HH:MM or HH:MM:SS, 24 hours (14:30)`);
+    }
+    const hh = Number(m[1]);
+    if (hh > 23) return bad(`"${t}" has no hour ${hh} (hours are 0 to 23; for a length of time use the duration type)`);
+    return { ok: true, value: hh * 3600 + Number(m[2]) * 60 + (m[3] === undefined ? 0 : Number(m[3])) + fraction(m[4]) };
   }
   return parseDuration(t, col.unit);
 }
@@ -211,7 +251,7 @@ export function parseTimeBatch(texts: readonly string[], col: TimeColumn, readOn
       problems.push({ index, text, message: r.message });
       return;
     }
-    if (r.value !== null && col.kind === 'datetime') {
+    if (r.value !== null && col.kind === 'datetime' && col.zone !== 'local') {
       const withOffset = r.offset === true;
       firstOffset ??= withOffset;
       if (withOffset !== firstOffset) {
@@ -228,6 +268,19 @@ export function parseTimeBatch(texts: readonly string[], col: TimeColumn, readOn
 
 /** The sentence that reports offsets converted to UTC. */
 export const offsetNote = (count: number): string => `${count} time${count === 1 ? ' had' : 's had'} a UTC offset and ${count === 1 ? 'was' : 'were'} converted to UTC (times are stored and shown in UTC)`;
+
+/**
+ * What one typed cell looks like, when it is an ISO date, a date with a time, or a time of day: the type to offer for the column (a suggestion).
+ * A plain number says nothing. A length of time is not guessed (1:30 is a time of day here; durations are chosen in the type window).
+ */
+export function detectCellTime(text: string): TimeColumn | null {
+  const t = text.trim();
+  if (t === '') return null;
+  if (DATE_RE.test(t) && parseTimeCell(t, timeColumn('date')).ok) return timeColumn('date');
+  if (DATETIME_RE.test(t) && parseTimeCell(t, timeColumn('datetime')).ok) return timeColumn('datetime');
+  if (TIME_RE.test(t) && parseTimeCell(t, timeColumn('time')).ok) return timeColumn('time');
+  return null;
+}
 
 /**
  * The type of a column from its cells, or null when they are not all dates, all dates with a time, or all clock durations. A suggestion
@@ -271,7 +324,15 @@ export function formatTimeCell(value: number | null, col: TimeColumn): string {
     const { whole, micro } = splitSeconds(Math.abs(seconds));
     return `${seconds < 0 ? '-' : ''}${Math.floor(whole / 3600)}:${two(Math.floor((whole % 3600) / 60))}:${two(whole % 60)}${fractionText(micro)}`;
   }
-  const seconds = col.kind === 'date' ? value * 86400 : value;
+  if (col.kind === 'time') {
+    if (value < 0 || value >= 86400) return String(value);
+    const t = splitSeconds(value);
+    const rest = t.whole;
+    if (rest >= 86400) return String(value);
+    const clock = `${two(Math.floor(rest / 3600))}:${two(Math.floor((rest % 3600) / 60))}`;
+    return rest % 60 === 0 && t.micro === 0 ? clock : `${clock}:${two(rest % 60)}${fractionText(t.micro)}`;
+  }
+  const seconds = col.kind === 'date' ? value * 86400 : col.zone === 'local' ? wallFromInstant(value) : value;
   const { whole, micro } = splitSeconds(seconds);
   const days = Math.floor(whole / 86400);
   if (days < MIN_DAY || days > MAX_DAY) return String(value);

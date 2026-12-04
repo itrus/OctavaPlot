@@ -11,8 +11,11 @@ import { AnnotationEditor } from '../inspector/sections/AnnotationEditor';
 import { focusWhenShown } from '../inspector/common/nav';
 import { useCommands, useLayoutViewport, useProject } from '../../state/AppContext';
 import { useResultTexts } from '../../state/resultTexts';
+import { newId } from '../../model/ids';
+import { analysesOf } from '../../model/project/analysis';
+import { RESULT_PARTS } from '../../model/project/layoutResults';
 import { LayoutResultsEditor } from '../inspector/sections/LayoutResultsEditor';
-import { addDrawing, addFreePanel, composeCommands, freeLayout, patchDrawings, patchLayout, removeDrawings, removeFreePanel, setFrame, setLayoutPanel } from '../../state/commands';
+import { addDrawing, addFreePanel, composeCommands, freeLayout, patchDrawings, patchLayout, removeDrawings, removeFreePanel, setFrame, setLayoutPanel, setLayoutResult } from '../../state/commands';
 import { createDrawing, DRAWING_WIDTH, pointsOfDrag, presetById } from '../../model/graph/drawingPresets';
 import { hitFromTarget, pointerToChartPt } from '../../chart/shared/scene/hitTest';
 import { SceneElements } from '../../chart/shared/scene/SceneElements';
@@ -29,6 +32,9 @@ import { copyObjects, objectsCount, objectsFromText, pasteStep } from '../compon
 import { usePasteCatcher } from '../components/pasteCatcher';
 import { InspectorShell, type InspectorKit } from '../inspector/common/InspectorShell';
 import { Check, ColorInput, Field, NumField, Section, SelectInput, TextInput } from '../inspector/common/controls';
+
+/** Marks a choice in a panel's list that is an analysis to put there (a graph's or a held table's value is its own ID). */
+const ANALYSIS_PREFIX = 'analysis:';
 
 /** A position on the page as a fraction, kept on the page (a text must stay grabbable) and rounded to a thousandth. */
 const clampFrac = (v: number) => Math.min(0.98, Math.max(0, Math.round(v * 1000) / 1000));
@@ -576,15 +582,23 @@ function LayoutPage({ layout }: { layout: Layout }) {
               <Field key={i} label={`Panel ${drawing.arranged.placements[i]?.label || i + 1}`}>
                 <SelectInput<string> dropdown
                   value={id ?? ''}
-                  options={[{ value: '', label: '(empty)' }, ...project.charts.map((c) => ({ value: c.id, label: c.name })), ...(layout.results ?? []).filter((r) => r.id === id).map((r) => ({ value: r.id, label: `Result: ${r.title || 'untitled'}` }))]}
-                  onChange={(v) => run('Graph in panel', setLayoutPanel(layout.id, i, v === '' ? null : v))}
+                  options={[
+                    { value: '', label: '(empty)' },
+                    ...project.charts.map((c) => ({ value: c.id, label: c.name })),
+                    ...analysesOf(project).map((x) => ({ value: ANALYSIS_PREFIX + x.id, label: `Analysis: ${x.name}` })),
+                    ...(layout.results ?? []).filter((r) => r.id === id).map((r) => ({ value: r.id, label: `Analysis: ${analysesOf(project).find((x) => x.id === r.analysisId)?.name ?? 'missing'}${r.part === 'table' ? '' : ` (${RESULT_PARTS.find((p) => p.part === r.part)?.label ?? r.part})`}` })),
+                  ]}
+                  onChange={(v) => {
+                    if (v.startsWith(ANALYSIS_PREFIX)) {
+                      const chosen = analysesOf(project).find((x) => x.id === v.slice(ANALYSIS_PREFIX.length));
+                      if (chosen) run('Analysis table in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'table', chosen.name));
+                    } else run('Graph in panel', setLayoutPanel(layout.id, i, v === '' ? null : v));
+                  }}
                 />
               </Field>
             ))}
           </Section>
-          <Section title="Results in the panels">
-            <LayoutResultsEditor layout={layout} project={project} labels={drawing.arranged.placements.map((pl) => pl.label)} />
-          </Section>
+          <LayoutResultsEditor layout={layout} project={project} labels={drawing.arranged.placements.map((pl) => pl.label)} />
           <Section title="Size of the graphs">
             <Field label="Scaling factor" hint="Scaling factor = size on the page / size in Graphs. Equal factors give equal fonts and line widths.">
               <SelectInput<LayoutScaling['mode']>

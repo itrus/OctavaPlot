@@ -2,12 +2,18 @@
   <img src="src/assets/logo.svg" alt="OctavaPlot logo" width="128" height="128">
 </p>
 
-<h1 align="center">OctavaPlot — v0.3</h1>
+<h1 align="center">OctavaPlot — v0.4</h1>
 
+<h3 align="center">▶ <a href="https://octava.be/">Open OctavaPlot in your browser: https://octava.be/</a></h3>
+
+<!-- Hidden for now (beta): the "try it" and "Buy me a coffee" buttons.
 <p align="center">
   <a href="https://octava.be/"><img alt="Live demo" src="https://img.shields.io/badge/%E2%96%B6%20try%20it-live%20demo-2ea44f?style=for-the-badge"></a>
   <a href="https://www.buymeacoffee.com/itrus"><img height="28" src="docs/assets/buymeacoffee.svg" alt="Buy me a coffee"></a>
 </p>
+-->
+
+
 
 <p align="center">
   <a href="https://github.com/itrus/OctavaPlot/actions/workflows/deploy.yml"><img alt="Test, build and deploy" src="https://github.com/itrus/OctavaPlot/actions/workflows/deploy.yml/badge.svg"></a>
@@ -25,14 +31,12 @@
   <img alt="plumber2" src="https://img.shields.io/badge/plumber2-R%20web%20API-75aadb">
 </p>
 
-OctavaPlot is a React + TypeScript + Vite + D3 app, with statistical tests calculated in R through plumber2, for editing data tables (column, XY, grouped, contingency and survival) and the charts drawn from them: 34 chart types, from dot plots, bars, box plots and violins to XY, survival, heat map and pie charts. Tables, charts, layouts and files work offline after `npm install`; statistical tests are calculated by the R server at octava.be (the one-sample tests so far).
-
-<h3 align="center">▶ <a href="https://octava.be/">Open OctavaPlot in your browser: https://octava.be/</a></h3>
+OctavaPlot is a React + TypeScript + Vite + D3 app, with statistical tests calculated in R through plumber2, for editing data tables (column, XY, grouped, contingency and survival) and the charts drawn from them: 34 chart types, from dot plots, bars, box plots and violins to XY, survival, heat map and pie charts. Tables, charts, layouts and files work offline after `npm install`; statistical tests are calculated by the R server at octava.be.
 
 ## Why OctavaPlot
 
 - **Your own copy.** GPL v3: run it, copy it, change it and share it. The whole source is in this repository, with no licence fee, account or subscription.
-- **Runs on Linux, Windows, macOS and Android.** In a modern browser, or offline after `npm install` (statistical tests in R will need a connection to octava.be).
+- **Runs on Linux, Windows, macOS and Android.** In a modern browser, or offline after `npm install` (statistical tests in R need a connection to octava.be; they work on Android too).
 - **Everything is live, and results are kept.** Graphs follow the table, and linked graphs follow their source. A statistical result is calculated by R once and then **kept in the project file** (all its tabs): opening the file shows it as it was, at once and without R; it is calculated again only when its table or options change, or when you press Recalculate. Changing a stroke width on a graph of 100 000 observations showed on screen after 114 ms; a title edit on a normal graph, after 20 ms.
 - **Files you can read.** A `.oplot` project is plain JSON that any text tool can open and diff.
 - **Data stays local, except for statistics.** Tables, graphs and project files stay in your browser and on your computer. Only the values of a test you set up are sent to the R server at octava.be (again when its table or its settings change); the column names are not sent (About → R and Benchmark only ask the server whether it answers, what it runs and how fast).
@@ -63,6 +67,10 @@ Also:
 <p align="center">
   <img src="docs/assets/palette-picker.png" alt="The colour palette window: palettes in groups, each with its first colours, and the details of The Lancet palette at the bottom" width="900">
 </p>
+
+## Join in
+
+OctavaPlot is in beta and open to contributors, beta-testers, translators, bug-hunters, and anyone with an idea. Found a bug or have a request? [Open an issue on GitHub](https://github.com/itrus/OctavaPlot/issues). Want to change the code or a translation? Send a pull request. Or write to [m9n96xnn4@mozmail.com](mailto:m9n96xnn4@mozmail.com).
 
 ## Contents
 
@@ -105,7 +113,7 @@ The full description (contents, units, what is checked, what is not stored, priv
 
 ## Statistics in R
 
-Statistical tests are calculated in R [1] with the rstatix package [4]: the app sends the values of a test to the R server at octava.be and shows the results R returns. The server is built with plumber2 [2], which turns R functions into a web API (`scripts/plumber2.R`). Curve fits stay in the browser.
+Statistical tests are calculated in R [1] with the rstatix package [4]: the app sends the values of a test to the R server at octava.be and shows the results R returns. The server is built with plumber2 [2], which turns R functions into a web API (`scripts/plumber2.R`). There are no calculations of statistics in the browser.
 
 **Descriptive statistics** of each column are calculated in base R (the same set as before, without the 10% and 90% percentiles and the interval of the median), and follow the table and the confidence level.
 
@@ -121,12 +129,14 @@ Statistical tests are calculated in R [1] with the rstatix package [4]: the app 
 
 Info → R shows whether the R server answers and what it runs: the versions of R, LAPACK and plumber2, the platform, and the machine (system, CPU, cores and threads, memory). Info → Benchmark times this browser (drawing a graph of 1,000 dots, and putting it in the page), then the round trip to R (ping) and three workloads timed by R itself (the R total includes the ping): a cross-product of a 500 × 500 matrix (with GFLOP/s) and a sort of 500,000 numbers, both after R Benchmark 2.5 [3], and a bootstrap of a mean (2,000 resamples of 100 values). Opening these tabs only asks the server; no data is sent.
 
+**Comparison with reference values.** We compared the results of OctavaPlot with the certified values of the NIST Statistical Reference Datasets [5]: summary statistics (9 datasets), one-way ANOVA (11) and simple linear regression (Norris). The values agree to at least 9 digits on every dataset NIST rates easy or average (10 digits or more for the ANOVA sets). The hard datasets, whose values are near 1e7 to 1e12 with a spread of 0.1, agree to 4 to 8 digits, about what a double-precision number can hold. Other forms of regression (polynomial, several predictors, no intercept) and the nonlinear and MCMC datasets are not covered. The details, with the R and package versions, are in [docs/NIST_StRD.md](docs/NIST_StRD.md).
 **References**
 
 1. R Core Team. R: a language and environment for statistical computing [Internet]. Vienna (Austria): R Foundation for Statistical Computing; 2026 [cited 2026 Nov 28]. doi:10.32614/R.manuals. Available from: https://www.R-project.org/
 2. Pedersen TL. plumber2: easy and powerful web servers [Internet]. R package version 0.2.0. 2026 [cited 2026 Nov 28]. doi:10.32614/CRAN.package.plumber2. Available from: https://CRAN.R-project.org/package=plumber2
 3. Urbanek S, Grosjean P. R Benchmark 2.5 [Internet]. 2008 [cited 2026 Nov 28]. Available from: https://mac.r-project.org/benchmarks/
 4. Kassambara A. rstatix: pipe-friendly framework for basic statistical tests [Internet]. R package version 1.1.0. 2026 [cited 2026 Nov 28]. doi:10.32614/CRAN.package.rstatix. Available from: https://CRAN.R-project.org/package=rstatix
+5. National Institute of Standards and Technology. Statistical Reference Datasets (StRD) [Internet]. Gaithersburg (MD): NIST, Information Technology Laboratory; [cited 2026 Dec 4]. Available from: https://www.itl.nist.gov/div898/strd/
 
 ## Structure of the source
 
@@ -154,15 +164,15 @@ Row titles, data-set names and values are stored unencrypted in the browser (`lo
 |---|---|---|---|---|
 | v0.1 | 22 Oct – 14 Nov 2026 (to f978e1b) | 63 | 66.8 kLoC (40.0 source + 26.8 tests) | From an empty repository to the full editor: 5 table types, 57 gallery graphs (34 chart types), curve fits in a Web Worker, `.oplot` files, layouts, SVG/PNG/PDF export, forest plots, heat maps, shapes and rich text. 63 browser tests |
 | v0.2 | 14 – 26 Nov 2026 (f978e1b to eb40b0e) | 29 | 71.8 kLoC (43.7 source + 28.1 tests) | Audit fixes with regression tests, symbol picker, palette and gradient pickers, export panels, new-graph and layout dialogs, axis and chart defaults, a shorter README with the details in `docs/`; highlights, label angles, reference-line options and one-column pies; review fixes and 65 fewer source files; deployment to octava.be; the version label with the build number; plots lined up in layouts; copy and paste of texts and shapes. 63 browser tests |
-| v0.3 | from 26 Nov 2026 (in progress) | 4 so far (from eb40b0e to 67b4b87) | 78.7 kLoC (49.4 source + 29.3 tests; R included, v0.1 and v0.2 not) | Statistical tests in R through plumber2 on the VPS. First step: the connection (Info → R shows whether the R server answers, and its R version, platform, LAPACK, plumber2 and machine: system, CPU, cores, threads, memory). Then the one-sample tests (t and Wilcoxon signed-rank, with rstatix) |
+| v0.3 | 26 – 29 Nov 2026 (eb40b0e to 336d275) | 6 | 89.2 kLoC (55.1 source + 34.2 tests; R included, v0.1 and v0.2 not) | Statistical tests in R through plumber2 on the VPS, with rstatix: the connection (Info → R), descriptive statistics, tests of one, two and three or more groups, correlation, contingency tables and linear regression. Nothing is calculated in the browser any more (the curve fits and the survival summary were removed). Works on Android |
+| v0.4 | from 29 Nov 2026 (in progress) | 0 so far | | Beta-testing: statistics move from alpha to beta |
 
 What changed and when: [docs/CHANGELOG.md](docs/CHANGELOG.md). Day-by-day history of v0.1: [docs/ROADMAP.md](docs/ROADMAP.md#version-01-22-october-to-14-november-2026).
 
 ## To do
 
-1. **Beta-testing.** Release the app to a small group and collect defects and requests.
-2. **Statistics with R.** R is reached through a **plumber2** server (webR, R inside the browser, is no longer planned).
-3. **Tooling.** Choose a few lint rules and try the stricter compiler flags (`knip` is in place since 23 Nov 2026).
+1. **Beta-testing.**
+2. **Tooling.** Choose a few lint rules and try the stricter compiler flags (`knip` is in place since 23 Nov 2026).
 
 The full list, with what has not yet been tried in a browser and the known issues, is in [docs/BACKLOG.md](docs/BACKLOG.md).
 

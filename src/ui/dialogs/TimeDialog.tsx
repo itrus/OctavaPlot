@@ -12,18 +12,25 @@ type Choice = TimeKind | 'number';
 export function TimeDialog({ current, onSet, onClose }: { current: TimeColumn | undefined; onSet: (time: TimeColumn | null) => void; onClose: () => void }) {
   const [choice, setChoice] = useState<Choice>(current?.kind ?? 'number');
   const [unit, setUnit] = useState<TimeUnit>(current?.kind === 'duration' ? current.unit : 'h');
+  const [local, setLocal] = useState<boolean>(current?.zone === 'local');
   const options: Array<{ value: Choice; label: string }> = [{ value: 'number', label: 'Numbers' }, ...TIME_KINDS];
   const stored =
     choice === 'date' ? 'Whole days since 1970-01-01 (2025-03-04 is stored as 20151).'
     : choice === 'datetime' ? 'Seconds since 1970-01-01T00:00:00 (2025-03-04T10:30:00 is stored as 1741084200).'
+    : choice === 'time' ? 'Seconds since midnight (14:30 is stored as 52200). Hours are 0 to 23; type HH:MM or HH:MM:SS.'
     : choice === 'duration' ? `A length of time, stored in ${DURATION_UNITS.find((u) => u.value === unit)?.label ?? unit} (1:30:00 is stored as ${{ s: 5400, min: 90, h: 1.5, d: 0.0625 }[unit]}).`
     : 'The values are plain numbers.';
   return (
-    <Modal title="Type of the X column" confirmLabel="Set type" onClose={onClose} onConfirm={() => onSet(choice === 'number' ? null : timeColumn(choice, unit))}>
+    <Modal title="Type of the X column" confirmLabel="Set type" onClose={onClose} onConfirm={() => onSet(choice === 'number' ? null : timeColumn(choice, unit, choice === 'datetime' && local ? 'local' : undefined))}>
       <div style={{ display: 'grid', gap: 10 }}>
-        <Field label="The X values are" hint="Dates and times are written as ISO 8601 (year-month-day, then T and the time). Nothing else is guessed: 03/04/2025 could be two different days.">
+        <Field label="The X values are" hint="Dates are written as ISO 8601, year-month-day (2026-11-30); a date with a time as 2026-11-30T14:30; a time of day as 14:30. Nothing else is guessed: 03/04/2025 could be two different days.">
           <SelectInput<Choice> value={choice} options={options} onChange={setChoice} />
         </Field>
+        {choice === 'datetime' && (
+          <Field label="Time zone" hint="UTC (the default) shows the same text on every computer. This computer's time zone reads a time typed without an offset as the clock here, shows the stored times as the clock here shows them, and puts the axis ticks on local midnights and hours (daylight saving included). Another computer in another zone shows other text for the same file.">
+            <SelectInput<'utc' | 'local'> value={local ? 'local' : 'utc'} options={[{ value: 'utc', label: 'UTC' }, { value: 'local', label: "This computer's time zone" }]} onChange={(v) => setLocal(v === 'local')} />
+          </Field>
+        )}
         {choice === 'duration' && (
           <Field label="Stored in" hint="The unit of the numbers in the column. A cell written 1:30:00 is converted to it; a bare number is already in it.">
             <SelectInput<TimeUnit> value={unit} options={DURATION_UNITS.map((u) => ({ value: u.value, label: u.label }))} onChange={setUnit} />

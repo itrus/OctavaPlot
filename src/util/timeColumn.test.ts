@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { civilFromDays, daysFromCivil, detectTimeColumn, formatTimeCell, MAX_DAY, MIN_DAY, parseTimeBatch, parseTimeCell, timeColumn, timeColumnOf } from './timeColumn';
+import { civilFromDays, daysFromCivil, detectCellTime, detectTimeColumn, formatTimeCell, MAX_DAY, MIN_DAY, parseTimeBatch, parseTimeCell, timeColumn, timeColumnOf } from './timeColumn';
 
 // Reference values are Unix times and day numbers known from outside this code: 2025-01-01T00:00:00Z is 1735689600 (20089 days),
 // 2000-01-01 is 946684800 (10957 days), 2024-01-01 is 1704067200 (19723 days), 0001-01-01 and 9999-12-31 are days -719162 and 2932896
@@ -293,5 +293,49 @@ describe('microseconds of a date and time', () => {
     const micro = Number(text.slice(text.indexOf('.') + 1).padEnd(6, '0'));
     expect(Math.abs(micro - 123456)).toBeLessThan(40);
     expect(back('0001-01-01T00:00:00.000500')).toMatch(/^0001-01-01T00:00:00\.0005/);
+  });
+});
+
+describe('times of day', () => {
+  const time = timeColumn('time');
+
+  it('reads HH:MM and HH:MM:SS as seconds since midnight, and writes them back', () => {
+    expect(parseTimeCell('14:30', time)).toEqual({ ok: true, value: 52200 });
+    expect(parseTimeCell('09:05:07', time)).toEqual({ ok: true, value: 32707 });
+    expect(parseTimeCell('9:05', time)).toEqual({ ok: true, value: 32700 });
+    expect(parseTimeCell('00:00', time)).toEqual({ ok: true, value: 0 });
+    expect(parseTimeCell('', time)).toEqual({ ok: true, value: null });
+    expect(formatTimeCell(52200, time)).toBe('14:30');
+    expect(formatTimeCell(32707, time)).toBe('09:05:07');
+    expect(formatTimeCell(32707.5, time)).toBe('09:05:07.5');
+  });
+
+  it('refuses hour 24, a date, and anything that is not a clock reading', () => {
+    expect(parseTimeCell('24:00', time)).toMatchObject({ ok: false });
+    expect(parseTimeCell('14:60', time)).toMatchObject({ ok: false });
+    expect(parseTimeCell('2026-11-30', time)).toMatchObject({ ok: false, message: expect.stringContaining('has a date') });
+    expect(parseTimeCell('2pm', time)).toMatchObject({ ok: false });
+  });
+
+  it('writes a value outside one day as the number, never as a wrong time', () => {
+    expect(formatTimeCell(86400, time)).toBe('86400');
+    expect(formatTimeCell(-5, time)).toBe('-5');
+  });
+
+  it('is a stored type with seconds as its unit', () => {
+    expect(timeColumnOf({ kind: 'time', unit: 's' })).toEqual({ kind: 'time', unit: 's' });
+    expect(timeColumnOf({ kind: 'time', unit: 'h' })).toBeNull();
+  });
+});
+
+describe('what one typed cell looks like', () => {
+  it('offers a date, a date and time, or a time of day, and nothing for numbers or impossible dates', () => {
+    expect(detectCellTime('2026-11-30')).toEqual(timeColumn('date'));
+    expect(detectCellTime('2026-11-30T14:30')).toEqual(timeColumn('datetime'));
+    expect(detectCellTime('14:30')).toEqual(timeColumn('time'));
+    expect(detectCellTime('2026-11-31')).toBeNull();
+    expect(detectCellTime('5')).toBeNull();
+    expect(detectCellTime('')).toBeNull();
+    expect(detectCellTime('30/11/2026')).toBeNull();
   });
 });

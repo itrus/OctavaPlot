@@ -180,7 +180,7 @@ function BreakFields({ chart, which, name, scale, blocked, time }: { chart: Char
     const free = lastTo === null ? lo + third : lastTo + (hi - lastTo) / 4;
     const width = lastTo === null ? third / 2 : (hi - lastTo) / 2;
     // A date or a time is a whole day or second; the six digits that suit a plain number would cut a time of 1.7 billion seconds.
-    const snap = (v: number) => (time ? (time.kind === 'duration' ? v : Math.round(v)) : Number(v.toPrecision(6)));
+    const snap = (v: number) => (time ? (time.kind === 'duration' || time.kind === 'time' ? v : Math.round(v)) : Number(v.toPrecision(6)));
     const [from, to] = [snap(free), snap(free + width)];
     if (!(from < to) || (lastTo !== null && !(from > lastTo))) return;
     set([...axis.breaks, { from, to }], 'break added');

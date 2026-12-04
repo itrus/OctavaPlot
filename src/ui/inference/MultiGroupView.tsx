@@ -1,3 +1,4 @@
+import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { multiGroupHeading, multiGroupInput, multiGroupRequest, multiGroupTestOf } from '../../model/inference/multiGroup';
@@ -37,11 +38,12 @@ export function MultiGroupView({ analysisId, onContent }: { analysisId: string; 
     const reply = read.reply;
     const result = reply.results[0];
     const grouped = reply.results.length > 1 || input?.grouped === true;
+    const rInput = request && table ? multiGroupRScript(request, labels, table.name, familyLabels) : '';
     return {
       sheet: multiGroupSheet(reply, labels, left, convention, precision, familyLabels),
       interpretation: multiGroupInterpretation(reply, labels, multiGroupHeading({ procedure: reply.procedure, variances: reply.options.variances }), precision, familyLabels),
-      rInput: request && table ? multiGroupRScript(request, labels, table.name, familyLabels) : '',
-      rOutput: grouped ? reply.results.map((g) => `# ${familyLabels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n') : (result?.output ?? ''),
+      rInput,
+      rOutput: withSoftware(grouped ? reply.results.map((g) => `# ${familyLabels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n') : (result?.output ?? ''), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not test these groups. The notes below say why.' : undefined,
       notes: [
         ...(input && input.skipped.length > 0 ? [{ id: 'skipped', label: 'Categories', text: `No test for ${input.skipped.join(', ')}: a category needs values in at least 2 series.` }] : []),

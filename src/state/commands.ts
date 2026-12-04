@@ -552,7 +552,7 @@ export const clearPointStyle = (
 /**
  * Put the graph back to the settings a new graph of its type starts with: data set styles at every level, palette, axes, grid,
  * legend, fonts, colours, size and shape, and the options of the chart type. What the graph shows is kept: its name, table, type,
- * the title and axis titles, which data sets are on it and in what order, annotations, drawing objects and the chosen curve fit. Reference lines are
+ * the title and axis titles, which data sets are on it and in what order, annotations, drawing objects and the curve fit (the regression, its band, the extension and the parameters). Reference lines are
  * dropped (a new volcano plot gets its three threshold lines again).
  */
 export const resetAllDataSets = (chartId: Id): Command => (p) =>
@@ -572,7 +572,7 @@ export const resetAllDataSets = (chartId: Id): Command => (p) =>
       ...(c.drawings ? { drawings: c.drawings } : {}),
       referenceLines: fresh.referenceLines,
       regions: c.regions,
-      fit: { ...fresh.fit, analysisId: c.fit.analysisId },
+      fit: c.fit,
       xAxis: axis('xAxis'),
       yAxis: axis('yAxis'),
       y2Axis: axis('y2Axis'),
@@ -1179,7 +1179,7 @@ export const setLayoutPanel = (id: Id, slot: number, chartId: Id | null): Comman
 
 /**
  * Put a part of an analysis in a panel (what the panel held is replaced: a graph leaves the page, a result is dropped). `resultId` is the
- * ID the part will have in the layout. An analysis that has no such parts (a linear regression) is refused.
+ * ID the part will have in the layout. A missing analysis is refused. The page offers the table (`part: 'table'`).
  */
 export const setLayoutResult = (id: Id, slot: number, resultId: Id, analysisId: Id, part: ResultPart, title: string): Command => (p) =>
   mapLayout(p, id, (l) => {
@@ -1276,7 +1276,7 @@ export const setFactor = (tableId: Id, groupIds: Id[], factor: string): Command 
 export const setColumnTime = (tableId: Id, time: TimeColumn | null): Command => (p) =>
   mapTable(p, tableId, (t) => {
     const first = t.groups[0];
-    if (t.kind !== 'xy' || !first || (time === null ? first.time === undefined : first.time?.kind === time.kind && first.time.unit === time.unit)) return t;
+    if (t.kind !== 'xy' || !first || (time === null ? first.time === undefined : first.time?.kind === time.kind && first.time.unit === time.unit && first.time.zone === time.zone)) return t;
     const { time: _t, ...rest } = first;
     return { ...t, groups: [time === null ? rest : { ...rest, time }, ...t.groups.slice(1)] };
   });
