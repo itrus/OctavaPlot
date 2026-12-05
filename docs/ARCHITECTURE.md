@@ -47,3 +47,5 @@ Each family of chart has a folder with its model (the geometry, `*Model.ts`), it
 Gephi's engine is generative, so it is a seeded port giving ten fixed colours (R gives other ones each run); iTerm is the Rose Pine scheme only (ggsci has 400+); D3 offers category10 and category20; IGV has 51 entries (49 of them different: ggsci repeats two). Black and White and Monochrome run from the darkest colour to the lightest, so the first data set is the strongest; a graph saved with either palette takes the colours in that order. The heat-map scales (27 gradients) are in `src/model/options/heatGradients.ts`.
 
 The palettes are in `src/model/graph/palettes.ts`, the window in `src/ui/inspector/common/Picker.tsx` (shared with the heat-map gradients) and `src/ui/inspector/sections/PalettePicker.tsx`. The colour-blind note is measured by simulation (Machado et al., 2009), also in `palettes.ts`.
+
+
