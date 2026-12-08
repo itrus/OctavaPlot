@@ -7,6 +7,9 @@ import { copyText, downloadBlob } from '../../util/download';
 import { exportFileName } from '../../util/fileName';
 import { useCommand } from '../components/appCommands';
 import { SheetTable, sheetText, useSheetSelection } from '../views/ResultsSheet';
+import type { EstimationData } from '../../model/inference/estimation/estimationReply';
+import { estimationPlot } from '../../chart/export/estimationPlot';
+import { EstimationPlotPanel } from './EstimationPlotPanel';
 import { InterpretationPanel, ResultTabBar, RText, type ResultTab } from './ResultTabs';
 import type { RRunState } from './useRRun';
 
@@ -28,6 +31,8 @@ export interface RContent {
   notes?: Array<{ id: string; label: string; text: string }>;
   /** A small note under the sheet. */
   footnote?: string;
+  /** The estimation plot of a test of groups of a column table, drawn above the sheet of the Results tab (and offered to a page of a layout). */
+  estimation?: EstimationData;
 }
 
 interface Props {
@@ -39,10 +44,14 @@ interface Props {
   run: RRunState & { retry: () => void; recalculate?: () => void };
   readError?: string;
   content: RContent | null;
-  onOptions: () => void;
+  /** Opens the Options window; absent for an analysis that has no options (the estimation plot). */
+  onOptions?: () => void;
   /** The Options window, when open. */
   dialog?: ReactNode;
 }
+
+/** The tab each analysis (by its name) was left on, so that coming back to it shows the same tab. Not stored in the project. */
+const LAST_TAB = new Map<string, ResultTab>();
 
 /**
  * The body of every analysis calculated by R: the tab bar (Options…, Copy, Results · Interpretation · R input · R output),
@@ -53,7 +62,14 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   const { setStatus } = useCommands();
   const { settings } = usePreferences();
   const { resultsZoom } = useResultsViewport();
-  const [tab, setTab] = useState<ResultTab>('results');
+  const [chosenTab, setChosenTab] = useState<ResultTab>(() => LAST_TAB.get(name) ?? 'results');
+  const setTab = (t: ResultTab) => {
+    LAST_TAB.set(name, t);
+    setChosenTab(t);
+  };
+  // The plot tab exists only while the content has a plot (switched off in Options, or no result yet: back to Results).
+  const hasPlot = content?.estimation !== undefined;
+  const tab: ResultTab = chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab;
   const selection = useSheetSelection(content?.sheet ?? EMPTY_SHEET, setStatus);
 
   const exportCsv = () => {
@@ -65,7 +81,8 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   const copy = async () => {
     if (!content) return;
     const [text, done] =
-      tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
+      tab === 'plot' ? [estimationPlot(content.estimation?.groups ?? [], content.estimation?.results ?? [], '', content.estimation?.reference)?.svg ?? '', 'The plot was copied to the clipboard as SVG text.']
+      : tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
       : tab === 'input' ? [content.rInput, 'The R script was copied to the clipboard.']
       : tab === 'output' ? [content.rOutput, 'What R printed was copied to the clipboard.']
       : [selection.hasSelection ? selection.selectedText() : sheetText(content.sheet, '\t'), 'Results copied to the clipboard.'];
@@ -93,11 +110,11 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   };
   useCommand('export-csv', exportCsv);
   useCommand('copy-results', () => void copy());
-  useCommand('analysis-options', onOptions);
+  useCommand('analysis-options', () => onOptions?.());
 
   return (
     <div className="analysis-view" onKeyDown={onViewKey}>
-      <ResultTabBar tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} onRecalculate={run.recalculate} />
+      <ResultTabBar hasPlot={hasPlot} tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} onRecalculate={run.recalculate} />
       <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={onScrollerKey} onCopy={tab === 'results' ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (
           blocked
@@ -112,6 +129,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
             {readError && <div className="field-error test-message">{readError}</div>}
             {content && (
               <div className={run.status === 'running' ? 'test-updating' : undefined}>
+                {tab === 'plot' && content.estimation && <EstimationPlotPanel data={content.estimation} name={name} />}
                 {tab === 'results' && (
                   <>
                     {content.banner && <div className="field-error test-message">{content.banner}</div>}

@@ -4,6 +4,7 @@ import { useRoving } from '../inspector/common/roving';
 
 const TABS = [
   { id: 'results', label: 'Results' },
+  { id: 'plot', label: 'Estimation plot' },
   { id: 'interpretation', label: 'Interpretation' },
   { id: 'input', label: 'R input' },
   { id: 'output', label: 'R output' },
@@ -12,6 +13,7 @@ export type ResultTab = (typeof TABS)[number]['id'];
 
 const COPY_TITLE: Record<ResultTab, string> = {
   results: 'Copy the selected cells, or all the results, as tab-separated text',
+  plot: 'Copy the plot as SVG text',
   interpretation: 'Copy the results, the methods and the references as text',
   input: 'Copy the R script',
   output: 'Copy what R printed',
@@ -22,13 +24,17 @@ const COPY_TITLE: Record<ResultTab, string> = {
  * with Options… in front of them and Copy after them, which copies what the tab chosen shows. The panel of the tab chosen is
  * drawn by the view, under it.
  */
-export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalculate }: { tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void }) {
-  const roving = useRoving(TABS.map(() => true), TABS.findIndex((t) => t.id === tab), (i) => onTab(TABS[i].id));
+export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalculate, hasPlot = false }: { hasPlot?: boolean; tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions?: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void }) {
+  // The Estimation plot tab comes right after Results, for the tests that have one.
+  const tabs = TABS.filter((t) => t.id !== 'plot' || hasPlot);
+  const roving = useRoving(tabs.map(() => true), tabs.findIndex((t) => t.id === tab), (i) => onTab(tabs[i].id));
   return (
     <div className="result-bar">
-      <button className="icon-text result-options" onClick={onOptions} title="The options of this analysis (it runs again with them)">
-        <OptionsIcon /> Options…
-      </button>
+      {onOptions && (
+        <button className="icon-text result-options" onClick={onOptions} title="The options of this analysis (it runs again with them)">
+          <OptionsIcon /> Options…
+        </button>
+      )}
       {onRecalculate && (
         <button className="result-recalculate" onClick={onRecalculate} title="Ask R again with the same data and options and keep the new result in the file. A result is otherwise calculated once and kept as it is.">
           Recalculate
@@ -36,7 +42,7 @@ export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalcu
       )}
       <button className="result-copy" onClick={onCopy} disabled={!canCopy} title={COPY_TITLE[tab]}>Copy</button>
       <div className="format-tabs" role="tablist" aria-label="Results calculated by R" {...roving.groupProps}>
-        {TABS.map((t, i) => (
+        {tabs.map((t, i) => (
           <button key={t.id} id={`result-tab-${t.id}`} role="tab" aria-selected={tab === t.id} aria-controls="result-tab-panel" {...roving.itemProps(i)} className={`format-tab${tab === t.id ? ' active' : ''}`} onClick={() => onTab(t.id)}>
             {t.label}
           </button>

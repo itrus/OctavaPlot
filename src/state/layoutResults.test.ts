@@ -36,6 +36,13 @@ describe('a part of an analysis in a panel of a layout', () => {
     expect(setLayoutResult('lay', 1, 'r1', 'an', 'table', 't')(once)).toBe(once);
   });
 
+  it('offers the estimation plot only for the tests of groups', () => {
+    const p = project();
+    expect(setLayoutResult('lay', 0, 'r1', 'an', 'plot', 't')(p)).toBe(p);
+    const test = addAnalysis('two', p.dataTables[0].id, 'twogroup')(p);
+    expect(layoutOf(setLayoutResult('lay', 0, 'r1', 'two', 'plot', 'Plot')(test)).results?.[0].part).toBe('plot');
+  });
+
   it('takes a new part, title or size, and checks the size; the same values again change nothing', () => {
     const base = setLayoutResult('lay', 0, 'r1', 'an', 'table', 'T')(project());
     const next = patchLayoutResult('lay', 'r1', { part: 'routput', title: 'New', fontSizePt: 6 })(base);

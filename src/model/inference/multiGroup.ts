@@ -118,7 +118,7 @@ export function multiGroupInput(table: DataTable): MultiGroupInput {
 type MultiGroupSent = { design: 'multi-group'; groups: Array<{ id: Id; values: number[] }> } | { design: 'multi-group'; families: Array<{ id: Id; groups: Array<{ id: Id; values: number[] }> }> };
 
 /** The request of protocol 1 (null when there is nothing to test). */
-export function multiGroupRequest(test: MultiGroupTest, level: number, input: MultiGroupInput, normality: boolean, lognormality: boolean) {
+export function multiGroupRequest(test: MultiGroupTest, level: number, input: MultiGroupInput, normality: boolean, lognormality: boolean, estimationSeed: number | null = null) {
   if (input.refusal) return null;
   const sent: MultiGroupSent = input.grouped
     ? { design: 'multi-group', families: input.families.map((f) => ({ id: f.id, groups: f.columns.map((c) => ({ id: c.id, values: c.values })) })) }
@@ -126,7 +126,7 @@ export function multiGroupRequest(test: MultiGroupTest, level: number, input: Mu
   return {
     protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { level, normality, lognormality, postHoc: test.postHoc, ...(test.procedure === 'anova' ? { variances: test.variances } : {}) },
+    options: { level, normality, lognormality, postHoc: test.postHoc, ...(estimationSeed !== null && !input.grouped ? { estimation: true as const, seed: estimationSeed } : {}), ...(test.procedure === 'anova' ? { variances: test.variances } : {}) },
     input: sent,
   };
 }

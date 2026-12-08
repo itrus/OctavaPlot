@@ -68,12 +68,14 @@ test('a one-sample test asks for its settings, runs in R at once, and runs again
   await page.getByRole('tab', { name: 'Results' }).click();
   // The asterisks are only how the P values are shown: another convention does not ask R again. None takes the rows away.
   await page.getByRole('button', { name: 'Options…' }).click();
+  await settings(page).getByRole('tab', { name: 'More' }).click();
   await settings(page).getByLabel('Asterisks').selectOption('none');
   await settings(page).getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('table').first()).not.toContainText('P value summary');
   expect(sent).toHaveLength(2);
   // The lognormality test on: R is asked again, and the sheet has its rows beside those of the normality test.
   await page.getByRole('button', { name: 'Options…' }).click();
+  await settings(page).getByRole('tab', { name: 'More' }).click();
   await settings(page).getByRole('checkbox', { name: /Lognormality test/ }).check();
   await settings(page).getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('table').first()).toContainText('Lognormality, Shapiro-Wilk W');
@@ -81,6 +83,7 @@ test('a one-sample test asks for its settings, runs in R at once, and runs again
   expect(sent[2].options).toMatchObject({ normality: true, lognormality: true });
   // Both off: R is asked again, without them.
   await page.getByRole('button', { name: 'Options…' }).click();
+  await settings(page).getByRole('tab', { name: 'More' }).click();
   await settings(page).getByRole('checkbox', { name: /Normality test/ }).uncheck();
   await settings(page).getByRole('checkbox', { name: /Lognormality test/ }).uncheck();
   await settings(page).getByRole('button', { name: 'Run' }).click();

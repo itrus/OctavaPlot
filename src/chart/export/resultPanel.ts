@@ -4,6 +4,7 @@ import type { Sheet } from '../../model/project/resultSheet';
 import type { LayoutResult } from '../../model/types';
 import { n2 } from '../../model/units';
 import { measureText } from '../shared/parts/text';
+import { estimationPlot } from './estimationPlot';
 import { escapeXml } from './sceneMarkup';
 
 /**
@@ -245,6 +246,23 @@ function notice(message: string, box: Box, id: string): ResultDrawing {
   return { svg, fontPt: size, clipped: false };
 }
 
+/** The estimation plot in a panel: the drawing scaled to fit under the title, centred. */
+function drawPlot(result: LayoutResult, texts: ResultTexts, analysisName: string, area: Box, box: Box, domId: string, title: string): ResultDrawing {
+  const plot = texts.estimation ? estimationPlot(texts.estimation.groups, texts.estimation.results, '', texts.estimation.reference) : null;
+  if (!plot) return notice(`${analysisName}: no estimation plot (it needs a column table, and R's answer).`, area, domId);
+  const size = result.fontSizePt;
+  const titleH = title === '' ? 0 : size * TITLE_SCALE * LEADING + size * 0.4;
+  const room = { w: area.w, h: Math.max(1, area.h - titleH) };
+  const scale = Math.min(room.w / plot.width, room.h / plot.height);
+  const x = area.x + (room.w - plot.width * scale) / 2;
+  const parts: string[] = [];
+  if (title !== '') parts.push(`<text ${textAttrs(area.x + area.w / 2, area.y + size * TITLE_SCALE, size * TITLE_SCALE, ' text-anchor="middle"')} font-weight="700" fill="#000000">${escapeXml(title)}</text>`);
+  parts.push(`<g transform="translate(${n2(x)} ${n2(area.y + titleH)}) scale(${Math.round(scale * 10000) / 10000})">${plot.body}</g>`);
+  const clipId = `${domId}-clip`;
+  const svg = `<clipPath id="${clipId}"><rect x="${n2(box.x)}" y="${n2(box.y)}" width="${n2(box.w)}" height="${n2(box.h)}"/></clipPath><g id="${domId}" clip-path="url(#${clipId})">${parts.join('')}</g>`;
+  return { svg, fontPt: size, clipped: false };
+}
+
 /**
  * The part of the analysis on the page in the panel `box`. `texts` is what the analysis shows in its four tabs, or null while there is
  * none (the analysis is missing, has no settings yet, or R has not answered); `analysisName` is for the words that say so.
@@ -255,6 +273,7 @@ export function drawResult(result: LayoutResult, texts: ResultTexts | null | und
   if (analysisName === undefined) return notice('The analysis is no longer in the project.', area, domId);
   if (!texts) return notice(`${analysisName}: no result yet (the analysis needs its settings, or R has not answered).`, area, domId);
   const title = result.title.trim();
+  if (result.part === 'plot') return drawPlot(result, texts, analysisName, area, box, domId, title);
   const laidAt = (size: number): { body: Laid; titleH: number } => {
     const titleH = title === '' ? 0 : size * TITLE_SCALE * LEADING + size * 0.4;
     const width = area.w;

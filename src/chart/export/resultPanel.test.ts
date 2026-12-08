@@ -194,3 +194,29 @@ describe('where the graphs stand on a page with results', () => {
     expect(a.graphY).toBeGreaterThan(a.rectY + 1);
   });
 });
+
+describe('drawResult: the estimation plot', () => {
+  const entry = {
+    id: 'a~b',
+    control: { id: 'a', n: 4, mean: { value: 2.5 }, sd: { value: 1.29 } },
+    group: { id: 'b', n: 4, mean: { value: 6.5 }, sd: { value: 1.29 } },
+    difference: { value: { value: 4 }, interval: [{ value: 1.5 }, { value: 6.5 }] as [{ value: number }, { value: number }], level: 0.95, method: 'BCa' },
+    bootstrap: { resamples: 5000, seed: 2012, bias: { value: 0 }, acceleration: { value: 0 }, mean: { value: 4 }, sd: { value: 1 }, density: { x: [0, 2, 4, 6, 8], y: [0.1, 0.3, 0.8, 0.3, 0.1] } },
+    warnings: [],
+    output: '',
+  };
+  const withPlot: ResultTexts = { ...TEXTS, estimation: { groups: [{ id: 'a', label: 'Control', values: [1, 2, 3, 4] }, { id: 'b', label: 'Drug', values: [5, 6, 7, 8] }], results: [entry] } };
+
+  it('draws the picture scaled into the panel, under the title, clipped to it', () => {
+    const d = drawResult(result({ part: 'plot', title: 'Plot' }), withPlot, 'Analysis', BOX, 0, 'p');
+    expect(d.svg).toContain('<polygon');
+    expect(d.svg).toMatch(/transform="translate\([\d.]+ [\d.]+\) scale\(0\.\d+\)"/);
+    expect(d.svg).toContain('clip-path="url(#p-clip)"');
+    expect(textsOf(d.svg)[0]).toBe('Plot');
+    expect(d.clipped).toBe(false);
+  });
+
+  it('says so when the analysis has no plot', () => {
+    expect(textsOf(drawResult(result({ part: 'plot' }), TEXTS, 'Analysis', BOX, 0, 'p').svg).join(' ')).toMatch(/no estimation plot/);
+  });
+});

@@ -132,7 +132,11 @@ PROTOCOL <- 1L
 # (fisher.test), and Fisher's exact or the chi-squared test of the two proportions; the request names exactly two groups.
 # 12 (29 Nov 2026): response rate of each group of a contingency table (procedure response_rate): the proportion x / n with a
 # Clopper-Pearson, Wilson score or Agresti-Coull interval, from base R (binom.test, prop.test) and a short function.
-CONTRACT_VERSION <- 18L
+# 19 (8 Dec 2026): the Estimation plot of the tests of groups and of the one-sample test (each result has `estimation`: the mean minus the test value, group `reference`) (options.estimation true; independent groups of a column table): each result of a
+# two-group test (independent) has `estimation`, the mean difference of group B against group A (the control) with a BCa bootstrap interval (5000
+# resamples, fixed seed) and the density of the bootstrap distribution; the result of a test of three or more groups has `estimation`, a list of the same
+# for each group against the first.
+CONTRACT_VERSION <- 19L
 LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon")
@@ -562,6 +566,7 @@ multi_group_family <- function(r, ids, values, family_id) {
     if (r$procedure == "anova") entry$levene <- multi_group_levene(data)
     if (!identical(r$post_hoc, "none")) entry$postHoc <- multi_group_post_hoc(r$post_hoc, data, r$level, groups)
   }
+  if (isTRUE(r$estimation) && length(ids) >= 2L) entry$estimation <- lapply(seq_along(ids)[-1], function(i) estimation_entry(ids[[1]], values[[1]], ids[[i]], values[[i]], r$level, seed_value = r$seed))
   extra <- character()
   for (i in seq_along(ids)) {
     if (r$normality) {
@@ -832,6 +837,67 @@ run_cochran_q <- function(r, started) {
   )
 }
 
+# ---- Estimation plot (Cumming), part of the tests of groups: the mean difference of a group against the control (the first group), with a bootstrap
+# confidence interval. Fixed method, no options but the level: 5000 resamples, each group resampled on its own, the BCa
+# (bias-corrected and accelerated, Efron 1987) interval; the acceleration is the jackknife of both groups
+# together. The random numbers come from a fixed seed for each comparison (so the answer does not depend on the other
+# comparisons or on the history of this R), and R's own random state is put back afterwards. The reply has the density of
+# the bootstrap distribution (stats::density, Silverman's bandwidth) for the plot to draw.
+ESTIMATION_RESAMPLES <- 5000L
+ESTIMATION_SEED <- 2012L   # the default; a request may have options.seed (a whole number from 1 to 2147483647)
+ESTIMATION_GRID <- 128L
+
+# `control` is NULL for one sample: the difference is then the mean minus `mu` (the test value).
+bca_mean_difference <- function(control, treated, level, mu = 0, seed_value = ESTIMATION_SEED) {
+  one <- is.null(control)
+  n1 <- length(control); n2 <- length(treated)
+  estimate <- if (one) mean(treated) - mu else mean(treated) - mean(control)
+  B <- ESTIMATION_RESAMPLES
+  seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+  on.exit(if (is.null(seed)) {
+    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv())
+  } else {
+    assign(".Random.seed", seed, envir = globalenv())
+  })
+  set.seed(seed_value)
+  boot <- colMeans(matrix(sample(treated, n2 * B, replace = TRUE), nrow = n2)) - (if (one) mu else colMeans(matrix(sample(control, n1 * B, replace = TRUE), nrow = n1)))
+  share <- mean(boot < estimate)
+  if (share <= 0 || share >= 1) stop("the bootstrap distribution lies wholly on one side of the estimate, so its bias correction is not defined")
+  z0 <- stats::qnorm(share)
+  loo <- function(x) (sum(x) - x) / (length(x) - 1)
+  jack <- if (one) loo(treated) - mu else c(mean(treated) - loo(control), loo(treated) - mean(control))
+  dev <- mean(jack) - jack
+  accel <- if (sum(dev^2) > 0) sum(dev^3) / (6 * sum(dev^2)^1.5) else 0
+  alpha <- (1 - level) / 2
+  adjusted <- function(p) { z <- stats::qnorm(p); stats::pnorm(z0 + (z0 + z) / (1 - accel * (z0 + z))) }
+  ci <- as.numeric(stats::quantile(boot, c(adjusted(alpha), adjusted(1 - alpha)), names = FALSE))
+  d <- stats::density(boot, bw = "nrd0", n = ESTIMATION_GRID)
+  list(estimate = estimate, ci = ci, z0 = z0, acceleration = accel, density = list(x = as.numeric(d$x), y = as.numeric(d$y)), boot_mean = mean(boot), boot_sd = stats::sd(boot))
+}
+
+# The comparison of one group with the control, as the reply has it (the Estimation plot of the tests of groups).
+# Paired values (the same number, in the same order): the mean of the differences, the pairs resampled (the difference of each pair is the one sample).
+estimation_entry <- function(control_id, control, id, treated, level, mu = NULL, paired = FALSE, seed_value = ESTIMATION_SEED) {
+  side <- function(id, v) list(id = id, n = length(v), mean = num(if (length(v) > 0L) mean(v) else NA, "no values"), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values"))
+  # One sample: the reference is the test value, with no values of its own.
+  one <- !is.null(mu)
+  entry <- list(id = paste0(control_id, "~", id), a = if (one) list(id = control_id, n = 0L, mean = mu, sd = num(NA, "a test value")) else side(control_id, control), b = side(id, treated))
+  if (paired) entry$paired <- TRUE
+  too_few <- if (paired && length(treated) < 2L) "the paired comparison needs at least 2 pairs" else if (!one && !paired && length(control) < 2L) "the control has fewer than 2 values" else if (length(treated) < 2L) "this group has fewer than 2 values" else NULL
+  if (!is.null(too_few)) return(c(entry, list(unavailable = too_few, warnings = character(), output = "")))
+  run <- catching(if (one) bca_mean_difference(NULL, treated, level, mu, seed_value) else if (paired) bca_mean_difference(NULL, treated - control, level, 0, seed_value) else bca_mean_difference(control, treated, level, 0, seed_value))
+  if (is.null(run$value)) return(c(entry, list(unavailable = run$error, warnings = run$warnings, output = "")))
+  v <- run$value
+  printed <- data.frame(`mean difference` = v$estimate, lower = v$ci[1], upper = v$ci[2], `bias z0` = v$z0, acceleration = v$acceleration, check.names = FALSE)
+  c(entry, list(
+    estimate = list(name = "mean difference", definition = if (one) "mean of the sample minus the test value" else if (paired) "mean of the differences of the pairs (second minus first)" else "mean of the group minus mean of the control", value = num(v$estimate), interval = interval(v$ci), level = level,
+                    method = sprintf("BCa bootstrap, %d resamples of %s, seed %d", ESTIMATION_RESAMPLES, if (paired) "the pairs" else "each group", seed_value)),
+    bootstrap = list(resamples = ESTIMATION_RESAMPLES, seed = seed_value, bias = num(v$z0), acceleration = num(v$acceleration), mean = num(v$boot_mean), sd = num(v$boot_sd), density = v$density),
+    warnings = run$warnings,
+    output = paste(utils::capture.output(print(printed, digits = 7, row.names = FALSE)), collapse = "
+")))
+}
+
 run_response_rate <- function(r, started) {
   results <- lapply(r$ids, function(id) response_rate_group(id, r$events[[id]], r$sizes[[id]], r$interval, r$level))
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
@@ -1063,6 +1129,11 @@ read_request <- function(b) {
   if (!is.logical(normality) || length(normality) != 1L) return(problem("options.normality", "normality must be true or false"))
   lognormality <- o$lognormality %||% FALSE
   if (!is.logical(lognormality) || length(lognormality) != 1L) return(problem("options.lognormality", "lognormality must be true or false"))
+  estimation <- o$estimation %||% FALSE
+  if (!is.logical(estimation) || length(estimation) != 1L) return(problem("options.estimation", "estimation must be true or false"))
+  seed <- o$seed %||% ESTIMATION_SEED
+  if (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) || seed != round(seed) || seed < 1 || seed > 2147483647) return(problem("options.seed", "seed must be a whole number from 1 to 2147483647"))
+  seed <- as.integer(seed)
   adjust <- o$adjust %||% "none"
   if (!is.character(adjust) || !(adjust %in% c("none", "holm"))) return(problem("options.adjust", "adjust must be none or holm"))
   input <- b$input
@@ -1101,7 +1172,7 @@ read_request <- function(b) {
       family_ids <- c(family_ids, fid)
       families[[length(families) + 1L]] <- list(id = fid, ids = ids, values = values)
     }
-    return(list(procedure = b$procedure, level = as.numeric(level), normality = normality, lognormality = lognormality, variances = variances, post_hoc = post_hoc, families = families))
+    return(list(procedure = b$procedure, level = as.numeric(level), normality = normality, lognormality = lognormality, variances = variances, post_hoc = post_hoc, families = families, estimation = estimation, seed = seed))
   }
   if (b$procedure %in% c("mcnemar", "cochran_q")) {
     test <- o$test %||% "chisq"
@@ -1291,7 +1362,7 @@ read_request <- function(b) {
       ids <- c(ids, id)
       pairs[[id]] <- sides_of
     }
-    return(list(procedure = b$procedure, mu = 0, sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, lognormality = lognormality, paired = paired, variances = variances, hedges = hedges, ids = ids, pairs = pairs))
+    return(list(procedure = b$procedure, mu = 0, sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, lognormality = lognormality, paired = paired, variances = variances, hedges = hedges, estimation = estimation, seed = seed, ids = ids, pairs = pairs))
   }
   design <- if (b$procedure == "descriptive") "columns" else "one-sample"
   if (!is.list(input) || !identical(input$design, design)) return(problem("input.design", paste("the design must be", design)))
@@ -1308,7 +1379,7 @@ read_request <- function(b) {
     ids <- c(ids, id)
     values[[id]] <- v
   }
-  list(procedure = b$procedure, mu = as.numeric(mu), sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, lognormality = lognormality, ids = ids, values = values)
+  list(procedure = b$procedure, mu = as.numeric(mu), sides = sides, level = as.numeric(level), adjust = adjust, normality = normality, lognormality = lognormality, estimation = estimation, seed = seed, ids = ids, values = values)
 }
 
 # The provenance of a run: what calculated it.
@@ -1358,6 +1429,7 @@ run_request <- function(r) {
     if (two_group) {
       cmp <- r$pairs[[id]]
       g <- two_group_comparison(r$procedure, id, cmp$a, cmp$b, r$paired, r$variances, r$hedges, r$sides, r$level)
+      if (isTRUE(r$estimation)) g$estimation <- estimation_entry(cmp$a$id, cmp$a$values, cmp$b$id, cmp$b$values, r$level, paired = r$paired, seed_value = r$seed)
       if (r$normality || r$lognormality) {
         # The Shapiro-Wilk tests are of the values of each group (and of their logarithms, when asked for); of the
         # differences when the groups are paired (the assumption of the paired t test is about them; no lognormality).
@@ -1387,6 +1459,7 @@ run_request <- function(r) {
       return(g)
     }
     g <- one_sample_group(r$procedure, id, r$values[[id]], r$mu, r$sides, r$level)
+    if (isTRUE(r$estimation) && r$procedure %in% c("one_sample_t", "wilcoxon_signed_rank")) g$estimation <- estimation_entry("reference", NULL, id, r$values[[id]], r$level, r$mu, seed_value = r$seed)
     if (r$normality || r$lognormality) {
       sw <- if (r$normality) normality_of(r$values[[id]]) else list(result = NULL, output = "")
       lw <- if (r$lognormality) lognormality_of(r$values[[id]]) else list(result = NULL, output = "")

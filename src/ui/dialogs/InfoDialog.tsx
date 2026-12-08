@@ -47,8 +47,7 @@ function AboutTab() {
         <dt>Join in</dt>
         <dd>
           In beta, and open to contributors, beta-testers, translators, bug-hunters, and anyone with an idea. Found a bug or have a request?{' '}
-          <a href="https://github.com/itrus/OctavaPlot/issues" target="_blank" rel="noreferrer">Open an issue on GitHub</a>. Want to change the code or a translation? Send a pull request. Or write to{' '}
-          <a href="mailto:m9n96xnn4@mozmail.com">m9n96xnn4@mozmail.com</a>.
+          <a href="https://github.com/itrus/OctavaPlot/issues" target="_blank" rel="noreferrer">Open an issue on GitHub</a>. Want to change the code or a translation? Send a pull request. Or write to ivan.trus [at] gmail [dot] com.
         </dd>
         {SHOW_SUPPORT && (
           <>

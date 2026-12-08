@@ -41,6 +41,8 @@ export interface MenuContext {
   setInspectorOpen: (open: boolean) => void;
   startNewProject: () => void;
   openProject: () => void;
+  /** Pick a Prism file and choose which of its tables to add to this project. */
+  importPrism: () => void;
   saveProject: () => void;
   undo: () => void;
   redo: () => void;
@@ -178,6 +180,7 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
       entries: [
         item('New project', c.startNewProject, { shortcut: 'Ctrl+Alt+N', icon: <NewProjectIcon /> }),
         item('Open project…', c.openProject, { shortcut: 'Ctrl+O', icon: <OpenProjectIcon /> }),
+        item('Import from Prism…', c.importPrism, { icon: <ImportIcon />, title: 'Choose tables from a GraphPad Prism file (.prism, .pzfx, .pzf) to add to this project' }),
         item('Save project', c.saveProject, { shortcut: 'Ctrl+S', icon: <SaveProjectIcon />, title: 'Save the project to a file (you choose the name)' }),
         sep,
         item('Export figure…', () => exportHere(c), { shortcut: 'Ctrl+E', icon: <ExportIcon />, hidden: !chart, title: 'Export this graph as a picture or a vector file' }),

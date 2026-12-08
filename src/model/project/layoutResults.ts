@@ -1,3 +1,4 @@
+import type { EstimationData } from '../inference/estimation/estimationReply';
 import type { Interpretation } from '../inference/methods';
 import type { AnalysisKind, Id, Layout, LayoutResult, ResultPart } from '../types';
 import type { Sheet } from './resultSheet';
@@ -9,12 +10,13 @@ import type { Sheet } from './resultSheet';
  * memory (state/resultTexts.ts) and are handed to the drawing of the page.
  */
 
-/** The four parts, in the order they are offered, with their names. */
+/** The parts, in the order they are offered, with their names (the plot only for the tests of groups of a column table). */
 export const RESULT_PARTS: ReadonlyArray<{ part: ResultPart; label: string }> = [
   { part: 'interpretation', label: 'Interpretation' },
   { part: 'table', label: 'Results table' },
   { part: 'rinput', label: 'R input' },
   { part: 'routput', label: 'R output' },
+  { part: 'plot', label: 'Estimation plot' },
 ];
 
 export const RESULT_PT_DEFAULT = 8;
@@ -33,6 +35,8 @@ export interface ResultTexts {
   interpretation: Interpretation;
   rInput: string;
   rOutput: string;
+  /** What the estimation plot draws (a test of independent groups of a column table, or of three or more groups); absent for any other analysis. */
+  estimation?: EstimationData;
 }
 
 const PARTS = RESULT_PARTS.map((p) => p.part);

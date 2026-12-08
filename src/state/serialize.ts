@@ -108,6 +108,7 @@ function parseOneSampleTest(raw: unknown, path: string, notes: string[]): OneSam
     mu: pick('mu', (v): v is number => typeof v === 'number' && Number.isFinite(v)),
     sides: pick('sides', isSides),
     adjust: pick('adjust', isAdjust),
+    ...((raw as Record<string, unknown> | null)?.estimation === false ? { estimation: false } : {}),
   };
 }
 
@@ -124,6 +125,8 @@ function parseTwoGroupTest(raw: unknown, path: string, notes: string[]): TwoGrou
     sides: pick('sides', isSides),
     // Holm over the categories of a grouped table; an older file may have it for a column table, where it changes nothing.
     adjust: pick('adjust', isAdjust),
+    // Written only when switched off: absent means on.
+    ...(r.estimation === false ? { estimation: false } : {}),
   };
 }
 
@@ -168,11 +171,12 @@ function parseMultiGroupTest(raw: unknown, path: string, notes: string[]): Multi
   const procedure = pick('procedure', oneOf<MultiGroupTest['procedure']>('anova', 'kruskal'));
   const variances = pick('variances', oneOf<MultiGroupTest['variances']>('classic', 'welch'));
   const postHoc = pick('postHoc', oneOf<MultiGroupTest['postHoc']>('tukey', 'games_howell', 'pairwise_t', 'dunn', 'none'));
+  const off = (raw as Record<string, unknown> | null)?.estimation === false ? { estimation: false } : {};
   if (!MULTI_GROUP_INFO[procedure].postHoc.includes(postHoc)) {
     notes.push(`${path}.postHoc: ${postHoc} does not go with ${procedure}; ${MULTI_GROUP_INFO[procedure].postHoc[0]} is used.`);
-    return { procedure, variances, postHoc: MULTI_GROUP_INFO[procedure].postHoc[0] };
+    return { procedure, variances, postHoc: MULTI_GROUP_INFO[procedure].postHoc[0], ...off };
   }
-  return { procedure, variances, postHoc };
+  return { procedure, variances, postHoc, ...off };
 }
 
 /** Stored survival options merged over the defaults; a level outside 0 to 1 or an unknown method falls back. */
@@ -601,6 +605,11 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
     if (id === '') fail(`${ap}.id`, 'must not be empty');
     if (analysisIds.has(id)) fail(`${ap}.id`, 'is duplicated');
     analysisIds.add(id);
+    // A short-lived development build had the estimation plot as an analysis of its own; it is now a tab of the tests of groups.
+    if (o.kind === 'estimation') {
+      notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Estimation plot'}") was an estimation plot analysis, which is now a tab of the tests of two groups and of three or more groups, and was dropped.`);
+      return;
+    }
     if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency or matched (curvefit and survival are read from older files)');
     // Files written before 29 November 2026 may hold curve fits (now a linear regression: the straight line of lm in R) and survival summaries (no longer an analysis).
     if (o.kind === 'survival') {

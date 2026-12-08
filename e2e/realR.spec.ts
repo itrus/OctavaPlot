@@ -61,6 +61,8 @@ function projectJson(): string {
   p = setOneSampleTest('one', { procedure: 'one_sample_t', mu: 5, sides: 'two', adjust: 'holm' }, 0.95)(p);
   add('two', 'm', 'twogroup');
   p = setTwoGroupTest('two', { procedure: 'two_sample_t', paired: true, variances: 'welch', hedges: true, sides: 'two' }, 0.95)(p);
+  add('twoi', 'm', 'twogroup');
+  p = setTwoGroupTest('twoi', { procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two' }, 0.95)(p);
   add('many', 'm', 'multigroup');
   p = setMultiGroupTest('many', { procedure: 'anova', variances: 'classic', postHoc: 'tukey' }, 0.95)(p);
   add('cor', 'm', 'correlation');
@@ -77,9 +79,10 @@ function projectJson(): string {
   p = setMatchedTest('mp', { procedure: 'mcnemar', test: 'chisq' }, 0.95)(p);
   // A graph and a page with a part of two analyses.
   p = addChart('g', 'm', undefined, 'bar')(p);
-  p = addLayout('lay', { arrangement: { kind: 'grid', cols: 3, rows: 1 } }, 'g')(p);
+  p = addLayout('lay', { arrangement: { kind: 'grid', cols: 4, rows: 1 } }, 'g')(p);
   p = setLayoutResult('lay', 1, 'r1', 'many', 'table', 'ANOVA')(p);
   p = setLayoutResult('lay', 2, 'r2', 'cq', 'interpretation', "Cochran's Q")(p);
+  p = setLayoutResult('lay', 3, 'r3', 'many', 'plot', 'Estimation plot')(p);
   return stringifyProject({ ...p, name: 'real R' });
 }
 
@@ -110,6 +113,15 @@ test('every analysis is calculated by the real R, shows results with no error, a
     await page.locator('.analysis-view').screenshot({ path: info.outputPath(`${analyses.indexOf(name) + 1}-${name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}.png`) });
   }
   expect(errors).toEqual([]);
+  // The tests of groups of a column table draw the estimation plot above their sheet (a paired test joins each pair by a line).
+  await page.locator('.nav-item').filter({ hasText: /three or more groups of Data 2/ }).first().click();
+  await expect(page.locator('figure.estimation-plot svg')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Estimation plot' }).click();
+  await expect(page.locator('figure.estimation-plot svg')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('tab')).toHaveText(['Results', 'Estimation plot', 'Interpretation', 'R input', 'R output']);
+  await page.getByRole('tab', { name: 'Interpretation' }).click();
+  await expect(page.locator('.interpretation')).toContainText('Efron B.');
+  await expect(page.locator('.interpretation')).toContainText('Cumming G.');
   // The graph draws the line and its band of the regression from the answer of R (its parameters are written on it).
   await page.locator('.nav-item').filter({ hasText: 'Fitted line graph' }).first().click();
   await expect(page.locator('[id*="fitCurve"]').first()).toBeAttached({ timeout: 20000 });
@@ -124,4 +136,27 @@ test('every analysis is calculated by the real R, shows results with no error, a
   await page.locator('.layout-page').screenshot({ path: info.outputPath('layout.png') });
   const texts = await page.locator('.layout-page > svg').evaluate((svg) => [...svg.querySelectorAll('text')].map((t) => t.textContent ?? ''));
   expect(texts.some((t) => t.includes("Cochran's Q test"))).toBe(true);
+  // The estimation plot of the test of three groups, from the same answer.
+  expect(texts.some((t) => t.includes('Mean difference'))).toBe(true);
+  // The one-sample test of a column table has the plot too: each column minus the test value.
+  await page.locator('.nav-item').filter({ hasText: /One-sample test of Data 2/i }).first().click();
+  await page.getByRole('tab', { name: 'Estimation plot' }).click();
+  await expect(page.locator('figure.estimation-plot svg')).toContainText('minus test value', { timeout: 20000 });
+  // The paired test (the first of the two-group tests of this table) has the plot too: a line joins each pair.
+  await page.locator('.nav-item').filter({ hasText: /test of two groups of Data 2/i }).first().click();
+  await page.getByRole('tab', { name: 'Estimation plot' }).click();
+  await expect(page.locator('figure.estimation-plot svg line[stroke="#808080"]:not([stroke-dasharray])').first()).toBeVisible({ timeout: 20000 });
+  // Leaving the analysis and coming back keeps the tab it was left on.
+  await page.locator('.nav-item').filter({ hasText: /three or more groups of Data 2/ }).first().click();
+  await page.locator('.nav-item').filter({ hasText: /One-sample test of Data 2/i }).first().click();
+  await expect(page.getByRole('tab', { name: 'Estimation plot' })).toHaveAttribute('aria-selected', 'true');
+  // Back on the test of three groups, the plot is switched off in Options: the tab and its lines are gone, and so is the plot on the page.
+  await page.locator('.nav-item').filter({ hasText: /three or more groups of Data 2/ }).first().click();
+  await page.getByRole('tab', { name: 'Interpretation' }).click();
+  await page.getByRole('button', { name: 'Options…' }).click();
+  await page.getByRole('tab', { name: 'More' }).click();
+  await page.getByRole('checkbox', { name: /Estimation plot tab/ }).uncheck();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByRole('tab')).toHaveText(['Results', 'Interpretation', 'R input', 'R output'], { timeout: 20000 });
+  await expect(page.locator('.interpretation')).not.toContainText('Efron B.');
 });

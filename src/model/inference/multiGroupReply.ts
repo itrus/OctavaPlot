@@ -1,4 +1,5 @@
 import type { MultiGroupProcedure, PostHoc } from '../types';
+import { readEstimationList, type EstimationResult } from './estimation/estimationReply';
 import { need, num, readDescribed, readInterval, readLevene, readNum, readTestFields, readTestReply, ShapeError, str, strings, type Described, type LeveneResult, type RInterval, type RNum, type TestFields, type TestReply } from './rReply';
 import { isObj, type Obj } from '../../util/isObj';
 
@@ -42,6 +43,8 @@ export interface GroupsResult extends TestFields {
   groups: Described[];
   levene?: LeveneResult;
   postHoc?: PostHocResult;
+  /** Column table: each group against the first (the control), the difference of means with its BCa bootstrap interval (the estimation plot). */
+  estimation?: EstimationResult[];
 }
 
 export type MultiGroupReply = TestReply<MultiGroupProcedure, { level: number; normality: boolean; postHoc: PostHoc; variances: 'classic' | 'welch' }, GroupsResult>;
@@ -85,6 +88,7 @@ function readGroups(g: unknown, i: number): GroupsResult {
   };
   if (isObj(g.levene)) out.levene = readLevene(g.levene, `${at}.levene`);
   if (isObj(g.postHoc)) out.postHoc = readPostHoc(g.postHoc, `${at}.postHoc`);
+  if (g.estimation !== undefined) out.estimation = readEstimationList(g.estimation, `${at}.estimation`);
   return out;
 }
 

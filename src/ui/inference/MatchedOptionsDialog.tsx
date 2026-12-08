@@ -3,6 +3,7 @@ import { MATCHED_INFO, MCNEMAR_TEST_INFO } from '../../model/inference/matched';
 import type { MatchedProcedure, MatchedTest, MatchedTestKind, TableKind } from '../../model/types';
 import { Modal } from '../dialogs/DialogShell';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
+import { OptionTabs } from './OptionTabs';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
 
@@ -40,6 +41,11 @@ export function MatchedOptionsDialog({ test, level, display, tableName, tableKin
           In {tableName} each column is a condition and each row a subject; write 1 where the subject has the outcome and 0 where it does not. {procedure === 'mcnemar' ? 'The first two columns are compared.' : 'Every column with values is compared.'} A subject with a value missing under a condition is left out.
         </p>
       )}
+      <OptionTabs more={
+        <div className="test-options">
+          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
+        </div>
+      }>
       {counts ? <ProcedurePicker info={{ mcnemar: MATCHED_INFO.mcnemar }} value="mcnemar" onChange={setProcedure} /> : <ProcedurePicker info={MATCHED_INFO} value={procedure} onChange={setProcedure} />}
       <div className="test-options">
         {procedure === 'mcnemar' && (
@@ -53,8 +59,8 @@ export function MatchedOptionsDialog({ test, level, display, tableName, tableKin
             <LevelInput text={levelField.text} onChange={levelField.setText} />
           </>
         )}
-        <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
       </div>
+      </OptionTabs>
     </Modal>
   );
 }

@@ -2,6 +2,7 @@ import { type ChartStart, CHART_PX_MAX, CHART_PX_MIN, DEFAULT_CHART_HEIGHT_PX, D
 import type { DecimalSeparator, StarsConvention } from '../model/types';
 import { isPrecision, PRECISION_DEFAULT } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
+import { ESTIMATION_SEED_DEFAULT, isSeed } from '../model/inference/estimation/estimationReply';
 
 export type ExportFormat = 'png' | 'svg' | 'pdf';
 
@@ -32,6 +33,8 @@ export interface Settings {
   statsStars: StarsConvention;
   /** The significant digits of the numbers of an analysis calculated by R, as a new analysis starts with them. Each analysis can choose its own in its Options. */
   statsPrecision: number;
+  /** The random seed of the bootstrap of the estimation plot (a whole number from 1 to 2147483647). The same data and seed always give the same interval. */
+  estimationSeed: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -47,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   newGraphBackground: 'white',
   statsStars: 'three',
   statsPrecision: PRECISION_DEFAULT,
+  estimationSeed: ESTIMATION_SEED_DEFAULT,
 };
 
 /** What a new graph starts with, from the settings: its size and its page background. */
@@ -80,6 +84,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     defaultChartHeightPx: px(r.defaultChartHeightPx, d.defaultChartHeightPx),
     statsStars: isStarsConvention(r.statsStars) ? r.statsStars : d.statsStars,
     statsPrecision: isPrecision(r.statsPrecision) ? r.statsPrecision : d.statsPrecision,
+    estimationSeed: isSeed(r.estimationSeed) ? r.estimationSeed : d.estimationSeed,
     newGraphBackground: r.newGraphBackground === 'transparent' || r.newGraphBackground === 'white' ? r.newGraphBackground : d.newGraphBackground,
   };
 }

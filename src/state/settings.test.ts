@@ -17,7 +17,7 @@ describe('sanitizeSettings', () => {
 
   it('keeps valid values', () => {
     const s = sanitizeSettings({ autosave: false, newProjectSample: false, timestampExports: false, exportFormat: 'svg', defaultChartWidthPx: 800, defaultChartHeightPx: 500 });
-    expect(s).toEqual({ autosave: false, aboutAtStart: true, newProjectSample: false, timestampExports: false, exportFormat: 'svg', exportDpi: 300, decimalSeparator: 'auto', statsPrecision: 4, defaultChartWidthPx: 800, defaultChartHeightPx: 500, newGraphBackground: 'white', statsStars: 'three' });
+    expect(s).toEqual({ autosave: false, aboutAtStart: true, newProjectSample: false, timestampExports: false, exportFormat: 'svg', exportDpi: 300, decimalSeparator: 'auto', statsPrecision: 4, defaultChartWidthPx: 800, defaultChartHeightPx: 500, newGraphBackground: 'white', statsStars: 'three', estimationSeed: 2012 });
   });
 
   it('has the default significant digits of the numbers: 4; a value that is not a whole number from 2 to 10 takes it', () => {
@@ -90,6 +90,13 @@ describe('stored settings', () => {
   it('does not carry the old default chart size over from the earlier storage key', () => {
     fakeStorage({ 'octavaplot:settings:v1': JSON.stringify({ autosave: false, exportFormat: 'svg', defaultChartWidthPx: 1280, defaultChartHeightPx: 960 }) });
     expect(loadSettings()).toEqual({ ...DEFAULT_SETTINGS, autosave: false, exportFormat: 'svg' });
+  });
+
+  it('has the seed of the estimation plot: 2012; a value that is not a whole number from 1 to 2147483647 takes it', () => {
+    expect(DEFAULT_SETTINGS.estimationSeed).toBe(2012);
+    expect(sanitizeSettings({ estimationSeed: 77 }).estimationSeed).toBe(77);
+    for (const bad of [0, -1, 1.5, 2147483648, '5', null]) expect(sanitizeSettings({ estimationSeed: bad }).estimationSeed).toBe(2012);
+    expect(changedSettings({ ...DEFAULT_SETTINGS, estimationSeed: 5 })).toEqual({ estimationSeed: 5 });
   });
 });
 

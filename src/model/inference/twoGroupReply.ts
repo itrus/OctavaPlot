@@ -2,6 +2,8 @@ import type { TwoGroupProcedure } from '../types';
 import { need, readCommonOptions, readDescribed, readLevene, readNormality, readTestFields, readTestReply, ShapeError, str, type CommonOptions, type Described, type LeveneResult, type NormalityResult, type TestFields, type TestReply } from './rReply';
 import { isObj } from '../../util/isObj';
 
+import { readEstimationEntry, type EstimationResult } from './estimation/estimationReply';
+
 /** Reading the reply of R to a request of a test of two groups (protocol 1, scripts/plumber2.R), on the readers of rReply.ts. */
 
 export interface ComparisonResult extends TestFields {
@@ -14,6 +16,8 @@ export interface ComparisonResult extends TestFields {
   levene?: LeveneResult;
   /** Paired: the Shapiro-Wilk test of the differences (A - B), when asked for. */
   differences?: { normality?: NormalityResult };
+  /** Independent groups of a column table: the difference of means of B against A with its BCa bootstrap interval (the estimation plot). */
+  estimation?: EstimationResult;
 }
 
 export type TwoGroupReply = TestReply<TwoGroupProcedure, CommonOptions & { paired: boolean; variances: 'welch' | 'student' | 'levene'; hedges: boolean }, ComparisonResult>;
@@ -30,6 +34,7 @@ function readComparison(g: unknown, i: number): ComparisonResult {
   if (g.variances === 'welch' || g.variances === 'student') out.variances = g.variances;
   if (isObj(g.levene)) out.levene = readLevene(g.levene, `${at}.levene`);
   if (isObj(g.differences) && isObj(g.differences.normality)) out.differences = { normality: readNormality(g.differences.normality, `${at}.differences.normality`) };
+  if (g.estimation !== undefined) out.estimation = readEstimationEntry(g.estimation, `${at}.estimation`);
   return out;
 }
 

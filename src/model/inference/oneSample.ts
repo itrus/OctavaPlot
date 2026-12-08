@@ -63,11 +63,11 @@ export function oneSampleInput(source: DataTable): OneSampleInput {
 }
 
 /** The request of protocol 1. Columns without a value are not sent (there is nothing to test). */
-export function oneSampleRequest(test: OneSampleTest, level: number, input: OneSampleInput, normality: boolean, lognormality: boolean) {
+export function oneSampleRequest(test: OneSampleTest, level: number, input: OneSampleInput, normality: boolean, lognormality: boolean, estimationSeed: number | null = null) {
   return {
     protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { mu: test.mu, sides: test.sides, level, adjust: test.adjust, normality, lognormality },
+    options: { mu: test.mu, sides: test.sides, level, adjust: test.adjust, normality, lognormality, ...(estimationSeed !== null ? { estimation: true as const, seed: estimationSeed } : {}) },
     input: {
       design: 'one-sample',
       groups: input.columns.filter((c) => c.values.length > 0).map((c) => ({ id: c.id, values: c.values })),

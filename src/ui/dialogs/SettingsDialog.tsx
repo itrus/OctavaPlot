@@ -3,6 +3,7 @@ import { clearBrowserCopies } from '../../state/recovery/recovery';
 import { usePreferences, useRecovery } from '../../state/AppContext';
 import { EXPORT_DPI_CHOICES, type ExportDpi, type ExportFormat } from '../../state/settings';
 import { DialogWindow } from './DialogShell';
+import { SEED_MAX } from '../../model/inference/estimation/estimationReply';
 import { Check, Field, NumField, SelectInput, SubHeading } from '../inspector/common/controls';
 import type { DecimalSeparator, StarsConvention } from '../../model/types';
 import { STARS_CONVENTIONS, STARS_INFO } from '../../model/inference/display';
@@ -61,6 +62,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 onChange={(v) => updateSettings({ statsPrecision: Number(v) })}
               />
             </Field>
+            <NumField label="Estimation plot seed" step={1} slider={false} value={settings.estimationSeed} min={1} max={SEED_MAX} onCommit={(v) => updateSettings({ estimationSeed: Math.round(v) })} />
           </section>
 
           <section className="settings-group" aria-label="Graphs">

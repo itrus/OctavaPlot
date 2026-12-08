@@ -3,6 +3,8 @@ import { TWO_GROUP_INFO, TWO_GROUP_SIDES } from '../../model/inference/twoGroup'
 import type { TestSides, TwoGroupTest } from '../../model/types';
 import { Modal } from '../dialogs/DialogShell';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
+import { OptionTabs } from './OptionTabs';
+import { parseSeed, SeedField } from './SeedField';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
 
@@ -11,29 +13,46 @@ import { ProcedurePicker } from './ProcedurePicker';
  * confidence level; the groups are the first two columns of the table. Run applies them (Options… at the top opens this window
  * again), and the test runs in R with them; the view runs it again whenever they change.
  */
-export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped = false, onApply, onClose }: {
+export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped = false, seed, globalSeed, onApply, onClose }: {
+  /** The seed of the bootstrap of the Estimation plot in use, and the one of Settings (the start of every analysis). */
+  seed: number;
+  globalSeed: number;
   /** The table is a grouped table: the first two series are compared in each category. */
   grouped?: boolean;
   test: TwoGroupTest;
   level: number;
   tableName: string;
   display: DisplayChoice;
-  onApply: (test: TwoGroupTest, level: number, display: DisplayChoice) => void;
+  onApply: (test: TwoGroupTest, level: number, display: DisplayChoice, seed: number) => void;
   onClose: () => void;
 }) {
   const [procedure, setProcedure] = useState(test.procedure);
   const [paired, setPaired] = useState(test.paired);
   const [variances, setVariances] = useState(test.variances);
   const [hedges, setHedges] = useState(test.hedges);
+  const [estimation, setEstimation] = useState(test.estimation !== false);
   const [sides, setSides] = useState(test.sides);
   const [holm, setHolm] = useState(test.adjust === 'holm');
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
-  const apply = () => chosenLevel !== null && onApply({ procedure, paired, variances, hedges, sides, adjust: grouped && holm ? 'holm' : 'none' }, chosenLevel, shown);
+  const [seedText, setSeedText] = useState(String(seed));
+  const chosenSeed = parseSeed(seedText);
+  const apply = () => chosenLevel !== null && chosenSeed !== null && onApply({ procedure, paired, variances, hedges, sides, adjust: grouped && holm ? 'holm' : 'none', ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
   return (
-    <Modal title="Test of two groups" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null}>
+    <Modal title="Test of two groups" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null || chosenSeed === null}>
       <p className="muted">{grouped ? `In each category of ${tableName} the first two series are compared, the first minus the second, with their replicates as the values; each value must be an independent unit (or, for paired groups, replicate by replicate).` : `The first two columns of ${tableName} are compared, the first minus the second; each value must be an independent unit (or, for paired groups, a row is one pair).`}</p>
+      <OptionTabs more={
+        <div className="test-options">
+          {!grouped && (
+          <label className="choice-label">
+            <input type="checkbox" checked={estimation} onChange={(e) => setEstimation(e.target.checked)} /> Estimation plot tab (difference of means, or of the pairs, with a BCa bootstrap interval)
+          </label>
+        )}
+          <SeedField text={seedText} onChange={setSeedText} global={globalSeed} />
+          <DisplayOptions value={shown} onChange={setShown} />
+        </div>
+      }>
       <ProcedurePicker info={TWO_GROUP_INFO} value={procedure} onChange={setProcedure} />
       <div className="test-options">
         <label className="choice-label">
@@ -69,8 +88,8 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped
           </select>
         </label>
         <LevelInput text={levelField.text} onChange={levelField.setText} />
-        <DisplayOptions value={shown} onChange={setShown} />
       </div>
+      </OptionTabs>
     </Modal>
   );
 }

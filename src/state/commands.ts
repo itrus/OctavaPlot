@@ -1184,7 +1184,7 @@ export const setLayoutPanel = (id: Id, slot: number, chartId: Id | null): Comman
 export const setLayoutResult = (id: Id, slot: number, resultId: Id, analysisId: Id, part: ResultPart, title: string): Command => (p) =>
   mapLayout(p, id, (l) => {
     const analysis = (p.analyses ?? []).find((a) => a.id === analysisId);
-    if (!analysis || !hasResultTexts(analysis.kind) || slot < 0 || slot >= l.panels.length || (l.results ?? []).some((r) => r.id === resultId)) return l;
+    if (!analysis || !hasResultTexts(analysis.kind) || (part === 'plot' && analysis.kind !== 'twogroup' && analysis.kind !== 'multigroup' && analysis.kind !== 'onesample') || slot < 0 || slot >= l.panels.length || (l.results ?? []).some((r) => r.id === resultId)) return l;
     const panels = [...l.panels];
     panels[slot] = resultId;
     return pruneResults({ ...l, panels, results: [...(l.results ?? []), { id: resultId, analysisId, part, title: title.slice(0, 200), fontSizePt: RESULT_PT_DEFAULT }] });

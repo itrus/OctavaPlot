@@ -35,6 +35,7 @@ import { Check, ColorInput, Field, NumField, Section, SelectInput, TextInput } f
 
 /** Marks a choice in a panel's list that is an analysis to put there (a graph's or a held table's value is its own ID). */
 const ANALYSIS_PREFIX = 'analysis:';
+const PLOT_PREFIX = 'plot:';
 
 /** A position on the page as a fraction, kept on the page (a text must stay grabbable) and rounded to a thousandth. */
 const clampFrac = (v: number) => Math.min(0.98, Math.max(0, Math.round(v * 1000) / 1000));
@@ -586,10 +587,14 @@ function LayoutPage({ layout }: { layout: Layout }) {
                     { value: '', label: '(empty)' },
                     ...project.charts.map((c) => ({ value: c.id, label: c.name })),
                     ...analysesOf(project).map((x) => ({ value: ANALYSIS_PREFIX + x.id, label: `Analysis: ${x.name}` })),
+                    ...analysesOf(project).filter((x) => (x.kind === 'twogroup' || x.kind === 'multigroup' || x.kind === 'onesample') && project.dataTables.find((t) => t.id === x.dataTableId)?.kind === 'column').map((x) => ({ value: PLOT_PREFIX + x.id, label: `Estimation plot: ${x.name}` })),
                     ...(layout.results ?? []).filter((r) => r.id === id).map((r) => ({ value: r.id, label: `Analysis: ${analysesOf(project).find((x) => x.id === r.analysisId)?.name ?? 'missing'}${r.part === 'table' ? '' : ` (${RESULT_PARTS.find((p) => p.part === r.part)?.label ?? r.part})`}` })),
                   ]}
                   onChange={(v) => {
-                    if (v.startsWith(ANALYSIS_PREFIX)) {
+                    if (v.startsWith(PLOT_PREFIX)) {
+                      const chosen = analysesOf(project).find((x) => x.id === v.slice(PLOT_PREFIX.length));
+                      if (chosen) run('Estimation plot in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'plot', `Estimation plot`));
+                    } else if (v.startsWith(ANALYSIS_PREFIX)) {
                       const chosen = analysesOf(project).find((x) => x.id === v.slice(ANALYSIS_PREFIX.length));
                       if (chosen) run('Analysis table in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'table', chosen.name));
                     } else run('Graph in panel', setLayoutPanel(layout.id, i, v === '' ? null : v));

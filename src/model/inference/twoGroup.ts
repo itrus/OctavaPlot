@@ -130,12 +130,12 @@ export function twoGroupComparisons(input: TwoGroupInput, test: Pick<TwoGroupTes
 }
 
 /** The request of protocol 1 (null when there is no comparison to make); the server accepts several comparisons, the browser sends one. */
-export function twoGroupRequest(test: TwoGroupTest, level: number, comparisons: TwoGroupComparison[], normality: boolean, lognormality: boolean) {
+export function twoGroupRequest(test: TwoGroupTest, level: number, comparisons: TwoGroupComparison[], normality: boolean, lognormality: boolean, estimationSeed: number | null = null) {
   if (comparisons.length === 0) return null;
   return {
     protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { sides: test.sides, level, normality, lognormality, paired: test.paired, variances: test.variances, hedges: test.hedges, ...(test.adjust === 'holm' ? { adjust: 'holm' as const } : {}) },
+    options: { sides: test.sides, level, normality, lognormality, paired: test.paired, variances: test.variances, hedges: test.hedges, ...(estimationSeed !== null ? { estimation: true as const, seed: estimationSeed } : {}), ...(test.adjust === 'holm' ? { adjust: 'holm' as const } : {}) },
     input: {
       design: 'two-group',
       comparisons: comparisons.map((c) => ({ id: c.id, a: { id: c.a.id, values: c.a.values }, b: { id: c.b.id, values: c.b.values } })),

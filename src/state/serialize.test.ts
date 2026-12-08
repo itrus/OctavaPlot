@@ -402,6 +402,12 @@ describe('tests of two groups in the file', () => {
     expect(parseProject(stringifyProject(withTest())).analyses?.[0].twoGroup).toBeUndefined();
   });
 
+  it('keep the Estimation plot switched off, and write nothing when it is on', () => {
+    const off = withTest({ ...T, estimation: false });
+    expect(parseProject(stringifyProject(off)).analyses?.[0].twoGroup?.estimation).toBe(false);
+    expect(stringifyProject(withTest(T))).not.toContain('estimation');
+  });
+
   it('reset a setting that cannot be read, with a note, and refuse a test of two groups of a table that is not a column table', () => {
     const env: Any = JSON.parse(stringifyProject(withTest(T)));
     env.project.analyses[0].twoGroup.paired = 'yes';
@@ -541,5 +547,15 @@ describe('matched binary outcome analyses in the file', () => {
     const xy: Any = JSON.parse(stringifyProject(addDataTable('xy', 'xy', { sample: true })(withTest(T))));
     xy.project.analyses[0].dataTableId = 'xy';
     expect(() => parseProject(JSON.stringify(xy))).toThrow(/column table/);
+  });
+});
+
+describe('an estimation plot analysis of a development build', () => {
+  it('is dropped with a note instead of making the file unreadable', () => {
+    const env: Any = JSON.parse(stringifyProject(createExampleProject()));
+    env.project.analyses = [{ id: 'old', name: 'Estimation plot of Data 1', kind: 'estimation', dataTableId: env.project.dataTables[0].id, level: 0.95 }];
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses ?? []).toHaveLength(0);
+    expect(notes.join(' ')).toMatch(/estimation plot analysis, which is now a tab/);
   });
 });

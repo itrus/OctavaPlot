@@ -983,6 +983,8 @@ export interface OneSampleTest {
   sides: TestSides;
   /** Holm's adjustment of the p-values over the columns tested, or none. */
   adjust: 'none' | 'holm';
+  /** The Estimation plot tab (column tables): on unless false. */
+  estimation?: boolean;
 }
 
 /** The procedures of a test of two groups: the t test (about the means) and the Wilcoxon test (rank-sum, or signed-rank when paired). */
@@ -1008,6 +1010,8 @@ export interface TwoGroupTest {
   sides: TestSides;
   /** A grouped table has a comparison for each category: Holm's adjustment of the p-values over the categories, or none. Absent = none. */
   adjust?: 'none' | 'holm';
+  /** The Estimation plot tab (independent groups of a column table): on unless false. */
+  estimation?: boolean;
 }
 
 /** The coefficients of a correlation: Pearson's r (linear), Spearman's rho and Kendall's tau (ranks). */
@@ -1075,6 +1079,8 @@ export interface MultiGroupTest {
   variances: 'classic' | 'welch';
   /** The post-test of every pair of groups, one the procedure allows (see MULTI_GROUP_INFO). */
   postHoc: PostHoc;
+  /** The Estimation plot tab (a column table): on unless false. */
+  estimation?: boolean;
 }
 
 /**
@@ -1170,8 +1176,8 @@ export interface LayoutLegend {
   hideGraphLegends: boolean;
 }
 
-/** The parts of an analysis that a panel of a page can show: its table, its Interpretation, the R input and the R output. */
-export type ResultPart = 'table' | 'interpretation' | 'rinput' | 'routput';
+/** The parts of an analysis that a panel of a page can show: its table, its Interpretation, the R input, the R output and, for a test of groups of a column table, the estimation plot. */
+export type ResultPart = 'table' | 'interpretation' | 'rinput' | 'routput' | 'plot';
 
 /** A part of an analysis on a page (a live link: the text follows the analysis). Its text is shrunk to fit the panel, from `fontSizePt` down. */
 export interface LayoutResult {

@@ -3,6 +3,7 @@ import { CORRELATION_INFO, CORRELATION_SIDES } from '../../model/inference/corre
 import type { CorrelationTest, TableKind, TestSides } from '../../model/types';
 import { Modal } from '../dialogs/DialogShell';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
+import { OptionTabs } from './OptionTabs';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
 
@@ -35,6 +36,11 @@ export function CorrelationOptionsDialog({ test, level, display, tableName, tabl
       ) : (
         <p className="muted">Every {tableKind === 'column' ? 'column' : 'variable'} of {tableName} is correlated with every other, on the rows where both have a value; a series with replicates is one value in each row, their mean.</p>
       )}
+      <OptionTabs more={
+        <div className="test-options">
+          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
+        </div>
+      }>
       <ProcedurePicker info={CORRELATION_INFO} value={method} onChange={setMethod} />
       <div className="test-options">
         {tableKind === 'xy' && (
@@ -57,8 +63,8 @@ export function CorrelationOptionsDialog({ test, level, display, tableName, tabl
         <label className="choice-label">
           <input type="checkbox" checked={holm} onChange={(e) => setHolm(e.target.checked)} /> Adjust the p-values for several {pairs === 'xy' && tableKind === 'xy' ? 'Y series' : 'pairs'} (Holm)
         </label>
-        <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
       </div>
+      </OptionTabs>
     </Modal>
   );
 }

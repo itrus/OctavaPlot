@@ -12,6 +12,10 @@ import { shortcutOf, type ShortcutAction, isTextEntryTarget } from './ui/compone
 import { ShortcutsDialog } from './ui/dialogs/ShortcutsDialog';
 import { setProjectName } from './state/commands';
 import { InfoDialog } from './ui/dialogs/InfoDialog';
+import { ImportPrismDialog } from './ui/dialogs/ImportPrismDialog';
+import { addImportedTables } from './state/prism/addTables';
+import { PRISM_ACCEPT, readPrismFile } from './state/prism/prismImport';
+import type { PrismImport } from './state/prism/toTables';
 import { SettingsDialog } from './ui/dialogs/SettingsDialog';
 import { RecoveryDialog } from './ui/dialogs/RecoveryDialog';
 import type { Project } from './model/types';
@@ -51,7 +55,7 @@ function PanelIcon({ side }: { side: 'left' | 'right' }) {
 
 function Shell() {
   const { project, replaceProject, newProject, hasUnsavedChanges, markSaved } = useProject();
-  const { view, inspectorNav, navigateInspector } = useNavigation();
+  const { view, setView, inspectorNav, navigateInspector } = useNavigation();
   const { run, setStatus } = useCommands();
   const { undo, redo, canUndo, canRedo } = useHistory();
   const { status } = useStatus();
@@ -62,6 +66,7 @@ function Shell() {
   const { layoutZoom, setLayoutZoom } = useLayoutViewport();
   const { settings } = usePreferences();
   const fileRef = useRef<HTMLInputElement>(null);
+  const prismFileRef = useRef<HTMLInputElement>(null);
   // Panels are only hidden (never unmounted), so their selections and edits survive a collapse.
   const [navOpen, setNavOpen] = useState(true);
   // The logo and app name row can be folded away; the choice is remembered in this browser.
@@ -122,6 +127,8 @@ function Shell() {
   // What was reset when the last file was opened: all of it, with the paths, is behind the Details button.
   const [repairs, setRepairs] = useState<{ file: string; notes: string[] } | null>(null);
   const [repairsOpen, setRepairsOpen] = useState(false);
+  // A Prism file that was read and is waiting for the choice of its tables (the dialog is open while this is set).
+  const [prismImport, setPrismImport] = useState<PrismImport | null>(null);
   // Clicking a chart element brings up its settings, even when the inspector was collapsed.
   useEffect(() => {
     if (inspectorNav.n > 0) setInspectorOpen(true);
@@ -228,6 +235,19 @@ function Shell() {
     }
   };
 
+  // Import from Prism: the file is read, the dialog lists its tables, and the ones chosen are added as one undo step. The project is not touched
+  // until then, so there is nothing to discard and nothing to ask; a later pick replaces an earlier one that is still being read.
+  const prismToken = useRef(0);
+  const importPrismFile = async (file: File) => {
+    const token = ++prismToken.current;
+    try {
+      const result = await readPrismFile(file);
+      if (token === prismToken.current) setPrismImport(result);
+    } catch (err) {
+      if (token === prismToken.current) setStatus(`${file.name} was not imported. ${err instanceof Error ? err.message : String(err)} The project was not changed.`);
+    }
+  };
+
   const table = view.kind === 'table' ? project.dataTables.find((t) => t.id === view.id) : undefined;
   const chart = view.kind === 'chart' ? project.charts.find((c) => c.id === view.id) : undefined;
   // A graph and a page layout have an inspector, the right panel (a layout draws its own, into this one's place: see LayoutView).
@@ -270,6 +290,7 @@ function Shell() {
       openBase.current = projectRef.current;
       fileRef.current?.click();
     },
+    importPrism: () => prismFileRef.current?.click(),
     saveProject: () => void saveProject(),
     undo,
     redo,
@@ -336,6 +357,17 @@ function Shell() {
             const f = e.target.files?.[0];
             e.target.value = '';
             if (f) void openProject(f);
+          }}
+        />
+        <input
+          ref={prismFileRef}
+          type="file"
+          accept={PRISM_ACCEPT}
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void importPrismFile(f);
           }}
         />
       </MenuBar>
@@ -412,6 +444,19 @@ function Shell() {
         </button>
       </footer>
       {infoOpen && <InfoDialog onClose={() => setInfoOpen(false)} />}
+      {prismImport && (
+        <ImportPrismDialog
+          result={prismImport}
+          onClose={() => setPrismImport(null)}
+          onImport={(items) => {
+            const { command, ids } = addImportedTables(items);
+            run(items.length === 1 ? 'Import a table from Prism' : 'Import tables from Prism', command);
+            setView({ kind: 'table', id: ids[0] });
+            setStatus(`Imported ${items.length} table${items.length === 1 ? '' : 's'} from ${prismImport.source}.`);
+            setPrismImport(null);
+          }}
+        />
+      )}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       {repairsOpen && repairs && <RepairNotesDialog fileName={repairs.file} notes={repairs.notes} onClose={() => setRepairsOpen(false)} />}
       {recoveryConflict && <RecoveryConflictBanner onKeep={keepThisTab} onLoad={() => window.confirm(LOAD_OTHER_TAB_WARNING) && loadOtherTab()} onSave={() => void saveProject()} />}

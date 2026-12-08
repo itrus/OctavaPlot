@@ -1,13 +1,16 @@
+import { estimationNotes, estimationOutput, withEstimation } from '../../model/inference/estimation/estimationText';
+import { seedOf, type EstimationData } from '../../model/inference/estimation/estimationReply';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { twoGroupComparisons, twoGroupHeading, twoGroupInput, twoGroupRequest, twoGroupTestOf } from '../../model/inference/twoGroup';
 import { readTwoGroupReply } from '../../model/inference/twoGroupReply';
 import { twoGroupInterpretation, twoGroupNotes, twoGroupSheet, type TwoGroupLeft } from '../../model/inference/twoGroupText';
-import { twoGroupRScript } from '../../model/inference/rScript';
+import { estimationRScript, twoGroupRScript } from '../../model/inference/rScript';
 import { composeCommands, patchAnalysis, setTwoGroupTest } from '../../state/commands';
 import { displayPatch } from '../../model/inference/display';
 import { TwoGroupOptionsDialog } from './TwoGroupOptionsDialog';
+import { useAnalysisSeed } from './SeedField';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
@@ -19,6 +22,7 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
  */
 export function TwoGroupView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, normality, lognormality, convention, precision } = useAnalysisBase(analysisId);
+  const [seed, chooseOwnSeed] = useAnalysisSeed(analysisId, settings.estimationSeed);
   const test = analysis ? twoGroupTestOf(analysis) : null;
 
   const input = useMemo(() => (table ? twoGroupInput(table) : null), [table]);
@@ -28,8 +32,8 @@ export function TwoGroupView({ analysisId, onContent }: { analysisId: string; on
     [input, test?.paired],
   );
   const request = useMemo(
-    () => (configured && test && analysis ? twoGroupRequest(test, analysis.level, comparisons, normality, lognormality) : null),
-    [configured, test?.procedure, test?.paired, test?.variances, test?.hedges, test?.sides, test?.adjust, analysis?.level, normality, lognormality, comparisons],
+    () => (configured && test && analysis ? twoGroupRequest(test, analysis.level, comparisons, normality, lognormality, table?.kind === 'column' && test.estimation !== false ? seed : null) : null),
+    [configured, test?.procedure, test?.paired, test?.variances, test?.hedges, test?.sides, test?.adjust, analysis?.level, normality, lognormality, comparisons, table?.kind, test?.estimation, seed],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readTwoGroupReply(r.shown)), [r.shown]);
@@ -38,14 +42,23 @@ export function TwoGroupView({ analysisId, onContent }: { analysisId: string; on
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !test) return null;
     const reply = read.reply;
-    const rInput = request && table ? twoGroupRScript(request, labels, table.name) : '';
+    // Independent groups of a column table: the second against the first, the estimation plot.
+    const est = reply.results.flatMap((g) => (g.estimation ? [g.estimation] : []));
+    const pair = comparisons.length === 1 && est.length === 1 ? comparisons[0] : undefined;
+    const data: EstimationData | undefined = pair ? { groups: [pair.a, pair.b].map((c) => ({ id: c.id, label: c.label, values: c.values })), results: est, ...(reply.options.paired ? { paired: true } : {}) } : undefined;
+    const testScript = request && table ? twoGroupRScript(request, labels, table.name) : '';
+    const rInput = data && table ? `${testScript}
+${estimationRScript(data.groups, reply.options.level, labels, table.name, undefined, reply.options.paired, seedOf(est))}` : testScript;
+    const estimationOut = estimationOutput(est, labels);
     return {
       sheet: twoGroupSheet(reply, labels, left, convention, precision),
-      interpretation: twoGroupInterpretation(reply, labels, twoGroupHeading({ procedure: reply.procedure, paired: reply.options.paired, variances: reply.options.variances }), precision),
+      interpretation: withEstimation(twoGroupInterpretation(reply, labels, twoGroupHeading({ procedure: reply.procedure, paired: reply.options.paired, variances: reply.options.variances }), precision), est, labels, precision),
+      estimation: data,
       rInput,
-      rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.a.id] ?? g.a.id} vs ${labels[g.b.id] ?? g.b.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
+      rOutput: withSoftware([(reply.results.map((g) => `# ${labels[g.a.id] ?? g.a.id} vs ${labels[g.b.id] ?? g.b.id}\n${g.output.trim()}`).join('\n\n')), estimationOut].filter((t) => t !== '').join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not test any comparison. The notes below say why.' : undefined,
       notes: [
+        ...estimationNotes(est, labels).map((n) => ({ ...n, id: `estimation:${n.id}` })),
         ...(input?.unusedNote ? [{ id: 'unused', label: table?.kind === 'grouped' ? 'Series' : 'Columns', text: input.unusedNote }] : []),
         ...reply.results.flatMap((g) => twoGroupNotes(g).map((text) => ({ id: g.id, label: `${labels[g.a.id] ?? g.a.id} vs ${labels[g.b.id] ?? g.b.id}`, text }))),
       ],
@@ -73,9 +86,12 @@ export function TwoGroupView({ analysisId, onContent }: { analysisId: string; on
             grouped={table.kind === 'grouped'}
             test={test}
             level={analysis.level}
+            seed={seed}
+            globalSeed={settings.estimationSeed}
             display={{ normality, lognormality, stars: convention, precision }}
             tableName={table.name}
-            onApply={(next, level, display) => {
+            onApply={(next, level, display, chosenSeed) => {
+              chooseOwnSeed(chosenSeed);
               run('Test options', composeCommands(setTwoGroupTest(analysis.id, next, level), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
               setOptionsOpen(false);
             }}
