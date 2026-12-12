@@ -81,7 +81,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   const copy = async () => {
     if (!content) return;
     const [text, done] =
-      tab === 'plot' ? [estimationPlot(content.estimation?.groups ?? [], content.estimation?.results ?? [], '', content.estimation?.reference)?.svg ?? '', 'The plot was copied to the clipboard as SVG text.']
+      tab === 'plot' ? [estimationPlot(content.estimation?.groups ?? [], content.estimation?.results ?? [], '', content.estimation?.reference, content.estimation?.ranked)?.svg ?? '', 'The plot was copied to the clipboard as SVG text.']
       : tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
       : tab === 'input' ? [content.rInput, 'The R script was copied to the clipboard.']
       : tab === 'output' ? [content.rOutput, 'What R printed was copied to the clipboard.']

@@ -19,6 +19,7 @@ export const DEFAULT_TWO_GROUP_TEST: TwoGroupTest = { procedure: 'two_sample_t',
 /** The procedures, with the rstatix function that runs each (it calls R's own stats function). */
 export const TWO_GROUP_INFO: Record<TwoGroupProcedure, { label: string; about: string; rstatix: string; stats: string }> = {
   two_sample_t: { label: 't test (means)', about: 'Whether the means of the two groups differ (Welch\'s test, Student\'s, or the one Levene\'s test chooses; with Cohen\'s d or Hedges\' g and its interval)', rstatix: 't_test', stats: 't.test' },
+  paired_sign_test: { label: 'Sign test (paired)', about: 'Whether the median of the differences of the pairs is 0, from how many pairs have the first value above the second (an exact binomial test; paired values only; pairs with no difference are left out)', rstatix: 'sign_test', stats: 'binom.test' },
   two_sample_wilcoxon: { label: 'Wilcoxon (Mann-Whitney) test', about: 'Whether the locations of the two groups differ (rank-sum test; signed-rank test of the differences when paired)', rstatix: 'wilcox_test', stats: 'wilcox.test' },
 };
 
@@ -27,6 +28,7 @@ export const twoGroupTestOf = (analysis: Pick<Analysis, 'twoGroup'>): TwoGroupTe
 
 /** The name of the test as a heading: "Welch's t test", "Paired t test", "Wilcoxon rank-sum (Mann-Whitney) test"... */
 export function twoGroupHeading(test: Pick<TwoGroupTest, 'procedure' | 'paired' | 'variances'>): string {
+  if (test.procedure === 'paired_sign_test') return 'Sign test of the differences of the pairs';
   if (test.procedure === 'two_sample_t') return test.paired ? 'Paired t test' : test.variances === 'student' ? "Student's t test" : test.variances === 'levene' ? "Welch's or Student's t test (chosen by Levene's test)" : "Welch's t test";
   return test.paired ? 'Wilcoxon signed-rank test of the differences' : 'Wilcoxon rank-sum (Mann-Whitney) test';
 }

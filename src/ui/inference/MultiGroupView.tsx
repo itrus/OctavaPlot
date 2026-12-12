@@ -1,5 +1,5 @@
 import { estimationNotes, estimationOutput, withEstimation } from '../../model/inference/estimation/estimationText';
-import { seedOf, type EstimationData } from '../../model/inference/estimation/estimationReply';
+import { seedOf, withRanks, type EstimationData } from '../../model/inference/estimation/estimationReply';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
@@ -47,12 +47,12 @@ export function MultiGroupView({ analysisId, onContent }: { analysisId: string; 
     const data: EstimationData | undefined = input && est.length > 0 ? { groups: input.columns.map((c) => ({ id: c.id, label: c.label, values: c.values })), results: est } : undefined;
     const testScript = request && table ? multiGroupRScript(request, labels, table.name, familyLabels) : '';
     const rInput = data && table ? `${testScript}
-${estimationRScript(data.groups, reply.options.level, labels, table.name, undefined, false, seedOf(est))}` : testScript;
+${estimationRScript(data.groups, reply.options.level, labels, table.name, undefined, false, seedOf(est), est.find((g) => g.ranked)?.ranked)}` : testScript;
     const estimationOut = estimationOutput(est, labels);
     return {
       sheet: multiGroupSheet(reply, labels, left, convention, precision, familyLabels),
       interpretation: withEstimation(multiGroupInterpretation(reply, labels, multiGroupHeading({ procedure: reply.procedure, variances: reply.options.variances }), precision, familyLabels), est, labels, precision),
-      estimation: data,
+      estimation: data && withRanks(data),
       rInput,
       rOutput: withSoftware([(grouped ? reply.results.map((g) => `# ${familyLabels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n') : (result?.output ?? '')), estimationOut].filter((t) => t !== '').join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not test these groups. The notes below say why.' : undefined,

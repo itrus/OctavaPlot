@@ -250,7 +250,7 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
         sep,
         item('New analysis…', () => { c.setNavOpen(true); fireCommand('new-analysis'); }, { title: 'Choose the analysis and the table' }),
         item('Make graph from regression', () => fireCommand('make-graph'), { hidden: analysis?.kind !== 'regression' }),
-        item('Options…', () => fireCommand('analysis-options'), { hidden: analysis?.kind !== 'onesample' && analysis?.kind !== 'twogroup' && analysis?.kind !== 'multigroup' && analysis?.kind !== 'correlation' && analysis?.kind !== 'contingency' && analysis?.kind !== 'matched' && analysis?.kind !== 'descriptive', title: 'The options of this analysis (it runs again with them)' }),
+        item('Options…', () => fireCommand('analysis-options'), { hidden: analysis?.kind !== 'onesample' && analysis?.kind !== 'twogroup' && analysis?.kind !== 'multigroup' && analysis?.kind !== 'correlation' && analysis?.kind !== 'contingency' && analysis?.kind !== 'matched' && analysis?.kind !== 'logrank' && analysis?.kind !== 'repeated' && analysis?.kind !== 'assumptions' && analysis?.kind !== 'twoway' && analysis?.kind !== 'descriptive', title: 'The options of this analysis (it runs again with them)' }),
       ],
     },
     { label: 'Format', entries: formatEntries, disabled: formatEntries.length === 0, title: 'Nothing to format here: open a table, a graph or a layout' },

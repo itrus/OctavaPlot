@@ -162,7 +162,7 @@ function interpretationOfOne(reply: MultiGroupReply, labels: Labels, heading: st
   const ph = g?.postHoc;
   const pairItems: Rich[] = !ph || ph.unavailable ? [] : ph.comparisons.map((p) => {
     const significant = p.p.adjusted.value <= ALPHA;
-    const diffName = ph.method === 'dunn' ? 'mean rank difference' : 'mean difference';
+    const diffName = ph.method === 'dunn' || ph.method === 'conover' ? 'mean rank difference' : 'mean difference';
     const parts = [
       `${diffName} = ${F(p.estimate?.value ?? NaN)}`,
       ...(p.interval ? [`${pct(ph.level ?? level)} CI [${F(p.interval[0].value)}, ${F(p.interval[1].value)}]`] : []),
@@ -189,8 +189,9 @@ function interpretationOfOne(reply: MultiGroupReply, labels: Labels, heading: st
       games_howell: `the differences of the means (second group minus first) with ${pct(ph.level ?? level)} confidence intervals and p-values adjusted for the ${ph.comparisons.length} comparisons (studentized range distribution with Welch's degrees of freedom, which does not assume equal variances)`,
       pairwise_t: `pairwise t tests that use the pooled standard deviation of all the groups, with Holm-adjusted p-values (the differences are of the means, second group minus first)`,
       dunn: `Dunn's rank-sum comparisons (z; the differences are of the mean ranks, second group minus first) with Holm-adjusted p-values`,
+      conover: `Conover-Iman comparisons of the pooled ranks (t on N - k degrees of freedom, with the rank variance of the Kruskal-Wallis test; the differences are of the mean ranks, second group minus first) with Holm-adjusted p-values`,
     };
-    const test: Record<string, string> = { tukey: "Tukey's honest significant difference test", games_howell: 'the Games-Howell test', pairwise_t: 'pairwise t tests', dunn: "Dunn's test" };
+    const test: Record<string, string> = { tukey: "Tukey's honest significant difference test", games_howell: 'the Games-Howell test', pairwise_t: 'pairwise t tests', dunn: "Dunn's test", conover: 'the Conover-Iman test' };
     methods.push(r`Every pair of groups was then compared by ${b(test[ph.method] ?? ph.label)}: ${how[ph.method] ?? ''}. The post-test was run whether or not the overall test was significant.`);
   }
   return buildInterpretation({

@@ -5,7 +5,7 @@ import { oneSampleInput, oneSampleRequest, oneSampleTestOf } from '../../model/i
 import { readOneSampleReply } from '../../model/inference/oneSampleReply';
 import { interpretation, notesOf, oneSampleSheet } from '../../model/inference/oneSampleText';
 import { estimationNotes, estimationOutput, withEstimation } from '../../model/inference/estimation/estimationText';
-import { seedOf, type EstimationData } from '../../model/inference/estimation/estimationReply';
+import { seedOf, withRanks, type EstimationData } from '../../model/inference/estimation/estimationReply';
 import { estimationRScript, oneSampleRScript } from '../../model/inference/rScript';
 import { composeCommands, patchAnalysis, setOneSampleTest } from '../../state/commands';
 import { displayPatch } from '../../model/inference/display';
@@ -29,7 +29,7 @@ export function OneSampleView({ analysisId, onContent }: { analysisId: string; o
   const input = useMemo(() => (table ? oneSampleInput(table) : null), [table]);
   // The options are compared by value: oneSampleTestOf makes a new object at each render.
   const request = useMemo(
-    () => (configured && test && input && !input.refusal && analysis ? oneSampleRequest(test, analysis.level, input, normality, lognormality, table?.kind === 'column' && test.estimation !== false ? seed : null) : null),
+    () => (configured && test && input && !input.refusal && analysis ? oneSampleRequest(test, analysis.level, input, normality, lognormality, table?.kind === 'column' && test.estimation !== false && test.procedure !== 'sign_test' ? seed : null) : null),
     [configured, test?.procedure, test?.mu, test?.sides, test?.adjust, test?.estimation, seed, analysis?.level, normality, lognormality, input, table?.kind],
   );
   const r = useStoredRun(analysis, request);
@@ -42,11 +42,11 @@ export function OneSampleView({ analysisId, onContent }: { analysisId: string; o
     const est = reply.results.flatMap((g) => (g.estimation ? [g.estimation] : []));
     const data: EstimationData | undefined = est.length > 0 && input ? { groups: input.columns.filter((c) => est.some((e) => e.group.id === c.id)).map((c) => ({ id: c.id, label: c.label, values: c.values })), results: est, reference: reply.options.mu } : undefined;
     const testScript = request && table ? oneSampleRScript(request, labels, table.name) : '';
-    const rInput = data && table ? `${testScript}\n${estimationRScript(data.groups, reply.options.level, labels, table.name, reply.options.mu, false, seedOf(est))}` : testScript;
+    const rInput = data && table ? `${testScript}\n${estimationRScript(data.groups, reply.options.level, labels, table.name, reply.options.mu, false, seedOf(est), est.find((g) => g.ranked)?.ranked)}` : testScript;
     return {
       sheet: oneSampleSheet(reply, labels, counts, convention, precision),
       interpretation: withEstimation(interpretation(reply, labels, precision), est, labels, precision),
-      estimation: data,
+      estimation: data && withRanks(data),
       rInput,
       rOutput: withSoftware([reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), estimationOutput(est, labels)].filter((x) => x !== '').join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not test any column. The notes below say why.' : undefined,

@@ -8,6 +8,10 @@ import { ContingencyView } from './ContingencyView';
 import { CorrelationView } from './CorrelationView';
 import { DescriptiveView } from './DescriptiveView';
 import { MatchedView } from './MatchedView';
+import { LogRankView } from './LogRankView';
+import { RepeatedView } from './RepeatedView';
+import { AssumptionsView } from './AssumptionsView';
+import { TwoWayView } from './TwoWayView';
 import { MultiGroupView } from './MultiGroupView';
 import { OneSampleView } from './OneSampleView';
 import { RegressionView } from './RegressionView';
@@ -34,6 +38,14 @@ function probeOf(analysis: Analysis, out: ContentOut) {
       return <ContingencyView {...props} />;
     case 'matched':
       return <MatchedView {...props} />;
+    case 'logrank':
+      return <LogRankView {...props} />;
+    case 'repeated':
+      return <RepeatedView {...props} />;
+    case 'assumptions':
+      return <AssumptionsView {...props} />;
+    case 'twoway':
+      return <TwoWayView {...props} />;
     default:
       return null;
   }

@@ -28,7 +28,7 @@ import type { TimeColumn } from '../util/timeColumn';
 import { followThresholds, sanitizeVolcano, withVolcanoLines } from '../model/options/volcanoOptions';
 import { LABEL_STYLE_KEYS, clearGroupKeys, clearObjectKeys, groupObjectIds, patchAllGroups, patchGroup, patchObject, resetGroupStyle, dataLayer } from '../model/graph/style';
 import { highlightOf } from '../model/project/highlight';
-import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
+import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, RepeatedTest, AssumptionsTest, TwoWayTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
 
 /** A command is a pure project -> project function; the history reducer applies it. */
 export type Command = (p: Project) => Project;
@@ -808,6 +808,38 @@ export const setMultiGroupTest = (id: Id, test: MultiGroupTest, level: number): 
  */
 export const setAnalysisResult = (id: Id, result: StoredResult): Command => (p) =>
   mapAnalysis(p, id, (a) => ((a.result?.key === result.key && a.result.reply === result.reply) ? a : { ...a, result }));
+
+/** The settings of a two-way ANOVA, from its settings window: the type of the sums of squares, the comparisons afterwards and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setTwoWayTest = (id: Id, test: TwoWayTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'twoway' || !(level > 0 && level < 1)) return a;
+    const same = a.twoWay !== undefined && a.level === level && a.twoWay.ssType === test.ssType && a.twoWay.postHoc === test.postHoc && a.twoWay.repeated === test.repeated;
+    return same ? a : { ...a, twoWay: { ...test }, level };
+  });
+
+/** The settings of the assumption checks, from their settings window: what Levene's test is centred on and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setAssumptionsTest = (id: Id, test: AssumptionsTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'assumptions' || !(level > 0 && level < 1)) return a;
+    const same = a.assumptions !== undefined && a.level === level && a.assumptions.center === test.center;
+    return same ? a : { ...a, assumptions: { ...test }, level };
+  });
+
+/** The settings of a repeated-measures analysis, from its settings window: the procedure, the post-test and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setRepeatedTest = (id: Id, test: RepeatedTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'repeated' || !(level > 0 && level < 1)) return a;
+    const same = a.repeated !== undefined && a.level === level && a.repeated.procedure === test.procedure && a.repeated.postHoc === test.postHoc;
+    return same ? a : { ...a, repeated: { ...test }, level };
+  });
+
+/** The settings of a log-rank analysis, from its settings window: the weights and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setLogRankTest = (id: Id, test: LogRankTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'logrank' || !(level > 0 && level < 1)) return a;
+    const same = a.logRank !== undefined && a.level === level && a.logRank.weights === test.weights;
+    return same ? a : { ...a, logRank: { ...test }, level };
+  });
 
 /**
  * The settings of an analysis of matched binary outcomes, from its settings window: the test and the confidence level in one step. The

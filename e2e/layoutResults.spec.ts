@@ -6,8 +6,8 @@ import { stringifyProject } from '../src/state/serialize';
 import { openApp, openProject } from './helpers';
 
 /**
- * Results on a page of a layout, in the browser: a part of an analysis (its table, Interpretation, R input or R output, with a title)
- * put in a panel in place of a graph. The browser tests run without R: the route answers with a reply R gave (the response rate of
+ * Results on a page of a layout, in the browser: the table of an analysis, with a title, put in a panel in place of a graph (chosen from the same
+ * list as the graphs; the title and the largest text size are under "Analysis tables"). The browser tests run without R: the route answers with a reply R gave (the response rate of
  * three groups, here given to the groups of the table).
  */
 type Sent = { input: { groups: Array<{ id: string; events: number; n: number }> } };
@@ -35,7 +35,7 @@ const tab = (page: Page, name: 'Page' | 'Panels' | 'Graphs' | 'Legend' | 'Export
 const pageSvg = (page: Page) => page.locator('.layout-page > svg');
 const pageTexts = (page: Page) => pageSvg(page).evaluate((svg) => [...svg.querySelectorAll('text')].map((t) => t.textContent ?? ''));
 
-test('a part of an analysis put in a panel is drawn there with its title, follows a change of part, and is taken off again', async ({ page }, info) => {
+test('the table of an analysis put in a panel is drawn there with its title, and is taken off again', async ({ page }, info) => {
   const sent: Sent[] = [];
   await page.route('**/api/stats/v1/run', answer(sent));
   await openApp(page);
@@ -45,13 +45,12 @@ test('a part of an analysis put in a panel is drawn there with its title, follow
   // The analysis has a part on no page yet: nothing is run for it.
   expect(sent).toHaveLength(0);
 
+  // Panel B takes the analysis from the same list as the graphs; its title and text size are under "Analysis tables".
   await tab(page, 'Graphs');
   const section = settings(page);
-  await section.getByLabel('Analysis').selectOption({ label: 'Contingency table analysis of Contingency 1' });
-  await section.getByLabel('Show', { exact: true }).first().selectOption({ label: 'Results table' });
-  await section.getByLabel('In panel').selectOption({ label: 'Panel B' });
-  await section.getByLabel('Title of the result').fill('Response rate by group');
-  await section.getByRole('button', { name: /^Put in Panel B/ }).click();
+  await section.getByRole('combobox', { name: 'Panel B' }).selectOption({ label: 'Analysis: Contingency table analysis of Contingency 1' });
+  const held = section.getByRole('group', { name: /^Panel B:/ });
+  await held.getByRole('textbox', { name: 'Title of the table in Panel B' }).fill('Response rate by group');
 
   // The analysis is run now, and its table is drawn in panel B under the title, next to the graph in panel A.
   await expect.poll(() => sent.length).toBeGreaterThan(0);
@@ -62,21 +61,11 @@ test('a part of an analysis put in a panel is drawn there with its title, follow
   expect(texts).toContain('B');
   await page.locator('.layout-page').screenshot({ path: info.outputPath('page-with-table.png') });
 
-  // The Interpretation instead of the table, and a new title.
-  await section.getByRole('group', { name: /^Panel B:/ }).getByLabel('Show').selectOption({ label: 'Interpretation' });
-  await expect.poll(async () => (await pageTexts(page)).includes('Methods')).toBe(true);
-  expect((await pageTexts(page)).some((t) => t.includes('had the outcome'))).toBe(true);
-  await page.locator('.layout-page').screenshot({ path: info.outputPath('page-with-interpretation.png') });
-
-  // R input, in a fixed-width font.
-  await section.getByRole('group', { name: /^Panel B:/ }).getByLabel('Show').selectOption({ label: 'R input' });
-  await expect.poll(async () => (await pageTexts(page)).some((t) => t.includes('prop.test'))).toBe(true);
-  await expect(pageSvg(page).locator('text[font-family*="Courier"]').first()).toBeVisible();
-  await page.locator('.layout-page').screenshot({ path: info.outputPath('page-with-rinput.png') });
-
   // Taken off: the panel is empty and nothing of the analysis is left on the page.
-  await section.getByRole('button', { name: /^Remove from Panel B/ }).click();
+  await section.getByRole('combobox', { name: 'Panel B' }).selectOption({ label: '(empty)' });
+  await expect(held).toHaveCount(0);
   await expect.poll(async () => (await pageTexts(page)).includes('Response rate by group')).toBe(false);
+  expect(await pageTexts(page)).not.toContain('With the outcome');
 });
 
 test('the page says, under it, when the text of a panel was shrunk to fit', async ({ page }) => {
@@ -86,11 +75,10 @@ test('the page says, under it, when the text of a panel was shrunk to fit', asyn
   await page.locator('.nav-item').filter({ hasText: 'Layout' }).first().click();
   await tab(page, 'Graphs');
   const section = settings(page);
-  await section.getByLabel('In panel').selectOption({ label: 'Panel B' });
-  await section.getByLabel('Show', { exact: true }).first().selectOption({ label: 'Interpretation' });
-  await section.getByRole('button', { name: /^Put in Panel B/ }).click();
-  await expect.poll(async () => (await pageTexts(page)).includes('Methods')).toBe(true);
-  await section.getByRole('group', { name: /^Panel B:/ }).getByRole('textbox', { name: 'Largest text size' }).fill('14');
-  await section.getByRole('group', { name: /^Panel B:/ }).getByRole('textbox', { name: 'Largest text size' }).press('Tab');
+  await section.getByRole('combobox', { name: 'Panel B' }).selectOption({ label: 'Analysis: Contingency table analysis of Contingency 1' });
+  await expect.poll(async () => (await pageTexts(page)).includes('With the outcome')).toBe(true);
+  const size = section.getByRole('group', { name: /^Panel B:/ }).getByRole('textbox', { name: 'Largest text size' });
+  await size.fill('14');
+  await size.press('Tab');
   await expect(page.getByLabel('Layout warnings')).toContainText('to fit the panel');
 });

@@ -219,4 +219,16 @@ describe('the normality and lognormality tests, each asked for on its own', () =
     expect(groupLine(true, false)).not.toMatch(/lognormality/);
     expect(groupLine(false, true)).toMatch(/Shapiro-Wilk test: lognormality W = /);
   });
+
+  it('reads a Conover-Iman post-test (t on the pooled ranks, the difference of the mean ranks) and says so in the words', () => {
+    const dunn = MG_KRUSKAL_DUNN_REPLY as { options: Record<string, unknown>; results: Array<{ postHoc: { comparisons: Array<{ statistic: { name: string } }> } & Record<string, unknown> }> };
+    const conover = { ...dunn, options: { ...dunn.options, postHoc: 'conover' }, results: [{ ...dunn.results[0], postHoc: { ...dunn.results[0].postHoc, method: 'conover', label: 'Conover-Iman test', comparisons: dunn.results[0].postHoc.comparisons.map((c) => ({ ...c, statistic: { ...c.statistic, name: 't' } })) } }] };
+    const reply = read(conover);
+    expect(reply.options.postHoc).toBe('conover');
+    expect(reply.results[0].postHoc?.comparisons[0].statistic?.name).toBe('t');
+    const words = interpretationText(multiGroupInterpretation(reply, LABELS, 'Kruskal-Wallis test', 4));
+    expect(words).toMatch(/Post-test: Conover-Iman test/);
+    expect(words).toMatch(/mean rank difference = /);
+    expect(words).toMatch(/Every pair of groups was then compared by the Conover-Iman test: Conover-Iman comparisons of the pooled ranks \(t on N - k degrees of freedom/);
+  });
 });

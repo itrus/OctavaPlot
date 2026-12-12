@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { TWO_GROUP_INFO, TWO_GROUP_SIDES } from '../../model/inference/twoGroup';
-import type { TestSides, TwoGroupTest } from '../../model/types';
+import type { PAdjust, TestSides, TwoGroupTest } from '../../model/types';
 import { Modal } from '../dialogs/DialogShell';
+import { AdjustSelect } from './AdjustSelect';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { OptionTabs } from './OptionTabs';
 import { parseSeed, SeedField } from './SeedField';
@@ -27,24 +28,26 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped
   onClose: () => void;
 }) {
   const [procedure, setProcedure] = useState(test.procedure);
-  const [paired, setPaired] = useState(test.paired);
+  const [pairedChoice, setPaired] = useState(test.paired);
+  // The sign test is of pairs only: choosing it makes the groups paired.
+  const paired = procedure === 'paired_sign_test' ? true : pairedChoice;
   const [variances, setVariances] = useState(test.variances);
   const [hedges, setHedges] = useState(test.hedges);
   const [estimation, setEstimation] = useState(test.estimation !== false);
   const [sides, setSides] = useState(test.sides);
-  const [holm, setHolm] = useState(test.adjust === 'holm');
+  const [adjust, setAdjust] = useState<PAdjust>(test.adjust ?? 'none');
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
   const [seedText, setSeedText] = useState(String(seed));
   const chosenSeed = parseSeed(seedText);
-  const apply = () => chosenLevel !== null && chosenSeed !== null && onApply({ procedure, paired, variances, hedges, sides, adjust: grouped && holm ? 'holm' : 'none', ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
+  const apply = () => chosenLevel !== null && chosenSeed !== null && onApply({ procedure, paired, variances, hedges, sides, adjust: grouped ? adjust : 'none', ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
   return (
     <Modal title="Test of two groups" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null || chosenSeed === null}>
       <p className="muted">{grouped ? `In each category of ${tableName} the first two series are compared, the first minus the second, with their replicates as the values; each value must be an independent unit (or, for paired groups, replicate by replicate).` : `The first two columns of ${tableName} are compared, the first minus the second; each value must be an independent unit (or, for paired groups, a row is one pair).`}</p>
       <OptionTabs more={
         <div className="test-options">
-          {!grouped && (
+          {!grouped && procedure !== 'paired_sign_test' && (
           <label className="choice-label">
             <input type="checkbox" checked={estimation} onChange={(e) => setEstimation(e.target.checked)} /> Estimation plot tab (difference of means, or of the pairs, with a BCa bootstrap interval)
           </label>
@@ -56,12 +59,10 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped
       <ProcedurePicker info={TWO_GROUP_INFO} value={procedure} onChange={setProcedure} />
       <div className="test-options">
         <label className="choice-label">
-          <input type="checkbox" checked={paired} onChange={(e) => setPaired(e.target.checked)} /> Paired groups (the values of a row belong together)
+          <input type="checkbox" checked={paired} disabled={procedure === 'paired_sign_test'} onChange={(e) => setPaired(e.target.checked)} /> Paired groups (the values of a row belong together){procedure === 'paired_sign_test' ? ' — the sign test is of pairs only' : ''}
         </label>
         {grouped && (
-          <label className="choice-label">
-            <input type="checkbox" checked={holm} onChange={(e) => setHolm(e.target.checked)} /> Adjust the p-values for the categories (Holm)
-          </label>
+          <AdjustSelect value={adjust} onChange={setAdjust} what="the categories" />
         )}
         {procedure === 'two_sample_t' && !paired && (
           <>

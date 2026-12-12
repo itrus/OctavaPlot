@@ -136,13 +136,43 @@ PROTOCOL <- 1L
 # two-group test (independent) has `estimation`, the mean difference of group B against group A (the control) with a BCa bootstrap interval (5000
 # resamples, fixed seed) and the density of the bootstrap distribution; the result of a test of three or more groups has `estimation`, a list of the same
 # for each group against the first.
-CONTRACT_VERSION <- 19L
+# 20 (12 Dec 2026): the Estimation plot of the rank tests (two_sample_wilcoxon, kruskal, wilcoxon_signed_rank) is based on ranks: `estimation.ranked` is
+# "pooled" (the midranks of the values of the groups compared, together; the estimate is the difference of mean ranks) or "signed" (one sample: the signed
+# ranks sign(x - mu) * rank(|x - mu|), the estimate the mean signed rank), and each side has `ranks`, the numbers the plot draws.
+# 21 (12 Dec 2026): the log-rank test of survival data (procedure logrank, input.design "survival": groups with times and events 1 = event, 0 = censored;
+# options.weights "logrank" (Mantel-Cox) or "peto" (Peto-Peto, Fleming-Harrington rho = 1, which weights early events more); survival::survdiff), with the number
+# of events and the expected number in each group, the median survival of each (survfit, log-log interval), for two groups the hazard ratio of the second over the
+# first (survival::coxph, Wald interval), and for three or more groups every pair of groups tested, with a Holm adjustment.
+# 22 (12 Dec 2026): the tests that compare three or more groups of counts have the pairs tested after them: the test of a whole table (table_test) and Cochran's Q test (cochran_q) send
+# `pairwise`, every pair of groups (conditions) with a statistic, a p-value and a p-value adjusted by Holm's method over the pairs: for a table the same test as the whole (Fisher's exact
+# or chi-squared) on the two columns; for Cochran's Q McNemar's chi-squared test (stats::mcnemar.test, continuity correction) of the two conditions. A pair with no test says why.
+# 23 (12 Dec 2026): repeated measures of one group of subjects under three or more conditions (procedures rm_anova and friedman; input.design "repeated": conditions with the values of the same subjects in the same order):
+# the one-way repeated-measures ANOVA (sums of squares worked out directly: F, generalized and partial eta squared, Mauchly's test of sphericity, the Greenhouse-Geisser and Huynh-Feldt epsilons and corrected p-values)
+# and the Friedman rank sum test (stats::friedman.test, Kendall's W); options.postHoc "pairwise" tests every pair of conditions (paired t tests after the ANOVA, paired Wilcoxon signed-rank tests after Friedman's test), with a Holm adjustment.
+# 24 (12 Dec 2026): assumption checks of the columns of a column table (procedure assumptions, input.design "columns", options.center "median" or "mean"): for each column the Shapiro-Wilk test and the outliers
+# by Tukey's fences (1.5 and 3 times the interquartile range, as rstatix::identify_outliers); for two or more columns with two values each the equality of variances by Levene's test (about the median:
+# Brown-Forsythe, or the mean), Bartlett's test and the Fligner-Killeen test, for exactly two columns also the F test of two variances (var.test, with the ratio and its interval) and the two-sample
+# Kolmogorov-Smirnov test (ks.test) of whether the two have one distribution.
+# 25 (12 Dec 2026): options.adjust of the one-sample test, the tests of two groups (grouped tables) and the correlation takes none, holm, bonferroni, hochberg, hommel or bh (Benjamini-Hochberg, which
+# controls the false discovery rate); the reply's adjustment names it.
+# 26 (12 Dec 2026): the two-way ANOVA (procedure twoway, input.design "twoway": cells with a row level, a column level and their values; options.ssType "II" or "III", options.postHoc "none", "tukey",
+# "series" or "categories"): the factorial model y ~ row * column with replicates in every cell, balanced or not; sums of squares of type III (sum-to-zero contrasts, drop1) or type II (differences of residual sums of squares),
+# F tests, partial eta squared, Levene's test of the cells and the Shapiro-Wilk test of the residuals; postHoc tukey: Tukey's HSD of the main effects; series / categories: the columns within each row (or the rows within each column)
+# compared by t tests with the pooled error of the model, Holm-adjusted over the comparisons.
+# 27 (12 Dec 2026): the two-way ANOVA with repeated measures on the rows (options.repeated true, input.design "mixed": rows = the repeated factor, columns = the groups of subjects, subjects = [{id, column, values: one for each row}]): the mixed
+# design, a between-subjects factor and a within-subjects factor, type III, balanced or not: F tests of the groups (on the subject means), the rows and their interaction with the error terms subjects and residuals, partial eta squared,
+# Mauchly's test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrected p-values of the rows and the interaction; postHoc series (the groups compared at each row, Welch t tests) or categories (the rows compared in each group,
+# paired t tests), Holm-adjusted. Equal to rstatix::anova_test(wid, between, within, type = 3). Every term of a twoway reply has dfError.
+# 28 (13 Dec 2026): the sign test (procedures sign_test, one sample: the median against the test value; paired_sign_test, two groups, paired only: the median of the differences, first minus second; rstatix::sign_test, an exact binomial test of
+# the signs with the order-statistic interval of the median; zeros are left out, the reply has the signs above, below and zero); the Conover-Iman post-test of Kruskal-Wallis (postHoc conover: rstatix::conover_test on the pooled ranks,
+# Holm; the estimate is the difference of the mean ranks); the standardised residuals of the test of a whole table (table_test: stats::chisq.test()$stdres, with the critical value 1.96 and its Bonferroni value for the number of cells).
+CONTRACT_VERSION <- 28L
 LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
-TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon")
+TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon", "paired_sign_test")
 MULTI_GROUP <- c("anova", "kruskal")
 # The post-tests each procedure allows (the first is the default of the browser).
-POST_HOC <- list(anova = c("tukey", "games_howell", "pairwise_t", "none"), kruskal = c("dunn", "none"))
+POST_HOC <- list(anova = c("tukey", "games_howell", "pairwise_t", "none"), kruskal = c("dunn", "conover", "none"))
 CORRELATION_METHODS <- c("pearson", "spearman", "kendall")
 RESPONSE_INTERVALS <- c("clopper_pearson", "wilson", "agresti_coull")
 MAX_COUNT_GROUPS <- 100L
@@ -151,7 +181,7 @@ MAX_FAMILIES <- 100L
 MAX_FAMILY_GROUPS <- 1000L
 MAX_COUNT <- 2147483647
 MCNEMAR_TESTS <- c("chisq", "exact")
-PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", TWO_GROUP, MULTI_GROUP, "correlation", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "cochran_q", "descriptive", "lm")
+PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", "sign_test", TWO_GROUP, MULTI_GROUP, "correlation", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "cochran_q", "logrank", "rm_anova", "friedman", "assumptions", "twoway", "descriptive", "lm")
 SIDES <- c(two = "two.sided", less = "less", greater = "greater")
 
 # JSON at full precision (15 significant digits) for the replies of the tests; plumber2's own JSON keeps 4 decimals.
@@ -196,6 +226,10 @@ printed <- function(x) paste(utils::capture.output(print(as.data.frame(x))), col
 # The tests are run with rstatix (Kassambara), which calls R's own stats::t.test, stats::wilcox.test and
 # stats::shapiro.test and returns their results as a table. Loaded once here, so that a run does not pay for it.
 has_rstatix <- requireNamespace("rstatix", quietly = TRUE)
+has_survival <- requireNamespace("survival", quietly = TRUE)
+LOGRANK_WEIGHTS <- c("logrank", "peto")
+# The adjustments of the p-values for several tests at once (stats::p.adjust): the name in a request, and what it controls.
+ADJUST_METHODS <- c(none = "none", holm = "holm", bonferroni = "bonferroni", hochberg = "hochberg", hommel = "hommel", bh = "BH")
 
 # Shapiro-Wilk test (stats::shapiro.test, which rstatix::shapiro_test calls) of the values, for information beside the
 # result: it never chooses the test. It is asked for by the option normality; base R only, so descriptive statistics need no
@@ -295,6 +329,26 @@ one_sample_group <- function(procedure, id, x, mu, sides, level) {
       warnings = run$warnings
     )
     return(c(base, out, list(output = printed(tt))))
+  }
+  if (procedure == "sign_test") {
+    # The sign test (rstatix::sign_test): only whether each value is above or below the test value counts; values equal to it are left out. An exact binomial test of the signs; the estimate is the median,
+    # with the interval from the order statistics (its level is at least the one asked for).
+    above <- sum(x > mu); below <- sum(x < mu)
+    base$zeros <- n - above - below
+    if (base$zeros > 0) base$zerosHandling <- "left out of the sign test: they are neither above nor below the test value"
+    base$signs <- list(above = above, below = below)
+    if (above + below == 0L) return(c(base, list(unavailable = "every value equals the test value")))
+    run <- catching(rstatix::sign_test(data, value ~ 1, mu = mu, alternative = SIDES[[sides]], conf.level = level, detailed = TRUE))
+    if (is.null(run$value)) return(c(base, list(unavailable = run$error, warnings = run$warnings)))
+    st <- run$value
+    out <- list(
+      method = "Sign test",
+      statistic = list(name = "S", value = num(above), df = list()),
+      p = list(raw = num(st$p), calculation = "exact binomial test of the signs"),
+      estimate = list(name = "median", value = num(st$estimate), interval = interval(c(st$conf.low, st$conf.high)), level = level, sides = sides),
+      warnings = run$warnings
+    )
+    return(c(base, out, list(output = printed(st))))
   }
   # Wilcoxon signed-rank (rstatix::wilcox_test, which calls stats::wilcox.test with conf.int = TRUE): the estimate is the
   # pseudo-median (Hodges-Lehmann: the median of the pairwise averages), with its interval. What R 4.6 does (read in
@@ -415,6 +469,26 @@ two_group_comparison <- function(procedure, id, a, b, paired, variances, hedges,
     )
     return(c(base, out, list(output = printed(tt))))
   }
+  if (procedure == "paired_sign_test") {
+    # The sign test of pairs (rstatix::sign_test of the two paired groups): only the sign of each difference (first minus second) counts; pairs with no difference are left out.
+    d <- x - y
+    above <- sum(d > 0); below <- sum(d < 0)
+    base$zeros <- sum(d == 0)
+    if (base$zeros > 0) base$zerosHandling <- "left out of the sign test: neither value is above the other"
+    base$signs <- list(above = above, below = below)
+    if (above + below == 0L) return(c(base, list(unavailable = "every difference is 0")))
+    run <- catching(rstatix::sign_test(data, value ~ group, alternative = SIDES[[sides]], conf.level = level, detailed = TRUE))
+    if (is.null(run$value)) return(c(base, list(unavailable = run$error, warnings = run$warnings)))
+    st <- run$value
+    out <- list(
+      method = "Sign test",
+      statistic = list(name = "S", value = num(above), df = list()),
+      p = list(raw = num(st$p), calculation = "exact binomial test of the signs"),
+      estimate = list(name = "median of the differences", value = num(st$estimate), interval = interval(c(st$conf.low, st$conf.high)), level = level, sides = sides),
+      warnings = run$warnings
+    )
+    return(c(base, out, list(output = printed(st))))
+  }
   # Wilcoxon: the estimate is the Hodges-Lehmann estimate: the shift in location (the median of the differences between
   # a value of A and a value of B) for two groups, the pseudo-median of the differences for pairs.
   run <- catching(rstatix::wilcox_test(data, value ~ group, paired = paired, alternative = SIDES[[sides]], conf.level = level, detailed = TRUE))
@@ -513,7 +587,8 @@ multi_group_post_hoc <- function(kind, data, level, groups) {
     tukey = list(label = "Tukey HSD", adjustment = "Tukey's studentized range distribution (family-wise)", estimate = "difference of the means (second - first)"),
     games_howell = list(label = "Games-Howell", adjustment = "Games-Howell (studentized range with Welch's degrees of freedom; family-wise)", estimate = "difference of the means (second - first)"),
     pairwise_t = list(label = "Pairwise t tests (pooled SD)", adjustment = "Holm's method (family-wise)", estimate = "difference of the means (second - first)"),
-    dunn = list(label = "Dunn's test", adjustment = "Holm's method (family-wise)", estimate = "difference of the mean ranks (second - first)")
+    dunn = list(label = "Dunn's test", adjustment = "Holm's method (family-wise)", estimate = "difference of the mean ranks (second - first)"),
+    conover = list(label = "Conover-Iman test", adjustment = "Holm's method (family-wise)", estimate = "difference of the mean ranks (second - first)")
   )[[kind]]
   base <- list(method = kind, label = info$label, adjustment = info$adjustment, estimateName = info$estimate)
   if (kind %in% c("tukey", "games_howell")) base$level <- level
@@ -521,10 +596,12 @@ multi_group_post_hoc <- function(kind, data, level, groups) {
     tukey = rstatix::tukey_hsd(data, value ~ group, conf.level = level),
     games_howell = rstatix::games_howell_test(data, value ~ group, conf.level = level),
     pairwise_t = rstatix::pairwise_t_test(data, value ~ group, p.adjust.method = "holm", pool.sd = TRUE),
-    dunn = rstatix::dunn_test(data, value ~ group, p.adjust.method = "holm", detailed = TRUE)))
+    dunn = rstatix::dunn_test(data, value ~ group, p.adjust.method = "holm", detailed = TRUE),
+    conover = rstatix::conover_test(data, value ~ group, p.adjust.method = "holm")))
   if (is.null(run$value)) return(c(base, list(unavailable = run$error, warnings = run$warnings)))
   tab <- as.data.frame(run$value)
   means <- tapply(data$value, data$group, mean)
+  mean_ranks <- tapply(rank(data$value), data$group, mean)
   size <- vapply(groups, function(g) as.numeric(g$n), numeric(1))
   names(size) <- vapply(groups, function(g) g$id, character(1))
   rows <- lapply(seq_len(nrow(tab)), function(i) {
@@ -533,6 +610,11 @@ multi_group_post_hoc <- function(kind, data, level, groups) {
     row <- list(a = a, b = b, n1 = unname(size[a]), n2 = unname(size[b]))
     if (kind == "pairwise_t") {
       row$estimate <- num(means[[b]] - means[[a]])
+      row$p <- list(raw = num(tab$p[i]), adjusted = num(tab$p.adj[i]))
+    } else if (kind == "conover") {
+      # The Conover-Iman t test of the pooled ranks (the t statistic on N - k df); the estimate is the difference of the mean ranks, second minus first.
+      row$estimate <- num(mean_ranks[[b]] - mean_ranks[[a]])
+      row$statistic <- list(name = "t", value = num(tab$statistic[i]))
       row$p <- list(raw = num(tab$p[i]), adjusted = num(tab$p.adj[i]))
     } else {
       row$estimate <- num(tab$estimate[i])
@@ -566,7 +648,11 @@ multi_group_family <- function(r, ids, values, family_id) {
     if (r$procedure == "anova") entry$levene <- multi_group_levene(data)
     if (!identical(r$post_hoc, "none")) entry$postHoc <- multi_group_post_hoc(r$post_hoc, data, r$level, groups)
   }
-  if (isTRUE(r$estimation) && length(ids) >= 2L) entry$estimation <- lapply(seq_along(ids)[-1], function(i) estimation_entry(ids[[1]], values[[1]], ids[[i]], values[[i]], r$level, seed_value = r$seed))
+  if (isTRUE(r$estimation) && length(ids) >= 2L) {
+    # Kruskal-Wallis: the plot is of the ranks of all the values together (the midranks the test uses).
+    est <- if (identical(r$procedure, "kruskal")) split(rank(unlist(values, use.names = FALSE)), factor(rep(seq_along(values), lengths(values)), levels = seq_along(values))) else values
+    entry$estimation <- lapply(seq_along(ids)[-1], function(i) estimation_entry(ids[[1]], est[[1]], ids[[i]], est[[i]], r$level, seed_value = r$seed, rank = if (identical(r$procedure, "kruskal")) "pooled"))
+  }
   extra <- character()
   for (i in seq_along(ids)) {
     if (r$normality) {
@@ -692,6 +778,23 @@ run_two_by_two <- function(r, started) {
   )
 }
 
+# The pairs of groups after a test of three or more: `one(a, b)` gives list(statistic, p) or list(unavailable) for the pair of the IDs; the p-values are adjusted by Holm's method over the pairs that have one.
+pairs_holm <- function(ids, one) {
+  combos <- utils::combn(length(ids), 2L)
+  rows <- lapply(seq_len(ncol(combos)), function(k) {
+    a <- ids[[combos[1, k]]]; b <- ids[[combos[2, k]]]
+    res <- catching(one(a, b))
+    if (is.null(res$value)) return(list(a = a, b = b, unavailable = res$error))
+    if (!is.null(res$value$unavailable)) return(list(a = a, b = b, unavailable = res$value$unavailable))
+    c(list(a = a, b = b), if (!is.null(res$value$statistic)) list(statistic = res$value$statistic), list(p = list(raw = num(res$value$p)), warnings = res$warnings))
+  })
+  raw <- vapply(rows, function(x) if (is.null(x$p)) NA_real_ else x$p$raw, numeric(1))
+  adj <- stats::p.adjust(raw, method = "holm")
+  list(rows = lapply(seq_along(rows), function(k) { row <- rows[[k]]; if (!is.null(row$p)) row$p$adjusted <- num(adj[[k]]); row$warnings <- NULL; row }),
+       warnings = unique(unlist(lapply(rows, function(x) x$warnings))),
+       printed = data.frame(first = vapply(rows, function(x) x$a, character(1)), second = vapply(rows, function(x) x$b, character(1)), p = raw, p.holm = adj))
+}
+
 # ---- A whole table of counts (rows are outcomes, columns are groups): the test of independence of outcome and group, Pearson's
 # chi-squared (stats::chisq.test; R applies Yates' continuity correction only to a 2 x 2 table) or Fisher's exact test for an
 # r x c table (Freeman-Halton, stats::fisher.test), Cramer's V from the uncorrected chi-squared, and the expected counts (the
@@ -715,9 +818,27 @@ run_table_test <- function(r, started) {
     calculation = if (all(dim(tab) == 2L)) "exact, two-sided" else "exact (Freeman-Halton), r x c table") else list(
     name = "Chi-squared test", method = run$value$method, statistic = list(name = "chi-squared", value = num(unname(run$value$statistic)), df = list(num(unname(run$value$parameter)))),
     p = num(run$value$p.value), calculation = "chi-squared distribution")
+  # Three or more groups: every pair of groups (the two columns, outcomes with no subject in either left out), with the same test as the whole table.
+  pairs <- NULL
+  if (length(r$ids) >= 3L) pairs <- pairs_holm(r$ids, function(a, b) {
+    sub <- tab[, c(a, b), drop = FALSE]
+    sub <- sub[rowSums(sub) > 0, , drop = FALSE]
+    if (nrow(sub) < 2L) return(list(unavailable = "the two groups have all their subjects under one outcome, so there is nothing to compare"))
+    res <- if (r$test == "fisher") stats::fisher.test(sub, workspace = 2e7) else stats::chisq.test(sub)
+    list(statistic = if (r$test == "fisher") NULL else num(unname(res$statistic)), p = res$p.value)
+  })
+  # The standardised (adjusted) residuals of the cells, (observed - expected) / sqrt(expected (1 - row share)(1 - column share)): about standard normal under independence.
+  residuals <- if (is.null(raw$value)) list(unavailable = raw$error) else {
+    sr <- raw$value$stdres
+    list(values = stats::setNames(lapply(r$ids, function(id) lapply(as.numeric(sr[, id]), num)), r$ids), critical = num(stats::qnorm(0.975)), bonferroni = num(stats::qnorm(1 - 0.05 / (2 * length(sr)))), cells = length(sr))
+  }
   entry <- list(id = "table", n = total, rows = as.list(r$rows), groups = lapply(r$ids, function(id) list(id = id, n = sum(r$counts[[id]]))),
-                test = test, effect = effect, expected = expected, warnings = run$warnings,
-                output = if (is.null(run$value)) "" else paste(utils::capture.output(print(run$value)), collapse = "\n"))
+                test = test, effect = effect, expected = expected, warnings = unique(c(run$warnings, pairs$warnings)),
+                output = paste(c(if (!is.null(run$value)) paste(utils::capture.output(print(run$value)), collapse = "\n"),
+                                 if (!is.null(pairs)) paste(c("Pairs of groups (Holm adjustment):", utils::capture.output(print(pairs$printed, row.names = FALSE))), collapse = "\n")), collapse = "\n\n"))
+  if (!is.null(pairs)) entry$pairwise <- pairs$rows
+  entry$residuals <- residuals
+  if (is.null(raw$value)) NULL else entry$output <- paste(c(entry$output, paste(c("Standardised residuals:", utils::capture.output(print(round(raw$value$stdres, 3)))), collapse = "\n")), collapse = "\n\n")
   parts <- c(is.null(test$unavailable), is.null(effect$unavailable))
   list(
     status = if (all(parts)) "ok" else if (any(parts)) "partial" else "failed",
@@ -822,14 +943,463 @@ run_cochran_q <- function(r, started) {
     name = "Cochran's Q test", method = as.character(run$value$method),
     statistic = list(name = "Q", value = num(run$value$statistic), df = list(num(run$value$df))),
     p = num(run$value$p), calculation = "chi-squared distribution")
+  # Three or more conditions: McNemar's test (chi-squared with continuity correction) of every pair of conditions, with a Holm adjustment.
+  pairs <- NULL
+  if (k >= 3L) pairs <- pairs_holm(r$ids, function(a, b) {
+    x <- r$values[[a]]; y <- r$values[[b]]
+    if (sum(x != y) == 0) return(list(unavailable = "the two conditions agree for every subject (no discordant pairs)"))
+    res <- stats::mcnemar.test(table(factor(x, levels = c(1, 0)), factor(y, levels = c(1, 0))))
+    list(statistic = num(unname(res$statistic)), p = res$p.value)
+  })
   entry <- list(id = "cochran_q", n = n,
                 groups = lapply(r$ids, function(id) list(id = id, n = n, events = sum(r$values[[id]] == 1), proportion = num(mean(r$values[[id]])))),
-                test = tst, warnings = run$warnings,
-                output = if (is.null(run$value)) "" else paste(utils::capture.output(print(as.data.frame(run$value), digits = 7)), collapse = "\n"))
+                test = tst, warnings = unique(c(run$warnings, pairs$warnings)),
+                output = paste(c(if (!is.null(run$value)) paste(utils::capture.output(print(as.data.frame(run$value), digits = 7)), collapse = "\n"),
+                                 if (!is.null(pairs)) paste(c("Pairs of conditions, McNemar's test (Holm adjustment):", utils::capture.output(print(pairs$printed, row.names = FALSE))), collapse = "\n")), collapse = "\n\n"))
+  if (!is.null(pairs)) entry$pairwise <- pairs$rows
   list(
     status = if (is.null(tst$unavailable)) "ok" else "failed",
     procedure = "cochran_q",
     options = list(level = r$level),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- Repeated measures: the same subjects (rows) under three or more conditions (columns), complete rows only. The one-way repeated-measures ANOVA is worked
+# out from the sums of squares (conditions, subjects, error; it equals aov(y ~ cond + Error(subject/cond)) and rstatix::anova_test): F on (k - 1) and (n - 1)(k - 1)
+# df, the generalized eta squared SS_c / (SS_c + SS_subjects + SS_error) and the partial eta squared SS_c / (SS_c + SS_error). Sphericity is Mauchly's test
+# (stats::mauchly.test of the multivariate model), with the Greenhouse-Geisser epsilon (from the double-centred covariance matrix), the Huynh-Feldt epsilon (capped
+# at 1) and the p-values with the degrees of freedom multiplied by each. The Friedman test is stats::friedman.test with Kendall's W = chi-squared / (n (k - 1)) and the
+# mean rank of each condition. postHoc "pairwise": paired t tests after the ANOVA, paired Wilcoxon signed-rank tests after Friedman's, Holm over the pairs.
+run_repeated <- function(r, started) {
+  ids <- r$ids
+  Y <- do.call(cbind, unname(r$values[ids])); colnames(Y) <- ids
+  n <- nrow(Y); k <- ncol(Y)
+  groups <- lapply(seq_len(k), function(j) list(id = ids[[j]], n = n, mean = num(mean(Y[, j])), sd = num(stats::sd(Y[, j])), median = num(stats::median(Y[, j]))))
+  warnings <- character()
+  entry <- list(id = "repeated", n = n)
+  if (r$procedure == "rm_anova") {
+    gm <- mean(Y)
+    ss_c <- n * sum((colMeans(Y) - gm)^2); ss_s <- k * sum((rowMeans(Y) - gm)^2); ss_e <- sum((Y - gm)^2) - ss_c - ss_s
+    df1 <- k - 1L; df2 <- (n - 1L) * (k - 1L)
+    test <- if (!(ss_e > 1e-12 * max(1, ss_c + ss_s))) list(unavailable = "the values leave no error variation (every subject changes by the same amount, or nothing changes), so F is not defined") else {
+      f <- (ss_c / df1) / (ss_e / df2)
+      list(name = "One-way repeated-measures ANOVA", method = "sums of squares of conditions, subjects and error",
+           statistic = list(name = "F", value = num(f), df = list(num(df1), num(df2))), p = num(stats::pf(f, df1, df2, lower.tail = FALSE)), calculation = "F distribution")
+    }
+    entry$groups <- groups
+    entry$test <- test
+    if (is.null(test$unavailable)) {
+      f <- test$statistic$value
+      entry$effect <- list(generalizedEtaSquared = num(ss_c / (ss_c + ss_s + ss_e)), partialEtaSquared = num(ss_c / (ss_c + ss_e)))
+      if (k >= 3L) {
+        sph <- catching(stats::mauchly.test(stats::lm(Y ~ 1), X = ~1))
+        warnings <- c(warnings, sph$warnings)
+        P <- diag(k) - 1 / k; Sc <- P %*% stats::cov(Y) %*% P
+        gg <- min(1, sum(diag(Sc))^2 / ((k - 1) * sum(Sc^2)))
+        hf <- if (n - 1 - (k - 1) * gg > 0) min(1, (n * (k - 1) * gg - 2) / ((k - 1) * (n - 1 - (k - 1) * gg))) else NA_real_
+        corr <- function(eps) if (is.na(eps)) list(unavailable = "not defined for this many subjects") else list(epsilon = num(eps), df = list(num(eps * df1), num(eps * df2)), p = num(stats::pf(f, eps * df1, eps * df2, lower.tail = FALSE)))
+        entry$sphericity <- if (is.null(sph$value)) list(unavailable = sph$error) else list(name = "Mauchly's test of sphericity", W = num(unname(sph$value$statistic)), p = num(sph$value$p.value))
+        entry$greenhouseGeisser <- corr(gg)
+        entry$huynhFeldt <- corr(hf)
+      } else entry$sphericity <- list(unavailable = "with two conditions there is one difference, so sphericity holds")
+    }
+  } else {
+    run <- catching(stats::friedman.test(Y))
+    warnings <- c(warnings, run$warnings)
+    rk <- t(apply(Y, 1, rank))
+    groups <- lapply(seq_len(k), function(j) c(groups[[j]], list(meanRank = num(mean(rk[, j])))))
+    entry$groups <- groups
+    entry$test <- if (is.null(run$value)) list(unavailable = run$error) else list(
+      name = "Friedman test", method = run$value$method, statistic = list(name = "chi-squared", value = num(unname(run$value$statistic)), df = list(num(unname(run$value$parameter)))),
+      p = num(run$value$p.value), calculation = "chi-squared distribution")
+    if (!is.null(run$value)) entry$effect <- list(kendallW = num(unname(run$value$statistic) / (n * (k - 1))))
+  }
+  pairs <- NULL
+  if (r$post_hoc == "pairwise" && k >= 3L) pairs <- pairs_holm(ids, function(a, b) {
+    if (r$procedure == "rm_anova") {
+      d <- Y[, b] - Y[, a]
+      if (stats::sd(d) == 0) return(list(unavailable = "every subject changes by the same amount, so the t test is not defined"))
+      res <- stats::t.test(Y[, b], Y[, a], paired = TRUE)
+      list(statistic = num(unname(res$statistic)), p = res$p.value)
+    } else {
+      if (all(Y[, a] == Y[, b])) return(list(unavailable = "the two conditions are equal for every subject"))
+      res <- stats::wilcox.test(Y[, b], Y[, a], paired = TRUE)
+      list(statistic = num(unname(res$statistic)), p = res$p.value)
+    }
+  })
+  entry$warnings <- unique(c(warnings, pairs$warnings))
+  entry$output <- paste(c(
+    if (r$procedure == "friedman" && is.null(entry$test$unavailable)) paste(utils::capture.output(print(stats::friedman.test(Y))), collapse = "\n"),
+    if (r$procedure == "rm_anova") paste(utils::capture.output(print(data.frame(condition = ids, mean = colMeans(Y), sd = apply(Y, 2, stats::sd)), row.names = FALSE)), collapse = "\n"),
+    if (!is.null(pairs)) paste(c(if (r$procedure == "rm_anova") "Pairs of conditions, paired t tests (Holm adjustment):" else "Pairs of conditions, paired Wilcoxon signed-rank tests (Holm adjustment):", utils::capture.output(print(pairs$printed, row.names = FALSE))), collapse = "\n")), collapse = "\n\n")
+  if (!is.null(pairs)) entry$pairwise <- pairs$rows
+  list(
+    status = if (is.null(entry$test$unavailable)) "ok" else "failed",
+    procedure = r$procedure,
+    options = list(level = r$level, postHoc = r$post_hoc),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- Assumption checks of the columns of a table: for each column the Shapiro-Wilk test and the outliers by Tukey's fences (values beyond Q1 - 1.5 IQR or
+# Q3 + 1.5 IQR are outliers, beyond 3 IQR extreme; the quartiles of quantile type 7, as rstatix::identify_outliers). For the columns with two values or more: Levene's
+# test of equal variances (the analysis of variance of the absolute deviations from the median, Brown-Forsythe, or from the mean), Bartlett's test (stats::bartlett.test,
+# sensitive to non-normality) and the Fligner-Killeen test (stats::fligner.test, robust). Two columns also have the F test of the ratio of the variances (stats::var.test,
+# first over second, with the interval of the analysis's level) and the two-sample Kolmogorov-Smirnov test (stats::ks.test) of whether they have one distribution.
+levene_of <- function(values, center) {
+  z <- lapply(values, function(x) abs(x - if (center == "median") stats::median(x) else mean(x)))
+  grp <- factor(rep(seq_along(z), lengths(z)))
+  a <- stats::anova(stats::lm(unlist(z, use.names = FALSE) ~ grp))
+  list(statistic = a[["F value"]][[1]], df = c(a[["Df"]][[1]], a[["Df"]][[2]]), p = a[["Pr(>F)"]][[1]])
+}
+run_assumptions <- function(r, started) {
+  ids <- r$ids
+  warnings <- character(); printed <- character()
+  test_part <- function(name, method, run, statistic = NULL, df = NULL, calculation = "") {
+    if (is.null(run$value)) return(list(unavailable = run$error))
+    out <- list(name = name, method = method, p = num(run$value$p), calculation = calculation)
+    if (!is.null(statistic)) out$statistic <- list(name = statistic, value = num(run$value$statistic), df = lapply(run$value$df, num))
+    out
+  }
+  columns <- lapply(ids, function(id) {
+    x <- r$values[[id]]
+    sw <- shapiro_of(x, "Shapiro-Wilk")
+    q <- if (length(x) >= 1L) unname(stats::quantile(x, c(0.25, 0.75), type = 7)) else c(NA_real_, NA_real_)
+    iqr <- q[[2]] - q[[1]]
+    lo <- q[[1]] - 1.5 * iqr; hi <- q[[2]] + 1.5 * iqr
+    elo <- q[[1]] - 3 * iqr; ehi <- q[[2]] + 3 * iqr
+    out_of <- if (length(x) >= 1L) x < lo | x > hi else logical()
+    ext_of <- if (length(x) >= 1L) x < elo | x > ehi else logical()
+    if (sw$output != "") printed <<- c(printed, paste0("# ", id, ": ", sw$output))
+    list(id = id, n = length(x), normality = sw$result,
+         outliers = list(lower = num(lo), upper = num(hi), count = sum(out_of), extreme = sum(ext_of), values = as.list(x[out_of]), extremeValues = as.list(x[ext_of])))
+  })
+  entry <- list(id = "assumptions", columns = columns)
+  usable <- r$ids[lengths(r$values[r$ids]) >= 2L]
+  if (length(usable) >= 2L) {
+    vals <- r$values[usable]
+    centre <- if (r$center == "mean") "mean" else "median"
+    lev <- catching(levene_of(vals, centre))
+    bar <- catching(stats::bartlett.test(vals))
+    fli <- catching(stats::fligner.test(vals))
+    warnings <- c(warnings, lev$warnings, bar$warnings, fli$warnings)
+    v <- list(
+      groups = as.list(usable),
+      levene = test_part(if (centre == "median") "Levene's test (Brown-Forsythe, about the median)" else "Levene's test (about the mean)", "analysis of variance of the absolute deviations", lev, "F", calculation = "F distribution"),
+      bartlett = test_part("Bartlett's test", bar$value$method %||% "stats::bartlett.test", if (is.null(bar$value)) bar else list(value = list(statistic = unname(bar$value$statistic), df = unname(bar$value$parameter), p = bar$value$p.value)), "chi-squared", calculation = "chi-squared distribution"),
+      fligner = test_part("Fligner-Killeen test", fli$value$method %||% "stats::fligner.test", if (is.null(fli$value)) fli else list(value = list(statistic = unname(fli$value$statistic), df = unname(fli$value$parameter), p = fli$value$p.value)), "chi-squared", calculation = "chi-squared distribution"))
+    for (nm in c("bartlett", "fligner")) if (!is.null(v[[nm]]$statistic)) v[[nm]]$statistic$df <- list(num(unname(if (nm == "bartlett") bar$value$parameter else fli$value$parameter)))
+    if (is.null(lev$error)) { v$levene$statistic$value <- num(lev$value$statistic); v$levene$statistic$df <- list(num(lev$value$df[[1]]), num(lev$value$df[[2]])) }
+    entry$variances <- v
+    printed <- c(printed, paste(utils::capture.output(print(data.frame(test = c("Levene", "Bartlett", "Fligner-Killeen"), statistic = c(if (is.null(lev$value)) NA else lev$value$statistic, if (is.null(bar$value)) NA else unname(bar$value$statistic), if (is.null(fli$value)) NA else unname(fli$value$statistic)), p = c(if (is.null(lev$value)) NA else lev$value$p, if (is.null(bar$value)) NA else bar$value$p.value, if (is.null(fli$value)) NA else fli$value$p.value)), row.names = FALSE)), collapse = "\n"))
+    if (length(usable) == 2L) {
+      a <- vals[[1]]; b <- vals[[2]]
+      vt <- catching(stats::var.test(a, b, conf.level = r$level))
+      kt <- catching(stats::ks.test(a, b))
+      warnings <- c(warnings, vt$warnings, kt$warnings)
+      entry$varianceRatio <- if (is.null(vt$value)) list(unavailable = vt$error) else list(
+        name = "F test of two variances", statistic = list(name = "F", value = num(unname(vt$value$statistic)), df = list(num(unname(vt$value$parameter[[1]])), num(unname(vt$value$parameter[[2]])))),
+        p = num(vt$value$p.value), ratio = num(unname(vt$value$estimate)), interval = interval(as.numeric(vt$value$conf.int)), level = r$level, calculation = "F distribution")
+      entry$distribution <- if (is.null(kt$value)) list(unavailable = kt$error) else list(
+        name = "Two-sample Kolmogorov-Smirnov test", method = kt$value$method, statistic = list(name = "D", value = num(unname(kt$value$statistic)), df = list()), p = num(kt$value$p.value), calculation = if (grepl("exact", kt$value$method, ignore.case = TRUE)) "exact" else "asymptotic")
+      printed <- c(printed, if (!is.null(vt$value)) paste(utils::capture.output(print(vt$value)), collapse = "\n"), if (!is.null(kt$value)) paste(utils::capture.output(print(kt$value)), collapse = "\n"))
+    }
+  } else entry$variances <- list(unavailable = "needs at least 2 columns with 2 values or more")
+  entry$warnings <- unique(warnings)
+  entry$output <- paste(printed, collapse = "\n\n")
+  list(
+    status = "ok",
+    procedure = "assumptions",
+    options = list(level = r$level, center = r$center),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- The two-way ANOVA with repeated measures on the rows (the mixed design): the columns are groups of subjects (the between-subjects factor), the rows the conditions every subject
+# is measured in (the within-subjects factor). With Y the subjects by rows matrix, C an orthonormal basis of the contrasts orthogonal to the constant, Z = Y C and the subject scores s = (row sums) / sqrt(k):
+# the groups are the one-way ANOVA of s (SS in the units of the data, df g - 1 on N - g); the rows are the test of the intercept of the multivariate regression Z ~ groups with sum-to-zero coding and the interaction
+# the test of the group coefficients, each the trace of the hypothesis SSP matrix over the trace of the residual one (type III: the rows are tested on the unweighted mean of the groups when unbalanced), df (k - 1) and (g - 1)(k - 1)
+# on (N - g)(k - 1). Sphericity: stats::mauchly.test(lm(Y ~ groups), X = ~1); the Greenhouse-Geisser epsilon is tr(E)^2 / ((k - 1) tr(E^2)) of the residual SSP matrix, the Huynh-Feldt epsilon
+# ((N - g + 1)(k - 1) e - 2) / ((k - 1)(N - g - (k - 1) e)) capped at 1 (car's, as rstatix); each corrected p-value multiplies both df by the epsilon. Equal to rstatix::anova_test(wid, between, within, type = 3).
+# postHoc series: the groups compared at each row by Welch t tests; categories: the rows compared in each group by paired t tests; Holm over all the comparisons made.
+run_mixed <- function(r, started) {
+  ids <- r$subject_ids
+  Y <- do.call(rbind, unname(r$subject_values[ids])); k <- ncol(Y); N <- nrow(Y)
+  grp <- factor(r$subject_col, levels = r$cols); g <- nlevels(grp)
+  sizes <- as.integer(table(grp))
+  cells <- unlist(lapply(seq_along(r$rows), function(j) lapply(seq_along(r$cols), function(h) {
+    v <- Y[grp == r$cols[[h]], j]
+    list(id = paste0(r$rows[[j]], "§", r$cols[[h]]), row = r$rows[[j]], column = r$cols[[h]], n = length(v), mean = num(mean(v)), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values"))
+  })), recursive = FALSE)
+  entry <- list(id = "twoway", n = N, design = "mixed", rows = as.list(r$rows), columns = as.list(r$cols), balanced = length(unique(sizes)) == 1L, cells = cells)
+  fail <- function(why) list(status = "failed", procedure = "twoway", options = list(level = r$level, ssType = "III", postHoc = r$post_hoc, repeated = TRUE), results = list(c(entry, list(anova = list(unavailable = why), warnings = list(), output = ""))), adjustment = NULL, errors = list(), provenance = provenance(started))
+  dfE <- N - g
+  if (dfE < 1L) return(fail("needs more subjects than groups: at least one group needs 2 subjects"))
+  old <- options(contrasts = c("contr.sum", "contr.poly")); on.exit(options(old), add = TRUE)
+  C <- qr.Q(qr(cbind(1, diag(k)[, -1, drop = FALSE])))[, -1, drop = FALSE]
+  Z <- Y %*% C; s <- rowSums(Y) / sqrt(k)
+  X <- stats::model.matrix(~ grp); XtXi <- solve(crossprod(X))
+  fitZ <- stats::lm(Z ~ grp); B <- as.matrix(stats::coef(fitZ)); E <- crossprod(as.matrix(stats::resid(fitZ)))
+  hyp <- function(L) { LB <- L %*% B; t(LB) %*% solve(L %*% XtXi %*% t(L)) %*% LB }
+  ss_row <- sum(diag(hyp(matrix(c(1, rep(0, g - 1L)), nrow = 1L))))
+  ss_int <- sum(diag(hyp(cbind(0, diag(g - 1L)))))
+  ss_res <- sum(diag(E))
+  fs <- stats::lm(s ~ grp); an <- stats::anova(fs)
+  ss_col <- an["grp", "Sum Sq"]; ss_sub <- an["Residuals", "Sum Sq"]
+  df_row <- k - 1L; df_col <- g - 1L; df_int <- (g - 1L) * (k - 1L); df_res <- dfE * (k - 1L)
+  if (!(ss_res > 1e-12 * max(1, ss_sub)) || !(ss_sub > 1e-12 * max(1, ss_col))) return(fail("the values leave no error variation, so F is not defined"))
+  ms_sub <- ss_sub / dfE; ms_res <- ss_res / df_res
+  total <- ss_col + ss_row + ss_int + ss_sub + ss_res
+  term <- function(name, ss, df, ms_err, df_err, ss_err) {
+    f <- (ss / df) / ms_err
+    list(term = name, ss = num(ss), df = num(df), dfError = num(df_err), ms = num(ss / df), f = num(f), p = num(stats::pf(f, df, df_err, lower.tail = FALSE)), partialEtaSquared = num(ss / (ss + ss_err)), etaSquared = num(ss / total), within = name != "column")
+  }
+  entry$anova <- list(terms = list(term("row", ss_row, df_row, ms_res, df_res, ss_res), term("column", ss_col, df_col, ms_sub, dfE, ss_sub), term("interaction", ss_int, df_int, ms_res, df_res, ss_res)),
+                      subjects = list(ss = num(ss_sub), df = num(dfE), ms = num(ms_sub)), residuals = list(ss = num(ss_res), df = num(df_res), ms = num(ms_res)), ssType = "III", repeated = TRUE)
+  warnings <- character(); printed <- character()
+  f_row <- (ss_row / df_row) / ms_res; f_int <- (ss_int / df_int) / ms_res
+  if (k >= 3L) {
+    sph <- catching(stats::mauchly.test(stats::lm(Y ~ grp), X = ~1))
+    warnings <- c(warnings, sph$warnings)
+    gg <- min(1, sum(diag(E))^2 / ((k - 1) * sum(E * E)))
+    hf <- if (dfE - (k - 1) * gg > 0) min(1, ((dfE + 1) * (k - 1) * gg - 2) / ((k - 1) * (dfE - (k - 1) * gg))) else NA_real_
+    corr <- function(eps) if (is.na(eps)) list(unavailable = "not defined for this many subjects") else list(epsilon = num(eps),
+      row = list(df = list(num(eps * df_row), num(eps * df_res)), p = num(stats::pf(f_row, eps * df_row, eps * df_res, lower.tail = FALSE))),
+      interaction = list(df = list(num(eps * df_int), num(eps * df_res)), p = num(stats::pf(f_int, eps * df_int, eps * df_res, lower.tail = FALSE))))
+    entry$sphericity <- if (is.null(sph$value)) list(unavailable = sph$error) else list(name = "Mauchly's test of sphericity", W = num(unname(sph$value$statistic)), p = num(sph$value$p.value))
+    entry$greenhouseGeisser <- corr(gg)
+    entry$huynhFeldt <- corr(hf)
+  } else entry$sphericity <- list(unavailable = "with two rows there is one difference, so sphericity holds")
+  printed <- c(paste(utils::capture.output(print(data.frame(term = c("groups", "rows", "groups x rows", "subjects", "residuals"), ss = c(ss_col, ss_row, ss_int, ss_sub, ss_res), df = c(df_col, df_row, df_int, dfE, df_res), F = c(an["grp", "F value"], f_row, f_int, NA, NA)), row.names = FALSE, digits = 7)), collapse = "\n"))
+  if (r$post_hoc %in% c("series", "categories")) {
+    by_row <- r$post_hoc == "series"
+    rows <- list()
+    pr_levels <- function(x) utils::combn(x, 2L)
+    if (by_row) {
+      for (j in seq_along(r$rows)) {
+        pr <- pr_levels(r$cols)
+        for (m in seq_len(ncol(pr))) {
+          x <- Y[grp == pr[1, m], j]; y <- Y[grp == pr[2, m], j]
+          a <- paste0(r$rows[[j]], "§", pr[1, m]); b <- paste0(r$rows[[j]], "§", pr[2, m])
+          rows[[length(rows) + 1L]] <- compare_means(a, b, x, y, FALSE, r$level)
+        }
+      }
+    } else {
+      for (h in r$cols) {
+        pr <- pr_levels(r$rows)
+        for (m in seq_len(ncol(pr))) {
+          ja <- match(pr[1, m], r$rows); jb <- match(pr[2, m], r$rows)
+          x <- Y[grp == h, ja]; y <- Y[grp == h, jb]
+          rows[[length(rows) + 1L]] <- compare_means(paste0(pr[1, m], "§", h), paste0(pr[2, m], "§", h), x, y, TRUE, r$level)
+        }
+      }
+    }
+    done <- vapply(rows, function(x) is.null(x$unavailable), logical(1))
+    raw <- vapply(rows[done], function(x) x$p$raw, numeric(1))
+    adj <- stats::p.adjust(raw, method = "holm")
+    k2 <- 0L
+    rows[done] <- lapply(rows[done], function(x) { k2 <<- k2 + 1L; x$p$adjusted <- num(adj[[k2]]); x })
+    entry$simple <- list(by = if (by_row) "groups within each row (Welch t tests)" else "rows within each group (paired t tests)", comparisons = rows[done], skipped = lapply(rows[!done], function(x) list(a = x$a, b = x$b, unavailable = x$unavailable)))
+    printed <- c(printed, paste(utils::capture.output(print(data.frame(first = vapply(rows[done], function(x) x$a, character(1)), second = vapply(rows[done], function(x) x$b, character(1)), difference = vapply(rows[done], function(x) x$difference, numeric(1)), p = raw, p.holm = adj), row.names = FALSE)), collapse = "\n"))
+  }
+  entry$warnings <- unique(warnings)
+  entry$output <- paste(printed, collapse = "\n\n")
+  list(status = "ok", procedure = "twoway", options = list(level = r$level, ssType = "III", postHoc = r$post_hoc, repeated = TRUE), results = list(entry), adjustment = NULL, errors = list(), provenance = provenance(started))
+}
+
+# One comparison of two sets of values (paired or Welch) as the simple-effects rows of a two-way analysis have it: the difference second minus first, its interval, the statistic and the raw p.
+compare_means <- function(a, b, x, y, paired, level) {
+  if (length(x) < 2L || length(y) < 2L) return(list(a = a, b = b, unavailable = "needs 2 subjects or more in each of the two"))
+  if (paired && stats::sd(y - x) == 0) return(list(a = a, b = b, unavailable = "every subject changes by the same amount, so the t test is not defined"))
+  res <- catching(stats::t.test(y, x, paired = paired, conf.level = level))
+  if (is.null(res$value)) return(list(a = a, b = b, unavailable = res$error))
+  list(a = a, b = b, difference = num(unname(mean(y) - mean(x))), interval = interval(as.numeric(res$value$conf.int)), level = level, statistic = num(unname(res$value$statistic)), df = num(unname(res$value$parameter)), p = list(raw = num(res$value$p.value)))
+}
+
+
+# ---- The two-way ANOVA of a grouped table: the rows (categories) and the columns (series) are the two factors and the replicates of each cell are the values. The model is
+# y ~ row * column with sum-to-zero contrasts. Type III sums of squares are drop1(fit, ~ ., test = "F") (what car::Anova(type = 3) gives); type II are the differences of the residual sums of
+# squares of y ~ column, y ~ row, y ~ row + column and the full model (car::Anova(type = 2)); the two are equal for a balanced design. Each term has F on its df and the error df, the partial eta
+# squared SS / (SS + SS_error), and the eta squared SS / SS_total (of the type's sums). The assumptions: Levene's test of the cells (about the median) and the Shapiro-Wilk test of the residuals.
+# postHoc tukey: stats::TukeyHSD of each main effect (the Tukey-Kramer form when unbalanced); series: the columns compared in each row, categories: the rows compared in each column, by t tests with the
+# pooled error of the model (MSE, its df), Holm-adjusted over all the comparisons made.
+run_twoway <- function(r, started) {
+  if (isTRUE(r$repeated)) return(run_mixed(r, started))
+  ids <- r$ids
+  d <- data.frame(y = unlist(r$values[ids], use.names = FALSE),
+                  row = factor(rep(r$cell_row, lengths(r$values[ids])), levels = r$rows),
+                  col = factor(rep(r$cell_col, lengths(r$values[ids])), levels = r$cols))
+  nn <- vapply(r$values[ids], length, numeric(1))
+  cells <- lapply(seq_along(ids), function(k) { v <- r$values[[ids[[k]]]]; list(id = ids[[k]], row = r$cell_row[[k]], column = r$cell_col[[k]], n = length(v), mean = num(mean(v)), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values")) })
+  entry <- list(id = "twoway", n = nrow(d), rows = as.list(r$rows), columns = as.list(r$cols), balanced = length(unique(nn)) == 1L, cells = cells)
+  df_res <- nrow(d) - length(ids)
+  fit_status <- function(entry, why) list(status = "failed", procedure = "twoway", options = list(level = r$level, ssType = r$ss_type, postHoc = r$post_hoc), results = list(c(entry, list(anova = list(unavailable = why), warnings = list(), output = ""))), adjustment = NULL, errors = list(), provenance = provenance(started))
+  if (df_res < 1L) return(fit_status(entry, "needs more values than cells: at least one cell needs 2 or more values (replicates) to estimate the error"))
+  old <- options(contrasts = c("contr.sum", "contr.poly")); on.exit(options(old), add = TRUE)
+  fit <- stats::lm(y ~ row * col, data = d)
+  rss <- function(f) sum(stats::resid(stats::lm(f, data = d))^2)
+  rss_full <- sum(stats::resid(fit)^2)
+  if (r$ss_type == "III") {
+    t3 <- stats::drop1(fit, scope = ~ ., test = "F")
+    ss <- c(row = t3["row", "Sum of Sq"], column = t3["col", "Sum of Sq"], interaction = t3["row:col", "Sum of Sq"])
+  } else {
+    ss <- c(row = rss(y ~ col) - rss(y ~ row + col), column = rss(y ~ row) - rss(y ~ row + col), interaction = rss(y ~ row + col) - rss_full)
+  }
+  dfs <- c(row = length(r$rows) - 1L, column = length(r$cols) - 1L, interaction = (length(r$rows) - 1L) * (length(r$cols) - 1L))
+  mse <- rss_full / df_res
+  total_ss <- sum(ss) + rss_full
+  term <- function(name) {
+    f <- (ss[[name]] / dfs[[name]]) / mse
+    list(term = name, ss = num(ss[[name]]), df = num(dfs[[name]]), dfError = num(df_res), ms = num(ss[[name]] / dfs[[name]]), f = num(f), p = num(stats::pf(f, dfs[[name]], df_res, lower.tail = FALSE)),
+         partialEtaSquared = num(ss[[name]] / (ss[[name]] + rss_full)), etaSquared = num(ss[[name]] / total_ss))
+  }
+  entry$anova <- list(terms = lapply(c("row", "column", "interaction"), term), residuals = list(ss = num(rss_full), df = num(df_res), ms = num(mse)), ssType = r$ss_type)
+  warnings <- character()
+  # The assumptions: Levene's test of the cells (about the median), the Shapiro-Wilk test of the residuals.
+  lev <- catching(levene_of(r$values[ids], "median"))
+  warnings <- c(warnings, lev$warnings)
+  entry$levene <- if (is.null(lev$value)) list(unavailable = lev$error) else list(name = "Levene's test of the cells (about the median)", method = "analysis of variance of the absolute deviations", statistic = list(name = "F", value = num(lev$value$statistic), df = list(num(lev$value$df[[1]]), num(lev$value$df[[2]]))), p = num(lev$value$p), calculation = "F distribution")
+  sw <- shapiro_of(stats::resid(fit), "Shapiro-Wilk (residuals)")
+  entry$residualNormality <- sw$result
+  printed <- c(paste(utils::capture.output(print(data.frame(term = c("row", "column", "interaction", "residuals"), ss = c(ss, rss_full), df = c(dfs, df_res), F = c(vapply(c("row", "column", "interaction"), function(n) (ss[[n]] / dfs[[n]]) / mse, numeric(1)), NA), p = c(vapply(c("row", "column", "interaction"), function(n) stats::pf((ss[[n]] / dfs[[n]]) / mse, dfs[[n]], df_res, lower.tail = FALSE), numeric(1)), NA)), row.names = FALSE, digits = 7)), collapse = "\n"), if (sw$output != "") sw$output)
+  # The comparisons after the ANOVA.
+  if (r$post_hoc == "tukey") {
+    aov_fit <- stats::aov(y ~ row * col, data = d)
+    tk <- catching(stats::TukeyHSD(aov_fit, which = c("row", "col"), conf.level = r$level))
+    warnings <- c(warnings, tk$warnings)
+    if (!is.null(tk$value)) {
+      entry$tukey <- lapply(c("row", "col"), function(w) {
+        m <- tk$value[[w]]
+        lv <- strsplit(rownames(m), "-", fixed = TRUE)
+        list(factor = if (w == "row") "row" else "column", comparisons = lapply(seq_len(nrow(m)), function(k) {
+          nm <- rownames(m)[[k]]
+          levels_ <- if (w == "row") r$rows else r$cols
+          hit <- NULL
+          for (a in levels_) for (b in levels_) if (identical(paste0(b, "-", a), nm)) hit <- c(a, b)
+          list(a = hit[[1]], b = hit[[2]], difference = num(m[k, "diff"]), interval = interval(c(m[k, "lwr"], m[k, "upr"])), level = r$level, p = num(m[k, "p adj"]))
+        }))
+      })
+      printed <- c(printed, paste(utils::capture.output(print(tk$value)), collapse = "\n"))
+    } else entry$tukey <- list(unavailable = tk$error)
+  } else if (r$post_hoc %in% c("series", "categories")) {
+    by_row <- r$post_hoc == "series"
+    cell_of <- function(rw, cl) ids[r$cell_row == rw & r$cell_col == cl]
+    mean_of <- function(id) mean(r$values[[id]])
+    outer_levels <- if (by_row) r$rows else r$cols
+    inner_levels <- if (by_row) r$cols else r$rows
+    rows <- list()
+    for (o in outer_levels) {
+      pr <- utils::combn(inner_levels, 2L)
+      for (k in seq_len(ncol(pr))) {
+        a <- if (by_row) cell_of(o, pr[1, k]) else cell_of(pr[1, k], o)
+        b <- if (by_row) cell_of(o, pr[2, k]) else cell_of(pr[2, k], o)
+        diff <- mean_of(b) - mean_of(a)
+        se <- sqrt(mse * (1 / length(r$values[[a]]) + 1 / length(r$values[[b]])))
+        t <- diff / se
+        crit <- stats::qt(1 - (1 - r$level) / 2, df_res)
+        rows[[length(rows) + 1L]] <- list(a = a, b = b, difference = num(diff), interval = interval(c(diff - crit * se, diff + crit * se)), level = r$level, statistic = num(t), df = num(df_res), p = list(raw = num(2 * stats::pt(-abs(t), df_res))))
+      }
+    }
+    raw <- vapply(rows, function(x) x$p$raw, numeric(1))
+    adj <- stats::p.adjust(raw, method = "holm")
+    entry$simple <- list(by = if (by_row) "series within each category" else "categories within each series", comparisons = lapply(seq_along(rows), function(k) { x <- rows[[k]]; x$p$adjusted <- num(adj[[k]]); x }))
+    printed <- c(printed, paste(utils::capture.output(print(data.frame(first = vapply(rows, function(x) x$a, character(1)), second = vapply(rows, function(x) x$b, character(1)), difference = vapply(rows, function(x) x$difference, numeric(1)), p = raw, p.holm = adj), row.names = FALSE)), collapse = "\n"))
+  }
+  entry$warnings <- unique(warnings)
+  entry$output <- paste(printed, collapse = "\n\n")
+  list(
+    status = "ok",
+    procedure = "twoway",
+    options = list(level = r$level, ssType = r$ss_type, postHoc = r$post_hoc),
+    results = list(entry),
+    adjustment = NULL,
+    errors = list(),
+    provenance = provenance(started)
+  )
+}
+
+# ---- The log-rank test of survival data (survival::survdiff): the groups' survival curves are compared through the events: at each event time the
+# events observed in each group are compared with the number expected if the groups had the same hazard; the chi-squared statistic has one degree of
+# freedom fewer than the number of groups. weights "peto" is the Peto-Peto (Fleming-Harrington, rho = 1) version, which weights early events more. The
+# median survival of each group is read from the Kaplan-Meier curve (survfit, log-log interval); two groups also have the hazard ratio of the second over
+# the first from a Cox model with one covariate (the Wald interval); three or more have every pair of groups tested, with a Holm adjustment.
+run_logrank <- function(r, started) {
+  ids <- r$ids
+  d <- data.frame(time = unlist(r$times[ids], use.names = FALSE), event = unlist(r$events[ids], use.names = FALSE), group = factor(rep(ids, lengths(r$times[ids])), levels = ids))
+  rho <- if (identical(r$weights, "peto")) 1 else 0
+  n <- as.integer(table(d$group)); events <- as.integer(tapply(d$event, d$group, sum))
+  warnings <- character()
+  # The omnibus test.
+  run <- if (sum(d$event) == 0) list(value = NULL, error = "no subject had the event (every time is censored)", warnings = character()) else catching(survival::survdiff(survival::Surv(time, event) ~ group, data = d, rho = rho))
+  warnings <- c(warnings, run$warnings)
+  df <- length(ids) - 1L
+  tst <- if (is.null(run$value)) list(unavailable = run$error) else {
+    chisq <- unname(run$value$chisq)
+    list(name = if (rho == 0) "Log-rank test (Mantel-Cox)" else "Peto-Peto test (Fleming-Harrington, rho = 1)", method = "survival::survdiff",
+         statistic = list(name = "chi-squared", value = num(chisq), df = list(num(df))), p = num(stats::pchisq(chisq, df, lower.tail = FALSE)),
+         calculation = "chi-squared distribution")
+  }
+  # Median survival of each group, from the Kaplan-Meier curve.
+  fit <- catching(survival::survfit(survival::Surv(time, event) ~ group, data = d, conf.int = r$level, conf.type = "log-log"))
+  warnings <- c(warnings, fit$warnings)
+  tab <- if (is.null(fit$value)) NULL else summary(fit$value)$table
+  groups <- lapply(seq_along(ids), function(i) {
+    med <- if (is.null(tab)) list(value = num(NA, "not calculated"), interval = interval(NULL)) else {
+      m <- unname(tab[i, "median"]); lo <- unname(tab[i, ncol(tab) - 1L]); hi <- unname(tab[i, ncol(tab)])
+      list(value = num(m, "the curve does not fall to 0.5"), interval = list(num(lo, "not reached"), num(hi, "not reached")))
+    }
+    list(id = ids[[i]], n = n[[i]], events = events[[i]], censored = n[[i]] - events[[i]],
+         expected = if (is.null(run$value) || rho != 0) num(NA, if (rho != 0) "the weighted test has no plain expected number" else "no test") else num(unname(run$value$exp[[i]])),
+         median = med)
+  })
+  # Two groups: the hazard ratio of the second over the first.
+  hr <- NULL
+  if (length(ids) == 2L && sum(d$event) > 0) {
+    cox <- catching(survival::coxph(survival::Surv(time, event) ~ group, data = d))
+    warnings <- c(warnings, cox$warnings)
+    hr <- if (is.null(cox$value)) list(unavailable = cox$error) else {
+      ci <- summary(cox$value, conf.int = r$level)$conf.int
+      list(name = "hazard ratio", definition = "hazard of the second group over the hazard of the first (Cox model)", value = num(unname(ci[1, "exp(coef)"])),
+           interval = interval(c(unname(ci[1, 3]), unname(ci[1, 4]))), level = r$level, method = "Cox proportional hazards model, Wald interval")
+    }
+  }
+  # Three or more groups: every pair of groups.
+  pairwise <- NULL
+  if (length(ids) >= 3L && sum(d$event) > 0) {
+    combos <- utils::combn(length(ids), 2L)
+    rows <- lapply(seq_len(ncol(combos)), function(k) {
+      a <- ids[[combos[1, k]]]; b <- ids[[combos[2, k]]]
+      sub <- d[d$group %in% c(a, b), ]; sub$group <- factor(as.character(sub$group), levels = c(a, b))
+      if (sum(sub$event) == 0) return(list(a = a, b = b, unavailable = "no subject of the two groups had the event"))
+      pr <- catching(survival::survdiff(survival::Surv(time, event) ~ group, data = sub, rho = rho))
+      if (is.null(pr$value)) return(list(a = a, b = b, unavailable = pr$error))
+      chisq <- unname(pr$value$chisq)
+      list(a = a, b = b, statistic = num(chisq), p = list(raw = num(stats::pchisq(chisq, 1L, lower.tail = FALSE))))
+    })
+    raw <- vapply(rows, function(x) if (is.null(x$p)) NA_real_ else x$p$raw, numeric(1))
+    adj <- stats::p.adjust(raw, method = "holm")
+    pairwise <- lapply(seq_along(rows), function(k) { row <- rows[[k]]; if (!is.null(row$p)) row$p$adjusted <- num(adj[[k]]); row })
+  }
+  printed <- c(if (!is.null(run$value)) paste(utils::capture.output(print(run$value)), collapse = "\n"),
+               if (!is.null(tab)) paste(utils::capture.output(print(tab)), collapse = "\n"),
+               if (!is.null(hr) && is.null(hr$unavailable)) paste(utils::capture.output(print(summary(survival::coxph(survival::Surv(time, event) ~ group, data = d), conf.int = r$level))), collapse = "\n"))
+  entry <- list(id = "logrank", n = nrow(d), events = sum(events), groups = groups, test = tst, warnings = unique(warnings), output = paste(printed, collapse = "\n\n"))
+  if (!is.null(hr)) entry$hazardRatio <- hr
+  if (!is.null(pairwise)) entry$pairwise <- pairwise
+  list(
+    status = if (is.null(tst$unavailable)) "ok" else "failed",
+    procedure = "logrank",
+    options = list(level = r$level, weights = r$weights),
     results = list(entry),
     adjustment = NULL,
     errors = list(),
@@ -877,20 +1447,25 @@ bca_mean_difference <- function(control, treated, level, mu = 0, seed_value = ES
 
 # The comparison of one group with the control, as the reply has it (the Estimation plot of the tests of groups).
 # Paired values (the same number, in the same order): the mean of the differences, the pairs resampled (the difference of each pair is the one sample).
-estimation_entry <- function(control_id, control, id, treated, level, mu = NULL, paired = FALSE, seed_value = ESTIMATION_SEED) {
-  side <- function(id, v) list(id = id, n = length(v), mean = num(if (length(v) > 0L) mean(v) else NA, "no values"), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values"))
+# `rank` is NULL for the values themselves, or "pooled" / "signed" when `control` and `treated` already are ranks (the rank tests): the numbers are
+# the same calculation, named for what they are, and each side sends its ranks for the plot to draw.
+estimation_entry <- function(control_id, control, id, treated, level, mu = NULL, paired = FALSE, seed_value = ESTIMATION_SEED, rank = NULL) {
+  side <- function(id, v) c(list(id = id, n = length(v), mean = num(if (length(v) > 0L) mean(v) else NA, "no values"), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values")), if (!is.null(rank)) list(ranks = as.numeric(v)))
   # One sample: the reference is the test value, with no values of its own.
   one <- !is.null(mu)
   entry <- list(id = paste0(control_id, "~", id), a = if (one) list(id = control_id, n = 0L, mean = mu, sd = num(NA, "a test value")) else side(control_id, control), b = side(id, treated))
   if (paired) entry$paired <- TRUE
+  if (!is.null(rank)) entry$ranked <- rank
   too_few <- if (paired && length(treated) < 2L) "the paired comparison needs at least 2 pairs" else if (!one && !paired && length(control) < 2L) "the control has fewer than 2 values" else if (length(treated) < 2L) "this group has fewer than 2 values" else NULL
   if (!is.null(too_few)) return(c(entry, list(unavailable = too_few, warnings = character(), output = "")))
   run <- catching(if (one) bca_mean_difference(NULL, treated, level, mu, seed_value) else if (paired) bca_mean_difference(NULL, treated - control, level, 0, seed_value) else bca_mean_difference(control, treated, level, 0, seed_value))
   if (is.null(run$value)) return(c(entry, list(unavailable = run$error, warnings = run$warnings, output = "")))
   v <- run$value
   printed <- data.frame(`mean difference` = v$estimate, lower = v$ci[1], upper = v$ci[2], `bias z0` = v$z0, acceleration = v$acceleration, check.names = FALSE)
+  if (identical(rank, "signed")) names(printed)[1] <- "mean signed rank" else if (!is.null(rank)) names(printed)[1] <- "mean rank difference"
   c(entry, list(
-    estimate = list(name = "mean difference", definition = if (one) "mean of the sample minus the test value" else if (paired) "mean of the differences of the pairs (second minus first)" else "mean of the group minus mean of the control", value = num(v$estimate), interval = interval(v$ci), level = level,
+    estimate = list(name = if (identical(rank, "signed")) "mean signed rank" else if (!is.null(rank)) "mean rank difference" else "mean difference",
+                    definition = if (identical(rank, "signed")) "mean of the signed ranks, sign(x - mu) * rank(|x - mu|)" else if (!is.null(rank)) (if (paired) "mean of the differences of the ranks of the pairs (second minus first), the values of both columns ranked together" else "mean rank of the group minus mean rank of the control, the values of the groups compared ranked together") else if (one) "mean of the sample minus the test value" else if (paired) "mean of the differences of the pairs (second minus first)" else "mean of the group minus mean of the control", value = num(v$estimate), interval = interval(v$ci), level = level,
                     method = sprintf("BCa bootstrap, %d resamples of %s, seed %d", ESTIMATION_RESAMPLES, if (paired) "the pairs" else "each group", seed_value)),
     bootstrap = list(resamples = ESTIMATION_RESAMPLES, seed = seed_value, bias = num(v$z0), acceleration = num(v$acceleration), mean = num(v$boot_mean), sd = num(v$boot_sd), density = v$density),
     warnings = run$warnings,
@@ -1019,7 +1594,7 @@ run_lm <- function(r, started) {
 
 # ---- Descriptive statistics of each column, in base R (stats only). Percentiles are of type 6 (the (n + 1) p kind);
 # the interval of the mean is t-based; the geometric mean, its SD factor and interval come from the logarithms (all values
-# must be above 0); skewness and kurtosis are the sample-adjusted G1 and G2 (as Excel and SPSS give them). A statistic
+# must be above 0); skewness and kurtosis are the sample-adjusted G1 and G2 (the bias-corrected sample estimates). A statistic
 # that cannot be calculated is NA with the reason.
 describe_values <- function(x, level) {
   n <- length(x)
@@ -1135,7 +1710,7 @@ read_request <- function(b) {
   if (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) || seed != round(seed) || seed < 1 || seed > 2147483647) return(problem("options.seed", "seed must be a whole number from 1 to 2147483647"))
   seed <- as.integer(seed)
   adjust <- o$adjust %||% "none"
-  if (!is.character(adjust) || !(adjust %in% c("none", "holm"))) return(problem("options.adjust", "adjust must be none or holm"))
+  if (!is.character(adjust) || length(adjust) != 1L || !(adjust %in% names(ADJUST_METHODS))) return(problem("options.adjust", paste("adjust must be one of:", paste(names(ADJUST_METHODS), collapse = ", "))))
   input <- b$input
   if (b$procedure %in% MULTI_GROUP) {
     variances <- o$variances %||% "classic"
@@ -1209,6 +1784,112 @@ read_request <- function(b) {
       counts <- c(both = sum(x == 1 & y == 1), firstOnly = sum(x == 1 & y == 0), secondOnly = sum(x == 0 & y == 1), neither = sum(x == 0 & y == 0))
     }
     return(list(procedure = b$procedure, level = as.numeric(level), test = test, ids = ids, values = values, counts = counts))
+  }
+  if (identical(b$procedure, "twoway")) {
+    ss_type <- o$ssType %||% "III"
+    if (!is.character(ss_type) || length(ss_type) != 1L || !(ss_type %in% c("II", "III"))) return(problem("options.ssType", "ssType must be II or III"))
+    post_hoc <- o$postHoc %||% "none"
+    if (!is.character(post_hoc) || length(post_hoc) != 1L || !(post_hoc %in% c("none", "tukey", "series", "categories"))) return(problem("options.postHoc", "postHoc must be none, tukey, series or categories"))
+    repeated <- o$repeated %||% FALSE
+    if (!is.logical(repeated) || length(repeated) != 1L || is.na(repeated)) return(problem("options.repeated", "repeated must be true or false"))
+    if (repeated) {
+      if (identical(post_hoc, "tukey")) return(problem("options.postHoc", "Tukey's test is not offered with repeated measures"))
+      if (!is.list(input) || !identical(input$design, "mixed")) return(problem("input.design", "the design must be mixed"))
+      rows <- vapply(input$rows %||% list(), function(x) if (is.character(x) && length(x) == 1L && nzchar(x)) x else NA_character_, character(1))
+      cols <- vapply(input$columns %||% list(), function(x) if (is.character(x) && length(x) == 1L && nzchar(x)) x else NA_character_, character(1))
+      if (length(rows) < 2L || length(rows) > MAX_TABLE_SIDE || anyNA(rows) || anyDuplicated(rows)) return(problem("input.rows", sprintf("there must be 2 to %d rows, each with an ID of its own", MAX_TABLE_SIDE)))
+      if (length(cols) < 2L || length(cols) > MAX_TABLE_SIDE || anyNA(cols) || anyDuplicated(cols)) return(problem("input.columns", sprintf("there must be 2 to %d columns, each with an ID of its own", MAX_TABLE_SIDE)))
+      subjects <- input$subjects
+      if (!is.list(subjects) || length(subjects) < 3L) return(problem("input.subjects", "there must be at least 3 subjects"))
+      sids <- character(); svals <- list(); scol <- character()
+      for (i in seq_along(subjects)) {
+        sj <- subjects[[i]]
+        id <- sj$id
+        if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% sids) return(problem(sprintf("input.subjects[%d].id", i - 1L), "each subject needs an ID of its own"))
+        if (!is.character(sj$column) || length(sj$column) != 1L || !(sj$column %in% cols)) return(problem(sprintf("input.subjects[%d].column", i - 1L), "the column must be one of input.columns"))
+        v <- as_values(sj$values %||% list())
+        if (is.null(v) || length(v) != length(rows)) return(problem(sprintf("input.subjects[%d].values", i - 1L), "each subject needs one finite number for each row"))
+        sids <- c(sids, id); svals[[id]] <- v; scol[[id]] <- sj$column
+      }
+      if (!all(cols %in% scol)) return(problem("input.subjects", "every column needs at least one subject"))
+      return(list(procedure = "twoway", level = as.numeric(level), repeated = TRUE, post_hoc = post_hoc, rows = rows, cols = cols, subject_ids = sids, subject_values = svals, subject_col = scol[sids]))
+    }
+    if (!is.list(input) || !identical(input$design, "twoway")) return(problem("input.design", "the design must be twoway"))
+    cells <- input$cells
+    if (!is.list(cells) || length(cells) < 4L || length(cells) > MAX_TABLE_SIDE * MAX_TABLE_SIDE) return(problem("input.cells", "there must be at least 4 cells (2 rows by 2 columns)"))
+    ids <- character(); rows <- character(); cols <- character(); values <- list(); cell_row <- character(); cell_col <- character()
+    for (i in seq_along(cells)) {
+      g <- cells[[i]]
+      id <- g$id; rw <- g$row; cl <- g$column
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.cells[%d].id", i - 1L), "each cell needs an ID of its own"))
+      if (!is.character(rw) || length(rw) != 1L || !nzchar(rw) || !is.character(cl) || length(cl) != 1L || !nzchar(cl)) return(problem(sprintf("input.cells[%d]", i - 1L), "each cell needs a row and a column"))
+      v <- as_values(g$values %||% list())
+      if (is.null(v) || length(v) < 1L) return(problem(sprintf("input.cells[%d].values", i - 1L), "values must be finite numbers, at least one for each cell"))
+      ids <- c(ids, id); values[[id]] <- v; cell_row[[id]] <- rw; cell_col[[id]] <- cl
+      if (!(rw %in% rows)) rows <- c(rows, rw)
+      if (!(cl %in% cols)) cols <- c(cols, cl)
+    }
+    if (length(rows) < 2L || length(cols) < 2L) return(problem("input.cells", "there must be at least 2 row levels and 2 column levels"))
+    key <- paste(cell_row[ids], cell_col[ids])
+    if (anyDuplicated(key) || length(ids) != length(rows) * length(cols)) return(problem("input.cells", "every row level needs one cell in every column level"))
+    return(list(procedure = "twoway", level = as.numeric(level), ss_type = ss_type, post_hoc = post_hoc, ids = ids, rows = rows, cols = cols, cell_row = cell_row[ids], cell_col = cell_col[ids], values = values))
+  }
+  if (identical(b$procedure, "assumptions")) {
+    center <- o$center %||% "median"
+    if (!is.character(center) || length(center) != 1L || !(center %in% c("median", "mean"))) return(problem("options.center", "center must be median or mean"))
+    if (!is.list(input) || !identical(input$design, "columns")) return(problem("input.design", "the design must be columns"))
+    groups <- input$groups
+    if (!is.list(groups) || length(groups) == 0L || length(groups) > MAX_TABLE_SIDE) return(problem("input.groups", sprintf("there must be 1 to %d groups", MAX_TABLE_SIDE)))
+    ids <- character(); values <- list()
+    for (i in seq_along(groups)) {
+      g <- groups[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.groups[%d].id", i - 1L), "each group needs an ID of its own"))
+      v <- as_values(g$values %||% list())
+      if (is.null(v)) return(problem(sprintf("input.groups[%d].values", i - 1L), "values must be finite numbers (leave missing values out)"))
+      ids <- c(ids, id); values[[id]] <- v
+    }
+    return(list(procedure = "assumptions", level = as.numeric(level), center = center, ids = ids, values = values))
+  }
+  if (b$procedure %in% c("rm_anova", "friedman")) {
+    post_hoc <- o$postHoc %||% "pairwise"
+    if (!is.character(post_hoc) || length(post_hoc) != 1L || !(post_hoc %in% c("pairwise", "none"))) return(problem("options.postHoc", "postHoc must be pairwise or none"))
+    if (!is.list(input) || !identical(input$design, "repeated")) return(problem("input.design", "the design must be repeated"))
+    conditions <- input$conditions
+    if (!is.list(conditions) || length(conditions) < 2L || length(conditions) > MAX_TABLE_SIDE) return(problem("input.conditions", sprintf("there must be 2 to %d conditions", MAX_TABLE_SIDE)))
+    ids <- character(); values <- list()
+    for (i in seq_along(conditions)) {
+      g <- conditions[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.conditions[%d].id", i - 1L), "each condition needs an ID of its own"))
+      v <- g$values
+      ok <- is.list(v) && length(v) >= 2L && all(vapply(v, function(x) is.numeric(x) && length(x) == 1L && is.finite(x), logical(1)))
+      if (!ok) return(problem(sprintf("input.conditions[%d].values", i - 1L), "values must be finite numbers, one for each subject (at least 2 subjects)"))
+      ids <- c(ids, id); values[[id]] <- as.numeric(unlist(v))
+    }
+    if (length(unique(lengths(values))) != 1L) return(problem("input.conditions", "every condition needs one value for each subject"))
+    return(list(procedure = b$procedure, level = as.numeric(level), post_hoc = post_hoc, ids = ids, values = values))
+  }
+  if (identical(b$procedure, "logrank")) {
+    weights <- o$weights %||% "logrank"
+    if (!is.character(weights) || length(weights) != 1L || !(weights %in% LOGRANK_WEIGHTS)) return(problem("options.weights", paste("weights must be one of:", paste(LOGRANK_WEIGHTS, collapse = ", "))))
+    if (!is.list(input) || !identical(input$design, "survival")) return(problem("input.design", "the design must be survival"))
+    groups <- input$groups
+    if (!is.list(groups) || length(groups) < 2L || length(groups) > MAX_TABLE_SIDE) return(problem("input.groups", sprintf("there must be 2 to %d groups", MAX_TABLE_SIDE)))
+    ids <- character(); times <- list(); events <- list()
+    for (i in seq_along(groups)) {
+      g <- groups[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(problem(sprintf("input.groups[%d].id", i - 1L), "each group needs an ID of its own"))
+      tm <- g$times; ev <- g$events
+      ok_t <- is.list(tm) && length(tm) >= 1L && all(vapply(tm, function(x) is.numeric(x) && length(x) == 1L && is.finite(x) && x >= 0, logical(1)))
+      if (!ok_t) return(problem(sprintf("input.groups[%d].times", i - 1L), "times must be finite numbers of 0 or more, one for each subject"))
+      ok_e <- is.list(ev) && length(ev) == length(tm) && all(vapply(ev, function(x) is.numeric(x) && length(x) == 1L && (x == 0 || x == 1), logical(1)))
+      if (!ok_e) return(problem(sprintf("input.groups[%d].events", i - 1L), "events must be 0 (censored) or 1 (event), one for each time"))
+      ids <- c(ids, id)
+      times[[id]] <- as.numeric(unlist(tm)); events[[id]] <- as.numeric(unlist(ev))
+    }
+    return(list(procedure = "logrank", level = as.numeric(level), weights = weights, ids = ids, times = times, events = events))
   }
   if (identical(b$procedure, "table_test")) {
     test <- o$test %||% "fisher"
@@ -1338,6 +2019,7 @@ read_request <- function(b) {
     variances <- o$variances %||% "welch"
     hedges <- o$hedges %||% FALSE
     if (!is.logical(paired) || length(paired) != 1L) return(problem("options.paired", "paired must be true or false"))
+    if (identical(b$procedure, "paired_sign_test") && !isTRUE(paired)) return(problem("options.paired", "the sign test needs paired values (paired must be true)"))
     if (!is.character(variances) || length(variances) != 1L || !(variances %in% c("welch", "student", "levene"))) return(problem("options.variances", "variances must be welch, student or levene"))
     if (!is.logical(hedges) || length(hedges) != 1L) return(problem("options.hedges", "hedges must be true or false"))
     if (!is.list(input) || !identical(input$design, "two-group")) return(problem("input.design", "the design must be two-group"))
@@ -1400,6 +2082,7 @@ provenance <- function(started) {
     requestId = sprintf("%d-%.0f", Sys.getpid(), as.numeric(started) * 1e6)
   )) |> c(list(packages = list(stats = as.character(utils::packageVersion("stats")),
                                 rstatix = if (has_rstatix) as.character(utils::packageVersion("rstatix")) else "not installed",
+                                survival = if (has_survival) as.character(utils::packageVersion("survival")) else "not installed",
                                 plumber2 = as.character(utils::packageVersion("plumber2")),
                                 jsonlite = as.character(utils::packageVersion("jsonlite")))))
 }
@@ -1415,6 +2098,10 @@ run_request <- function(r) {
   if (identical(r$procedure, "table_test")) return(run_table_test(r, started))
   if (identical(r$procedure, "mcnemar")) return(run_mcnemar(r, started))
   if (identical(r$procedure, "cochran_q")) return(run_cochran_q(r, started))
+  if (identical(r$procedure, "logrank")) return(run_logrank(r, started))
+  if (r$procedure %in% c("rm_anova", "friedman")) return(run_repeated(r, started))
+  if (identical(r$procedure, "assumptions")) return(run_assumptions(r, started))
+  if (identical(r$procedure, "twoway")) return(run_twoway(r, started))
   if (identical(r$procedure, "proportion_trend")) return(run_proportion_trend(r, started))
   two_group <- r$procedure %in% TWO_GROUP
   correlation <- identical(r$procedure, "correlation")
@@ -1429,7 +2116,13 @@ run_request <- function(r) {
     if (two_group) {
       cmp <- r$pairs[[id]]
       g <- two_group_comparison(r$procedure, id, cmp$a, cmp$b, r$paired, r$variances, r$hedges, r$sides, r$level)
-      if (isTRUE(r$estimation)) g$estimation <- estimation_entry(cmp$a$id, cmp$a$values, cmp$b$id, cmp$b$values, r$level, paired = r$paired, seed_value = r$seed)
+      if (isTRUE(r$estimation) && !identical(r$procedure, "paired_sign_test")) {
+        # The rank-sum (and paired signed-rank) test: the plot is of the ranks of the two groups' values together.
+        ranked <- identical(r$procedure, "two_sample_wilcoxon")
+        pooled <- if (ranked) rank(c(cmp$a$values, cmp$b$values))
+        na <- length(cmp$a$values)
+        g$estimation <- estimation_entry(cmp$a$id, if (ranked) pooled[seq_len(na)] else cmp$a$values, cmp$b$id, if (ranked) pooled[na + seq_along(cmp$b$values)] else cmp$b$values, r$level, paired = r$paired, seed_value = r$seed, rank = if (ranked) "pooled")
+      }
       if (r$normality || r$lognormality) {
         # The Shapiro-Wilk tests are of the values of each group (and of their logarithms, when asked for); of the
         # differences when the groups are paired (the assumption of the paired t test is about them; no lognormality).
@@ -1459,7 +2152,15 @@ run_request <- function(r) {
       return(g)
     }
     g <- one_sample_group(r$procedure, id, r$values[[id]], r$mu, r$sides, r$level)
-    if (isTRUE(r$estimation) && r$procedure %in% c("one_sample_t", "wilcoxon_signed_rank")) g$estimation <- estimation_entry("reference", NULL, id, r$values[[id]], r$level, r$mu, seed_value = r$seed)
+    if (isTRUE(r$estimation) && r$procedure %in% c("one_sample_t", "wilcoxon_signed_rank")) {
+      if (identical(r$procedure, "wilcoxon_signed_rank")) {
+        # The signed ranks of x - mu: the test's own ranks, with the sign of each difference; zero is the test value.
+        d <- r$values[[id]] - r$mu
+        g$estimation <- estimation_entry("reference", NULL, id, sign(d) * rank(abs(d)), r$level, 0, seed_value = r$seed, rank = "signed")
+      } else {
+        g$estimation <- estimation_entry("reference", NULL, id, r$values[[id]], r$level, r$mu, seed_value = r$seed)
+      }
+    }
     if (r$normality || r$lognormality) {
       sw <- if (r$normality) normality_of(r$values[[id]]) else list(result = NULL, output = "")
       lw <- if (r$lognormality) lognormality_of(r$values[[id]]) else list(result = NULL, output = "")
@@ -1472,15 +2173,15 @@ run_request <- function(r) {
   })
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
   adjustment <- NULL
-  if (r$adjust == "holm" && any(done)) {
+  if (r$adjust != "none" && any(done)) {
     raw <- vapply(results[done], function(g) g$p$raw, numeric(1))
-    adjusted <- rstatix::adjust_pvalue(data.frame(p = raw), p.col = "p", method = "holm")$p.adj
+    adjusted <- stats::p.adjust(raw, method = ADJUST_METHODS[[r$adjust]])
     k <- 0L
     for (i in which(done)) {
       k <- k + 1L
       results[[i]]$p$adjusted <- num(adjusted[k])
     }
-    adjustment <- list(method = "holm", controls = "family-wise error rate", family = as.list(r$ids[done]), size = sum(done))
+    adjustment <- list(method = r$adjust, controls = if (r$adjust == "bh") "false discovery rate" else "family-wise error rate", family = as.list(r$ids[done]), size = sum(done))
   }
   list(
     status = if (all(done)) "ok" else if (any(done)) "partial" else "failed",
@@ -1557,7 +2258,7 @@ function(request, response) {
   if (is.null(body)) return(failed(400L, list(list(code = "bad_json", message = "the body is not JSON"))))
   r <- read_request(body)
   if (!is.null(r$errors)) return(failed(if (r$errors[[1]]$code == "protocol") 409L else 400L, r$errors))
-  if (!has_rstatix && !(r$procedure %in% c("descriptive", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "lm"))) return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
+  if (!has_rstatix && !(r$procedure %in% c("descriptive", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "logrank", "rm_anova", "friedman", "assumptions", "twoway", "lm"))) return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
   done <- catching(run_request(r))
   if (is.null(done$value)) return(failed(500L, list(list(code = "r_error", message = done$error))))
   done$value

@@ -61,7 +61,7 @@ describe('the settings', () => {
     expect(multiGroupTestOf({})).toEqual({ procedure: 'anova', variances: 'classic', postHoc: 'tukey' });
     expect(multiGroupTestOf({ multiGroup: { procedure: 'kruskal', variances: 'classic', postHoc: 'dunn' } }).procedure).toBe('kruskal');
     expect(MULTI_GROUP_INFO.anova.postHoc[0]).toBe('tukey');
-    expect(MULTI_GROUP_INFO.kruskal.postHoc).toEqual(['dunn', 'none']);
+    expect(MULTI_GROUP_INFO.kruskal.postHoc).toEqual(['dunn', 'conover', 'none']);
   });
 
   it('name the test', () => {

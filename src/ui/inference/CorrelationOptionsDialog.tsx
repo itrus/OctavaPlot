@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { CORRELATION_INFO, CORRELATION_SIDES } from '../../model/inference/correlation';
-import type { CorrelationTest, TableKind, TestSides } from '../../model/types';
+import type { CorrelationTest, PAdjust, TableKind, TestSides } from '../../model/types';
 import { Modal } from '../dialogs/DialogShell';
+import { AdjustSelect } from './AdjustSelect';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { OptionTabs } from './OptionTabs';
 import { LevelInput, useLevelField } from './LevelInput';
@@ -9,7 +10,7 @@ import { ProcedurePicker } from './ProcedurePicker';
 
 /**
  * The options of a correlation: the coefficient (Pearson, Spearman or Kendall), the sides, the confidence level of the interval
- * and Holm's adjustment over the Y series. Run applies them (Options… at the top opens this window again), and the correlation
+ * and the adjustment of the p-values over the Y series. Run applies them (Options… at the top opens this window again), and the correlation
  * runs in R with them; the view runs it again whenever they change.
  */
 export function CorrelationOptionsDialog({ test, level, display, tableName, tableKind, onApply, onClose }: {
@@ -26,9 +27,9 @@ export function CorrelationOptionsDialog({ test, level, display, tableName, tabl
   const [pairs, setPairs] = useState(test.pairs);
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
-  const [holm, setHolm] = useState(test.adjust === 'holm');
+  const [adjust, setAdjust] = useState<PAdjust>(test.adjust);
   const [shown, setShown] = useState(display);
-  const apply = () => chosenLevel !== null && onApply({ method, sides, adjust: holm ? 'holm' : 'none', pairs }, chosenLevel, shown);
+  const apply = () => chosenLevel !== null && onApply({ method, sides, adjust, pairs }, chosenLevel, shown);
   return (
     <Modal title="Correlation" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null}>
       {tableKind === 'xy' && pairs === 'xy' ? (
@@ -60,9 +61,7 @@ export function CorrelationOptionsDialog({ test, level, display, tableName, tabl
         </label>
         {method !== 'kendall' && <LevelInput text={levelField.text} onChange={levelField.setText} />}
         {method === 'spearman' && <p className="muted small">The interval of Spearman&apos;s rho is an approximation (Fisher&apos;s z with the Bonett-Wright standard error), not an exact interval.</p>}
-        <label className="choice-label">
-          <input type="checkbox" checked={holm} onChange={(e) => setHolm(e.target.checked)} /> Adjust the p-values for several {pairs === 'xy' && tableKind === 'xy' ? 'Y series' : 'pairs'} (Holm)
-        </label>
+        <AdjustSelect value={adjust} onChange={setAdjust} what={`several ${pairs === 'xy' && tableKind === 'xy' ? 'Y series' : 'pairs'}`} />
       </div>
       </OptionTabs>
     </Modal>

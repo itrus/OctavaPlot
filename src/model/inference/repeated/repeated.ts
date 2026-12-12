@@ -1,0 +1,80 @@
+import type { Analysis, DataTable, Id, RepeatedProcedure, RepeatedTest } from '../../types';
+import { scanColumn } from '../columns';
+import { STATS_PROTOCOL } from '../rReply';
+
+/**
+ * The input of a repeated-measures analysis, and the request sent to R (protocol 1). The data are read from a column table at the level of the
+ * subject: each column is a condition (for example three times, or three doses given to the same subjects), each row a subject.
+ * - every column with a value is a condition (at least two); a subject needs a value under every condition: a row with an empty or excluded
+ *   cell in one of them is left out, and counted;
+ * - a column with no value is not used and is said in the notes; at least two subjects are needed;
+ * - the pairs of conditions (post-tests) are for three or more conditions.
+ */
+
+export const DEFAULT_REPEATED_TEST: RepeatedTest = { procedure: 'rm_anova', postHoc: 'pairwise' };
+
+/** The analyses: what each is about (a card of the Options window). */
+export const REPEATED_INFO: Record<RepeatedProcedure, { label: string; about: string }> = {
+  rm_anova: {
+    label: 'Repeated-measures ANOVA (one way)',
+    about: 'Whether the mean differs among the conditions, for the same subjects: F with Mauchly\'s test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrections, generalized and partial eta squared; the pairs by paired t tests',
+  },
+  friedman: {
+    label: 'Friedman test',
+    about: 'The rank version, for values that are not normal: the conditions are ranked within each subject; chi-squared with Kendall\'s W as the effect size, the mean rank of each condition; the pairs by paired Wilcoxon signed-rank tests',
+  },
+};
+
+/** The settings of a repeated-measures analysis, with the defaults where it has none (an analysis of another kind has none). */
+export const repeatedTestOf = (analysis: Pick<Analysis, 'repeated'>): RepeatedTest => ({ ...DEFAULT_REPEATED_TEST, ...analysis.repeated });
+
+/** One condition: a column with a value for each subject kept. */
+interface RepeatedCondition {
+  id: Id;
+  label: string;
+  values: number[];
+}
+
+export interface RepeatedInput {
+  /** The conditions used, in the order of the table; each has one value for each subject kept. */
+  conditions: RepeatedCondition[];
+  /** The subjects kept (rows with a value under every condition used). */
+  subjects: number;
+  /** What the browser decided that the user should know, one line each. */
+  notes: string[];
+  /** Why this table cannot be analysed; null when it can. */
+  refusal: string | null;
+}
+
+const refused = (refusal: string, notes: string[] = []): RepeatedInput => ({ conditions: [], subjects: 0, notes, refusal });
+
+export function repeatedInput(table: DataTable): RepeatedInput {
+  if (table.kind !== 'column') return refused('A repeated-measures analysis needs a column table: each column is a condition, each row a subject.');
+  const scanned = table.groups.map((g) => ({ id: g.id, label: g.name, ...scanColumn(g) }));
+  const used = scanned.filter((c) => !c.cells.every((v) => v === null));
+  const empty = scanned.filter((c) => c.cells.every((v) => v === null)).map((c) => c.label);
+  const notes: string[] = [];
+  if (empty.length > 0) notes.push(`Not used: ${empty.length === 1 ? 'the column' : 'the columns'} ${empty.join(', ')} ${empty.length === 1 ? 'has' : 'have'} no values.`);
+  if (used.length < 2) return refused('A repeated-measures analysis needs at least 2 columns with values: the same subjects under each condition.', notes);
+  const rows = Math.max(...used.map((c) => c.cells.length));
+  const kept: number[] = [];
+  for (let i = 0; i < rows; i += 1) if (used.every((c) => (c.cells[i] ?? null) !== null)) kept.push(i);
+  // A row with no value at all is not a subject; one with some values is incomplete.
+  const started = Array.from({ length: rows }, (_, i) => used.some((c) => (c.cells[i] ?? null) !== null));
+  const incomplete = started.filter((s, i) => s && !kept.includes(i)).length;
+  if (incomplete > 0) notes.push(`${incomplete} ${incomplete === 1 ? 'subject' : 'subjects'} with an empty or excluded value under some condition ${incomplete === 1 ? 'was' : 'were'} left out.`);
+  if (kept.length < 2) return refused('At least 2 subjects need a value under every condition.', notes);
+  return { conditions: used.map((c) => ({ id: c.id, label: c.label, values: kept.map((i) => c.cells[i] as number) })), subjects: kept.length, notes, refusal: null };
+}
+
+/** The request of protocol 1 (null when there is nothing to analyse). */
+export function repeatedRequest(test: RepeatedTest, level: number, input: RepeatedInput) {
+  if (input.refusal) return null;
+  return {
+    protocol: STATS_PROTOCOL,
+    procedure: test.procedure,
+    options: { level, postHoc: test.postHoc },
+    input: { design: 'repeated' as const, conditions: input.conditions.map((c) => ({ id: c.id, values: c.values })) },
+  };
+}
+export type RepeatedRequest = NonNullable<ReturnType<typeof repeatedRequest>>;

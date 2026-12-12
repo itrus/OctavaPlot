@@ -1,6 +1,7 @@
 import type { ContingencyComparisonTest, ContingencyInterval } from '../../types';
 import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum, type TestReply } from '../rReply';
 import { isObj } from '../../../util/isObj';
+import { readPairs, type PairResult } from '../pvalues/pairwise';
 
 /** Reading the reply of R to a request of a contingency analysis (protocol 1, scripts/plumber2.R), on the readers of rReply.ts. */
 
@@ -130,6 +131,10 @@ export interface TableResult {
   effect: Part<{ name: string; definition: string; value: RNum }>;
   /** The smallest expected count, and how many of the cells are under 5. */
   expected: Part<{ min: RNum; below5: number; cells: number }>;
+  /** The standardised (adjusted) residual of every cell, by group and in the order of the rows: about standard normal under independence. `critical` is 1.96, `bonferroni` the same cut-off for the number of cells. */
+  residuals?: Part<{ values: Record<string, RNum[]>; critical: RNum; bonferroni: RNum; cells: number }>;
+  /** Three or more groups: every pair of groups, tested as the whole table was, with a Holm adjustment. */
+  pairwise?: PairResult[];
   warnings: string[];
   output: string;
 }
@@ -153,9 +158,20 @@ function readTable(g: unknown, i: number): TableResult {
     test: readTestPart(g.test, `${at}.test`),
     effect: typeof effect.unavailable === 'string' ? { unavailable: effect.unavailable } : { name: str(effect.name) ?? '', definition: str(effect.definition) ?? '', value: readNum(effect.value, `${at}.effect.value`) },
     expected: typeof expected.unavailable === 'string' ? { unavailable: expected.unavailable } : { min: readNum(expected.min, `${at}.expected.min`), below5: need(num(expected.below5), `${at}.expected.below5`), cells: need(num(expected.cells), `${at}.expected.cells`) },
+    ...(g.residuals === undefined ? {} : { residuals: readResiduals(g.residuals, `${at}.residuals`) }),
+    ...(g.pairwise === undefined ? {} : { pairwise: readPairs(g.pairwise, `${at}.pairwise`) }),
     warnings: strings(g.warnings),
     output: str(g.output) ?? '',
   };
+}
+
+function readResiduals(v: unknown, at: string): NonNullable<TableResult['residuals']> {
+  if (!isObj(v)) throw new ShapeError(at);
+  if (typeof v.unavailable === 'string') return { unavailable: v.unavailable };
+  if (!isObj(v.values)) throw new ShapeError(`${at}.values`);
+  const values: Record<string, RNum[]> = {};
+  for (const [id, col] of Object.entries(v.values)) values[id] = (Array.isArray(col) ? col : []).map((x, k) => readNum(x, `${at}.values.${id}[${k}]`));
+  return { values, critical: readNum(v.critical, `${at}.critical`), bonferroni: readNum(v.bonferroni, `${at}.bonferroni`), cells: need(num(v.cells), `${at}.cells`) };
 }
 
 /** The reply to a test of the whole table as typed values, or what about its shape this version cannot read. */

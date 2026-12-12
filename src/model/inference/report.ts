@@ -1,5 +1,6 @@
 import type { SheetRow } from '../project/resultSheet';
-import type { StarsConvention, TestSides } from '../types';
+import type { PAdjust, StarsConvention, TestSides } from '../types';
+import { ADJUST_INFO } from './pvalues/adjust';
 import { stars } from './display';
 import type { RInterval, RNum } from './rReply';
 
@@ -77,19 +78,19 @@ export function sheetRows<T>(items: readonly T[]): { row: RowFn<T>; gap: (key: s
 /** The rows of the P value of every test: raw, Holm-adjusted when asked, the asterisks, and how a Wilcoxon p was calculated. */
 export function pRows<T extends { p?: { raw: RNum; adjusted?: RNum; calculation: string } }>(
   row: RowFn<T>,
-  o: { sides: TestSides; holm: boolean; convention: StarsConvention; calculation: boolean },
+  o: { sides: TestSides; adjust: PAdjust; convention: StarsConvention; calculation: boolean },
 ): SheetRow[] {
   return [
     row('p', `P value (${SIDE_WORDS[o.sides]})`, (g) => (g.p ? pCell(g.p.raw.value) : ''), (g) => exact(g.p?.raw)),
-    ...(o.holm ? [row('padj', 'P value, Holm-adjusted', (g) => (g.p?.adjusted ? pCell(g.p.adjusted.value) : ''), (g) => exact(g.p?.adjusted))] : []),
-    ...(o.convention === 'none' ? [] : [row('stars', `P value summary${o.holm ? ' (adjusted)' : ''}`, (g) => (g.p ? stars(pUsed(g), o.convention) : ''))]),
+    ...(o.adjust !== 'none' ? [row('padj', `P value, ${ADJUST_INFO[o.adjust].short}-adjusted`, (g) => (g.p?.adjusted ? pCell(g.p.adjusted.value) : ''), (g) => exact(g.p?.adjusted))] : []),
+    ...(o.convention === 'none' ? [] : [row('stars', `P value summary${o.adjust !== 'none' ? ' (adjusted)' : ''}`, (g) => (g.p ? stars(pUsed(g), o.convention) : ''))]),
     ...(o.calculation ? [row('calc', 'Calculation of P', (g) => g.p?.calculation ?? '')] : []),
   ];
 }
 
 /** The p-value of a bullet: then in one bracket how it was calculated (Wilcoxon) and the adjusted p-value. */
-export function pSentence(p: { raw: RNum; adjusted?: RNum; calculation: string }, withCalculation: boolean): string {
-  const notes = [...(withCalculation ? [p.calculation] : []), ...(p.adjusted ? [`Holm-adjusted ${pText(p.adjusted.value)}`] : [])];
+export function pSentence(p: { raw: RNum; adjusted?: RNum; calculation: string }, withCalculation: boolean, adjust: PAdjust = 'holm'): string {
+  const notes = [...(withCalculation ? [p.calculation] : []), ...(p.adjusted ? [`${ADJUST_INFO[adjust === 'none' ? 'holm' : adjust].short}-adjusted ${pText(p.adjusted.value)}`] : [])];
   return `${pText(p.raw.value)}${notes.length > 0 ? ` (${notes.join('; ')})` : ''}`;
 }
 

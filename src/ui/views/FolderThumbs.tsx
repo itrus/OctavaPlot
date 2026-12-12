@@ -11,6 +11,10 @@ import { MULTI_GROUP_INFO, multiGroupTestOf } from '../../model/inference/multiG
 import { CORRELATION_INFO, correlationTestOf } from '../../model/inference/correlation';
 import { CONTINGENCY_INFO, contingencyTestOf } from '../../model/inference/contingency/contingency';
 import { MATCHED_INFO, matchedTestOf } from '../../model/inference/matched';
+import { LOGRANK_INFO, logRankTestOf } from '../../model/inference/survival/logrank';
+import { REPEATED_INFO, repeatedTestOf } from '../../model/inference/repeated/repeated';
+import { assumptionsTestOf } from '../../model/inference/assumptions/assumptions';
+import { twoWayTestOf } from '../../model/inference/twoway/twoway';
 
 /** The small pictures of a folder overview: what a page looks like, drawn from the page itself. */
 
@@ -81,6 +85,10 @@ function AnalysisThumb({ analysis, project }: { analysis: Analysis; project: Pro
       {analysis.kind === 'multigroup' && <span className="muted">{analysis.multiGroup ? MULTI_GROUP_INFO[multiGroupTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'correlation' && <span className="muted">{analysis.correlation ? CORRELATION_INFO[correlationTestOf(analysis).method].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'matched' && <span className="muted">{analysis.matched ? MATCHED_INFO[matchedTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'twoway' && <span className="muted">{analysis.twoWay ? twoWayTestOf(analysis).repeated ? 'Repeated measures on the categories' : `Type ${twoWayTestOf(analysis).ssType} sums of squares` : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'assumptions' && <span className="muted">{analysis.assumptions ? `Levene about the ${assumptionsTestOf(analysis).center}` : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'repeated' && <span className="muted">{analysis.repeated ? REPEATED_INFO[repeatedTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'logrank' && <span className="muted">{analysis.logRank ? LOGRANK_INFO[logRankTestOf(analysis).weights].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'contingency' && <span className="muted">{analysis.contingency ? CONTINGENCY_INFO[contingencyTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'onesample' && <span className="muted">{analysis.test ? PROCEDURE_INFO[oneSampleTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
     </div>

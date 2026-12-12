@@ -244,3 +244,42 @@ describe('the R scripts of the whole table and the trend', () => {
     expect(script).toContain('print(prop.trend.test(counts$x, counts$n, score = seq_len(nrow(counts))))');
   });
 });
+
+describe('the standardised residuals of the whole table', () => {
+  const STDRES = { Low: [3.159171, -1.28534, -2.02861], Mid: [-0.287197, 0.856893, -0.624188], High: [-2.871974, 0.428447, 2.652798] };
+  const withResiduals = () => {
+    const base = RC_CHISQ_REPLY as { results: Array<Record<string, unknown>> };
+    const ids = (base.results[0].groups as Array<{ id: string }>).map((x) => x.id);
+    const values = Object.fromEntries(ids.map((id, k) => [id, Object.values(STDRES)[k]]));
+    return { ...base, results: [{ ...base.results[0], residuals: { values, critical: 1.959964, bonferroni: 2.772921, cells: 9 } }] };
+  };
+
+  it('are read cell by cell, and the sheet has a row for each outcome with them in the columns of the groups', () => {
+    const reply = readTable(withResiduals());
+    const res = reply.results[0].residuals;
+    expect(res && res.unavailable === undefined && res.cells).toBe(9);
+    const sheet = tableSheet(reply, LABELS, ROWS, COUNTS, 'three', 4);
+    const cells = (key: string) => sheet.rows.find((r) => r.key === key)?.cells;
+    expect(cells('resid-r1')).toEqual(['3.159', '-0.2872', '-2.872', '']);
+    expect(cells('resid-r3')).toEqual(['-2.029', '-0.6242', '2.653', '']);
+    expect(sheet.rows.find((r) => r.key === 'resid-r1')?.label).toBe('Standardised residual: Cured');
+  });
+
+  it('are in the words: the cells beyond ±1.96 with the direction, the stricter cut-off for all the cells, and the method', () => {
+    const words = interpretationText(tableInterpretation(readTable(withResiduals()), LABELS, 'Test of the table', 4, ROWS));
+    expect(words).toMatch(/4 of the 9 cells had a standardised residual beyond ±1\.96 \(2 beyond ±2\.773, the same cut-off for the 9 cells together\)/);
+    expect(words).toMatch(/Low, Cured: more subjects than expected \(standardised residual = 3\.159\)/);
+    expect(words).toMatch(/High, Cured: fewer subjects than expected \(standardised residual = -2\.872\)/);
+    expect(words).toMatch(/The standardised residual of a cell is \(observed − expected\)/);
+  });
+
+  it('say when no cell passes the cut-off, and are absent from an older reply', () => {
+    const quiet = withResiduals();
+    const flat = { ...quiet, results: [{ ...quiet.results[0], residuals: { ...(quiet.results[0].residuals as object), values: Object.fromEntries(Object.keys(STDRES).map((k) => [k, [0.5, -0.4, 0.1]])) } }] };
+    expect(interpretationText(tableInterpretation(readTable(flat), LABELS, 'Test of the table', 4, ROWS))).toMatch(/No cell had a standardised residual beyond ±1\.96/);
+    const old = readTable(RC_CHISQ_REPLY);
+    expect(old.results[0].residuals).toBeUndefined();
+    expect(tableSheet(old, LABELS, ROWS, COUNTS, 'three', 4).rows.some((r) => r.key.startsWith('resid-'))).toBe(false);
+    expect(tableRScript(contingencyRequest(TABLE, 0.95, contingencyInput(table([[20, 10, 5], [12, 15, 8]], ['Cured', 'Improved', 'No change']), TABLE)) as never, {}, {}, 'T')).toContain('stdres');
+  });
+});

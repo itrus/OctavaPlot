@@ -25,11 +25,11 @@ export function r(strings: TemplateStringsArray, ...values: Array<string | numbe
 }
 
 /** The sentence of the methods about the adjustment of the p-values of `tested` columns or comparisons; none when only one was tested. */
-export function adjustmentMethods(holm: boolean, tested: number, unit: 'column' | 'comparison' | 'series'): Rich[] {
+export function adjustmentMethods(adjust: PAdjust, tested: number, unit: 'column' | 'comparison' | 'series'): Rich[] {
   if (tested < 2) return [];
   return [
-    holm
-      ? r`The p-values were adjusted for the ${tested} ${unit === 'series' ? 'series' : `${unit}s`} tested by ${b("Holm's method")}, which controls the family-wise error rate, and the verdicts use the adjusted p-values.`
+    adjust !== 'none'
+      ? r`The p-values were adjusted for the ${tested} ${unit === 'series' ? 'series' : `${unit}s`} tested by ${b(ADJUST_INFO[adjust].label.replace(/ \(.*\)$/, ''))}, which controls the ${ADJUST_INFO[adjust].controls}, and the verdicts use the adjusted p-values.`
       : [`The p-values were not adjusted for the ${tested} ${unit === 'series' ? 'series' : `${unit}s`} tested.`],
   ];
 }
@@ -47,6 +47,8 @@ interface ResultBlock {
 }
 
 import type { NormalityResult } from './rReply';
+import type { PAdjust } from '../types';
+import { ADJUST_INFO } from './pvalues/adjust';
 import { normalityMethods } from './normality';
 
 /**
@@ -80,7 +82,7 @@ function citedDate(time: string | undefined): { year: string; cited: string } {
  * The sentence that says what the analyses were performed with, with its numbered citations, and the references it cites:
  * R first and then, when the analysis used it, the rstatix package.
  */
-function softwareMethods(sw: Software, usesRstatix: boolean): { sentence: string; references: string[] } {
+function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = false): { sentence: string; references: string[] } {
   const { year, cited } = citedDate(sw.time);
   const when = year ? `${year}${cited ? ` [cited ${cited}]` : ''}` : '';
   const references: string[] = [];
@@ -96,6 +98,13 @@ function softwareMethods(sw: Software, usesRstatix: boolean): { sentence: string
       `Kassambara A. rstatix: pipe-friendly framework for basic statistical tests [Internet]. R package version ${rstatix}.${when ? ` ${when}.` : ''} doi:10.32614/CRAN.package.rstatix. Available from: https://rpkgs.datanovia.com/rstatix/`,
     );
     parts.push(`the rstatix package version ${rstatix} [2]`);
+  }
+  const survival = sw.packages.survival;
+  if (usesSurvival && survival && survival !== 'not installed') {
+    references.push(
+      `Therneau TM. survival: survival analysis [Internet]. R package version ${survival}.${when ? ` ${when}.` : ''} doi:10.32614/CRAN.package.survival. Available from: https://CRAN.R-project.org/package=survival`,
+    );
+    parts.push(`the survival package version ${survival} [${references.length}]`);
   }
   return { sentence: `Analyses were performed through OctavaPlot using ${parts.join(' and ')}.`, references };
 }
@@ -116,8 +125,10 @@ export function buildInterpretation(p: {
   methods: Rich[];
   software: Software;
   usesRstatix: boolean;
+  /** The analysis used the survival package (the log-rank test). */
+  usesSurvival?: boolean;
 }): Interpretation {
-  const software = softwareMethods(p.software, p.usesRstatix);
+  const software = softwareMethods(p.software, p.usesRstatix, p.usesSurvival);
   const methods = [...p.methods, ...normalityMethods(p.tested).map((s): Rich => [s]), [software.sentence]];
   return {
     results: [...(p.before ?? []), { heading: p.heading, items: p.items }, ...(p.after ?? [])].map((block) => ({ heading: [b(block.heading)], items: block.items })),

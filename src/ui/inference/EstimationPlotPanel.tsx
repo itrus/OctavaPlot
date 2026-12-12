@@ -13,7 +13,7 @@ import { exportFileName } from '../../util/fileName';
 export function EstimationPlotPanel({ data, name }: { data: EstimationData; name: string }) {
   const { setStatus } = useCommands();
   const { settings } = usePreferences();
-  const plot = useMemo(() => estimationPlot(data.groups, data.results, '', data.reference), [data]);
+  const plot = useMemo(() => estimationPlot(data.groups, data.results, '', data.reference, data.ranked), [data]);
   if (!plot) return null;
   const saveSvg = () => {
     downloadBlob(new Blob([plot.svg], { type: 'image/svg+xml;charset=utf-8' }), exportFileName(name, 'svg', settings.timestampExports));

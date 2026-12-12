@@ -38,6 +38,8 @@ const STEP_PT = 0.25;
 const LEADING = 1.3;
 /** The title is a little larger than the text. */
 const TITLE_SCALE = 1.2;
+/** The estimation plot's title is larger: the drawing under it is scaled down to the panel, and a title at the text's size looked small next to it. */
+const PLOT_TITLE_SCALE = 1.8;
 
 /** One piece of a line: some text in one weight. */
 interface Run {
@@ -248,15 +250,15 @@ function notice(message: string, box: Box, id: string): ResultDrawing {
 
 /** The estimation plot in a panel: the drawing scaled to fit under the title, centred. */
 function drawPlot(result: LayoutResult, texts: ResultTexts, analysisName: string, area: Box, box: Box, domId: string, title: string): ResultDrawing {
-  const plot = texts.estimation ? estimationPlot(texts.estimation.groups, texts.estimation.results, '', texts.estimation.reference) : null;
+  const plot = texts.estimation ? estimationPlot(texts.estimation.groups, texts.estimation.results, '', texts.estimation.reference, texts.estimation.ranked) : null;
   if (!plot) return notice(`${analysisName}: no estimation plot (it needs a column table, and R's answer).`, area, domId);
   const size = result.fontSizePt;
-  const titleH = title === '' ? 0 : size * TITLE_SCALE * LEADING + size * 0.4;
+  const titleH = title === '' ? 0 : size * PLOT_TITLE_SCALE * LEADING + size * 0.4;
   const room = { w: area.w, h: Math.max(1, area.h - titleH) };
   const scale = Math.min(room.w / plot.width, room.h / plot.height);
   const x = area.x + (room.w - plot.width * scale) / 2;
   const parts: string[] = [];
-  if (title !== '') parts.push(`<text ${textAttrs(area.x + area.w / 2, area.y + size * TITLE_SCALE, size * TITLE_SCALE, ' text-anchor="middle"')} font-weight="700" fill="#000000">${escapeXml(title)}</text>`);
+  if (title !== '') parts.push(`<text ${textAttrs(area.x + area.w / 2, area.y + size * PLOT_TITLE_SCALE, size * PLOT_TITLE_SCALE, ' text-anchor="middle"')} font-weight="700" fill="#000000">${escapeXml(title)}</text>`);
   parts.push(`<g transform="translate(${n2(x)} ${n2(area.y + titleH)}) scale(${Math.round(scale * 10000) / 10000})">${plot.body}</g>`);
   const clipId = `${domId}-clip`;
   const svg = `<clipPath id="${clipId}"><rect x="${n2(box.x)}" y="${n2(box.y)}" width="${n2(box.w)}" height="${n2(box.h)}"/></clipPath><g id="${domId}" clip-path="url(#${clipId})">${parts.join('')}</g>`;

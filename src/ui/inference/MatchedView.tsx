@@ -43,7 +43,7 @@ export function MatchedView({ analysisId, onContent }: { analysisId: string; onC
         rInput,
         rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? "R could not run Cochran's Q test. The notes below say why." : undefined,
-        notes: matchedNotes(reply.results[0], input ?? { notes: [] }),
+        notes: matchedNotes(reply.results[0], input ?? { notes: [] }, labels),
       };
     }
     return {
@@ -52,7 +52,7 @@ export function MatchedView({ analysisId, onContent }: { analysisId: string; onC
       rInput,
       rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
       banner: reply.status === 'failed' ? "R could not run McNemar's test. The notes below say why." : undefined,
-      notes: matchedNotes(reply.results[0], input ?? { notes: [] }),
+      notes: matchedNotes(reply.results[0], input ?? { notes: [] }, labels),
     };
   }, [read, labels, convention, precision, request, table, input]);
 

@@ -18,15 +18,16 @@ const compared = (g: ComparisonResult, labels: Labels) => `${labels[g.a.id] ?? g
 
 /** What the estimate is called in the sheet, by the test. */
 const estimateLabel = (reply: TwoGroupReply): string =>
-  reply.procedure === 'two_sample_t' ? (reply.options.paired ? 'Mean of the differences (first - second)' : 'Mean difference (first - second)') : reply.options.paired ? 'Pseudo-median of the differences (Hodges-Lehmann)' : 'Location shift (Hodges-Lehmann)';
+  reply.procedure === 'paired_sign_test' ? 'Median of the differences (first - second)' : reply.procedure === 'two_sample_t' ? (reply.options.paired ? 'Mean of the differences (first - second)' : 'Mean difference (first - second)') : reply.options.paired ? 'Pseudo-median of the differences (Hodges-Lehmann)' : 'Location shift (Hodges-Lehmann)';
 
 /** The results sheet: one column for each comparison, one row for each number. */
 export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGroupLeft = {}, convention: StarsConvention = 'four', precision = PRECISION_DEFAULT): Sheet {
   const t = reply.procedure === 'two_sample_t';
+  const sign = reply.procedure === 'paired_sign_test';
   const paired = reply.options.paired;
   const gs = reply.results;
   const level = reply.options.level;
-  const holm = reply.options.adjust === 'holm';
+  const adjust = reply.options.adjust;
   const hedges = reply.options.hedges;
   const { row, gap } = sheetRows(gs);
   const side = (w: 'a' | 'b') => (g: ComparisonResult) => g[w];
@@ -61,9 +62,10 @@ export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGro
         ]
       : []),
     gap('g3'),
-    row('stat', t ? 't' : paired ? 'V' : 'W', (g) => n(g.statistic?.value, precision), (g) => exact(g.statistic?.value)),
+    ...(sign ? [row('above', 'Pairs with the first above the second', (g) => String(g.signs?.above ?? '')), row('below', 'Pairs with the first below the second', (g) => String(g.signs?.below ?? ''))] : []),
+    row('stat', t ? 't' : sign ? 'S (pairs with the first above)' : paired ? 'V' : 'W', (g) => n(g.statistic?.value, precision), (g) => exact(g.statistic?.value)),
     ...(t ? [row('df', 'df', (g) => n(g.statistic?.df[0], precision), (g) => exact(g.statistic?.df[0]))] : []),
-    ...pRows(row, { sides: reply.options.sides, holm, convention, calculation: !t }),
+    ...pRows(row, { sides: reply.options.sides, adjust, convention, calculation: !t }),
     gap('g4'),
     ...(t
       ? [
@@ -71,7 +73,9 @@ export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGro
           row('dci', `${pct(level)} CI of ${hedges ? 'g' : 'd'}`, (g) => span(g.effect?.interval, precision), (g) => spanExact(g.effect?.interval)),
           row('magnitude', `Magnitude of ${hedges ? 'g' : 'd'}`, (g) => g.effect?.magnitude ?? ''),
         ]
-      : [row('r', 'Rank-biserial r', (g) => n(g.effect?.value, precision), (g) => exact(g.effect?.value))]),
+      : sign
+        ? []
+        : [row('r', 'Rank-biserial r', (g) => n(g.effect?.value, precision), (g) => exact(g.effect?.value))]),
   ];
   if (reply.options.normality) {
     rows.push(gap('g5'));
@@ -92,7 +96,7 @@ export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGro
       ...normalityRows(gs.map((g) => g.b), 'lognormality', convention, precision, { label: ' (second group)', key: '2' }),
     );
   }
-  return { corner: reply.procedure === 'two_sample_t' ? 't test of two groups' : 'Wilcoxon test of two groups', columns: gs.map((g) => ({ id: g.id, label: compared(g, labels) })), rows };
+  return { corner: reply.procedure === 'two_sample_t' ? 't test of two groups' : sign ? 'Sign test of two groups' : 'Wilcoxon test of two groups', columns: gs.map((g) => ({ id: g.id, label: compared(g, labels) })), rows };
 }
 
 /** What R said about a comparison besides its numbers: why there is no result, what was done with differences equal to 0, and R's warnings. */
@@ -123,11 +127,12 @@ const sidesWords = (sides: TestSides) => sidesPhrase(sides, 'the first group', '
  */
 export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT): Interpretation {
   const t = reply.procedure === 'two_sample_t';
+  const sign = reply.procedure === 'paired_sign_test';
   const { sides, level, paired, variances, hedges } = reply.options;
   const gs = reply.results;
   const F = (v: number) => fmt(v, precision);
   const fine = (v: number) => fmt(v, fineDigits(precision));
-  const [plural, singular] = t ? ['means', 'mean'] : ['locations', 'location'];
+  const [plural, singular] = t ? ['means', 'mean'] : sign ? ['medians', 'median'] : ['locations', 'location'];
   const name = (id: string) => labels[id] ?? id;
   const tested = gs.filter((g) => !g.unavailable && g.p);
 
@@ -138,14 +143,19 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
     }
     const e = g.estimate;
     const p = g.p;
-    const relation = relationWords(sides, pUsed(g) <= ALPHA, plural, singular);
-    const pWords = pSentence(p, !t);
+    const significant = pUsed(g) <= ALPHA;
+    const relation = sign
+      ? sides === 'two'
+        ? `the median of the differences ${significant ? 'differed from 0' : 'did not differ statistically significantly from 0'}`
+        : `the median of the differences (first minus second) was ${significant ? '' : 'not '}${sides === 'less' ? 'less' : 'greater'} than 0`
+      : relationWords(sides, significant, plural, singular);
+    const pWords = pSentence(p, !t && !sign, reply.options.adjust);
     const ci = ciText(level, e.interval, precision);
     const zeros = !t && g.zeros ? `; ${g.zeros} difference${g.zeros === 1 ? '' : 's'} equal to 0, ${g.zerosHandling ?? 'left out'}` : '';
     const dfText = g.statistic.df[0] ? `(${F(g.statistic.df[0].value)})` : '';
     const effectInterval = g.effect?.interval ? ` (${pct(level)} CI [${fine(g.effect.interval[0].value)}, ${fine(g.effect.interval[1].value)}])` : '';
     const effect = g.effect && Number.isFinite(g.effect.value.value) ? `${effectText(g.effect, t ? (hedges ? 'g' : 'd') : 'r', fineDigits(precision))}${effectInterval}` : '';
-    const estimateName = t ? 'mean difference' : paired ? 'pseudo-median of the differences' : 'location shift';
+    const estimateName = t ? 'mean difference' : sign ? 'median of the differences' : paired ? 'pseudo-median of the differences' : 'location shift';
     return [...head, `${zeros}: ${relation} (${estimateName} = ${F(e.value.value)}, ${ci}), ${g.statistic.name}${dfText} = ${F(g.statistic.value.value)}, ${pWords}${effect}.`, ...leveneNote(g, variances, precision), ...normalityParts(g, name, precision)];
   });
 
@@ -155,6 +165,8 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
   methods.push(
     t
       ? r`The means of two groups were compared by ${b(tTest)}, ${b(sidesWords(sides))}, with ${b(pct(level))} confidence intervals of the ${paired ? 'mean of the differences' : 'difference between the means'} (first group minus second); ${groupsWords}.`
+      : sign
+        ? r`The two groups were compared by ${b('a sign test of the differences of the pairs')}, ${b(sidesWords(sides))}: an exact binomial test of how many pairs have the first value above the second, which makes no assumption about the shape of the distribution of the differences; pairs with no difference are left out. The median of the differences (first minus second) is given with its ${b(pct(level))} confidence interval from the order statistics; ${groupsWords}.`
       : paired
         ? r`The two groups were compared by ${b('a Wilcoxon signed-rank test of the differences of the pairs')}, ${b(sidesWords(sides))}, with the pseudo-median of the differences (the Hodges-Lehmann estimator) and its ${b(pct(level))} confidence interval; ${groupsWords}.`
         : r`The locations of two groups were compared by ${b('a Wilcoxon rank-sum (Mann-Whitney) test')}, ${b(sidesWords(sides))}, with the location shift (the Hodges-Lehmann estimator: the median of the differences between a value of the first group and a value of the second) and its ${b(pct(level))} confidence interval; ${groupsWords}.`,
@@ -166,11 +178,13 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
   methods.push(
     t
       ? [effectMethods(reply, gs)]
+      : sign
+        ? ['The p-value is exact (a binomial test of the number of pairs in which the first value is above the second).']
       : paired
         ? ['The p-values are exact below 50 pairs (with ties or differences equal to 0, exact conditional on the ranks) and otherwise use the normal approximation with a continuity correction. The rank-biserial correlation r was calculated as (R+ - R-) / (R+ + R-) from the ranks used.']
         : ['The p-values are exact below 50 values in each group (with ties, exact conditional on the ranks) and otherwise use the normal approximation with a continuity correction. The rank-biserial correlation r was calculated as 2U / (n1 n2) - 1.'],
   );
-  methods.push(...adjustmentMethods(reply.options.adjust === 'holm', tested.length, 'comparison'));
+  methods.push(...adjustmentMethods(reply.options.adjust, tested.length, 'comparison'));
   return buildInterpretation({
     heading,
     items,

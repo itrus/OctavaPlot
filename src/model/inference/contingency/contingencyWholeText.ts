@@ -5,6 +5,7 @@ import type { TableReply, TableResult, TrendReply, TrendResult } from './conting
 import { stars } from '../display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
 import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pText, sheetRows, times100, type ResultNote } from '../report';
+import { pairCell, pairExact, pairItems, pairLabel, pairNotes } from '../pvalues/pairwise';
 
 /** The results of a test of the whole table and of the trend of the response, as sheets and as reports to read: the same formatting as the other tests. */
 
@@ -38,23 +39,28 @@ export function tableSheet(reply: TableReply, labels: Labels, outcomeTitles: Lab
     row('v', "Cramér's V", only(() => n(effect?.value, precision)), only(() => exact(effect?.value))),
     row('minexp', 'Smallest expected count', only(() => n(expected?.min, precision)), only(() => exact(expected?.min))),
     row('below5', 'Cells with an expected count under 5', only(() => (expected ? `${expected.below5} of ${expected.cells}` : ''))),
+    ...(g.residuals && g.residuals.unavailable === undefined
+      ? [gap('gres'), ...g.rows.map((id, i) => row(`resid-${id}`, `Standardised residual: ${outcomeTitles[id] ?? id}`, (c) => (c.group === undefined ? '' : n(g.residuals && g.residuals.unavailable === undefined ? g.residuals.values[c.group]?.[i] : undefined, precision)), (c) => (c.group === undefined ? '' : exact(g.residuals && g.residuals.unavailable === undefined ? g.residuals.values[c.group]?.[i] : undefined))))]
+      : []),
+    ...(g.pairwise && g.pairwise.length > 0 ? [gap('g2'), ...g.pairwise.map((p, i) => row(`pair${i}`, pairLabel(p, labels), only(() => pairCell(p)), only(() => pairExact(p))))] : []),
   ];
   return { corner: 'Test of the table', columns: cols.map((c) => ({ id: c.id, label: c.label })), rows };
 }
 
 /** What R said besides its numbers, and what the browser left out or assumed, one line each. */
-export function tableNotes(g: TableResult | undefined, input: Pick<ContingencyInput, 'notes' | 'empty'>): ResultNote[] {
+export function tableNotes(g: TableResult | undefined, input: Pick<ContingencyInput, 'notes' | 'empty'>, labels: Labels = {}): ResultNote[] {
   const out: ResultNote[] = input.notes.map((text) => ({ id: 'general', label: 'Table', text }));
   if (input.empty.length > 0) out.push({ id: 'general', label: 'Table', text: `Not tested: ${input.empty.length === 1 ? 'the column' : 'the columns'} ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no subject.` });
   if (!g) return out;
   if (g.test.unavailable) out.push({ id: g.id, label: 'Test', text: `No test: ${g.test.unavailable}.` });
   if (g.effect.unavailable) out.push({ id: g.id, label: 'Effect size', text: `No Cramér's V: ${g.effect.unavailable}.` });
+  out.push(...pairNotes(g.id, g.pairwise, labels));
   for (const w of g.warnings) out.push({ id: g.id, label: 'Test', text: `R: ${w.replace(/\s+/g, ' ')}.` });
   return out;
 }
 
 /** The Interpretation of a test of the whole table: the test, the effect size and what the expected counts say about it, then the methods. */
-export function tableInterpretation(reply: TableReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT): Interpretation {
+export function tableInterpretation(reply: TableReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT, outcomeTitles: Labels = {}): Interpretation {
   const g = reply.results[0];
   const F = (v: number) => fmt(v, precision);
   const items: Rich[] = [];
@@ -72,12 +78,27 @@ export function tableInterpretation(reply: TableReply, labels: Labels, heading: 
     }
   }
   const groups: Rich[] = (g?.groups ?? []).map((x) => r`${b(labels[x.id] ?? x.id)} (n = ${x.n}).`);
+  const res = g?.residuals && g.residuals.unavailable === undefined ? g.residuals : undefined;
+  if (g && res) {
+    // The cells whose standardised residual lies beyond 1.96 (about 5% of the cells would, by chance under independence); beyond the Bonferroni value for the number of cells is stronger evidence.
+    const flagged = g.groups.flatMap((x) => g.rows.flatMap((id, i) => { const z = res.values[x.id]?.[i]?.value; return z !== undefined && Math.abs(z) >= res.critical.value ? [{ group: x.id, row: id, z }] : []; }));
+    if (flagged.length === 0) items.push([`No cell had a standardised residual beyond ±${F(res.critical.value)}: no cell had clearly more or fewer subjects than expected if the outcome and the group were independent.`]);
+    else {
+      const strong = flagged.filter((c) => Math.abs(c.z) >= res.bonferroni.value).length;
+      items.push([`${flagged.length} of the ${res.cells} cells had a standardised residual beyond ±${F(res.critical.value)} (${strong} beyond ±${F(res.bonferroni.value)}, the same cut-off for the ${res.cells} cells together).`]);
+      for (const c of flagged.slice(0, 12)) items.push(r`${b(labels[c.group] ?? c.group)}, ${outcomeTitles[c.row] ?? c.row}: ${c.z > 0 ? 'more' : 'fewer'} subjects than expected (standardised residual = ${F(c.z)}).`);
+      if (flagged.length > 12) items.push([`… and ${flagged.length - 12} more cells.`]);
+    }
+  }
+  if (g?.pairwise) items.push(...pairItems(g.pairwise, labels));
   const methods: Rich[] = [
     r`The table of counts (outcomes in the rows, groups in the columns; a row or a column with no subject left out) was tested for independence of outcome and group.`,
     reply.options.test === 'fisher'
       ? r`The test was ${b("Fisher's exact test")} (the Freeman-Halton extension for a table larger than 2 × 2).`
       : r`The test was the ${b('chi-squared test')} (Pearson's; R applies Yates' continuity correction only to a 2 × 2 table).`,
     r`${b("Cramér's V")} is sqrt(chi-squared / (n × (min(rows, columns) − 1))), from the chi-squared without continuity correction.`,
+    ...(res ? [r`The ${b('standardised residual')} of a cell is (observed − expected) / sqrt(expected × (1 − row share) × (1 − column share)) (the adjusted residual of ${b('chisq.test')}); under independence it is about standard normal, so a value beyond ±1.96 marks a cell with clearly more (positive) or fewer (negative) subjects than expected. Each cell is judged alone: with ${res.cells} cells some will pass ±1.96 by chance, hence the stricter cut-off of ±${F(res.bonferroni.value)} (Bonferroni).`] : []),
+    ...(g?.pairwise ? [r`Every pair of groups was then tested on its own two columns, with the same test (${reply.options.test === 'fisher' ? "Fisher's exact test" : 'the chi-squared test'}), and the p-values were adjusted by ${b("Holm's method")} over the pairs.`] : []),
   ];
   return buildInterpretation({ heading, items, before: [{ heading: 'Groups', items: groups }], tested: [], methods, software: reply.provenance, usesRstatix: false });
 }

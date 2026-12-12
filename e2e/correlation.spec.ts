@@ -84,7 +84,7 @@ test('a correlation asks for its settings, runs in R at once with Pearson, and r
   await page.getByRole('menuitem', { name: 'Options…' }).click();
   await settings(page).getByRole('radio', { name: /Spearman/ }).click();
   await settings(page).getByRole('combobox', { name: 'Sides' }).selectOption('greater');
-  await settings(page).getByRole('checkbox', { name: /Holm/ }).check();
+  await settings(page).getByRole('combobox', { name: /^Adjust the p-values/ }).selectOption('holm');
   await settings(page).getByRole('button', { name: 'Run' }).click();
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect(page.getByRole('table').first()).toContainText("Spearman's rho");
@@ -138,7 +138,7 @@ test('an XY table is correlated X against each Y, and every variable against eve
   await page.getByRole('menubar').getByRole('menuitem', { name: 'Analyze' }).click();
   await page.getByRole('menuitem', { name: 'Options…' }).click();
   await settings(page).getByRole('combobox', { name: 'Correlate' }).selectOption('all');
-  await settings(page).getByRole('checkbox', { name: /Holm/ }).check();
+  await settings(page).getByRole('combobox', { name: /^Adjust the p-values/ }).selectOption('holm');
   await settings(page).getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('table').first()).toContainText("Pearson's r: Group B");
   expect(sent).toHaveLength(2);

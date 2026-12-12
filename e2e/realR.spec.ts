@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createEmptyProject, createColumnTable, createContingencyTable } from '../src/model/defaults';
 import type { DataTable, Project } from '../src/model/types';
-import { addAnalysis, addChart, addDataTable, addLayout, setContingencyTest, setCorrelationTest, setLayoutResult, setMatchedTest, setMultiGroupTest, patchLook, renameItem, setOneSampleTest, setTwoGroupTest } from '../src/state/commands';
+import { addAnalysis, addChart, addDataTable, addLayout, setContingencyTest, setCorrelationTest, setLayoutResult, setMatchedTest, setMultiGroupTest, setLogRankTest, setRepeatedTest, setAssumptionsTest, setTwoWayTest, patchLook, renameItem, setOneSampleTest, setTwoGroupTest } from '../src/state/commands';
 import { stringifyProject } from '../src/state/serialize';
 import { openApp, openProject } from './helpers';
 
@@ -77,6 +77,29 @@ function projectJson(): string {
   p = setMatchedTest('cq', { procedure: 'cochran_q', test: 'chisq' }, 0.95)(p);
   add('mp', 'q', 'matched');
   p = setMatchedTest('mp', { procedure: 'mcnemar', test: 'chisq' }, 0.95)(p);
+  // The analyses added on 12 Dec 2026: log-rank (a survival table), repeated measures (the ANOVA and Friedman's test), assumption checks, a two-way ANOVA (the grouped table, with every comparison afterwards).
+  p = addDataTable('sv', 'survival', { sample: true })(p);
+  add('lr', 'sv', 'logrank');
+  p = setLogRankTest('lr', { weights: 'logrank' }, 0.95)(p);
+  add('rm', 'm', 'repeated');
+  p = setRepeatedTest('rm', { procedure: 'rm_anova', postHoc: 'pairwise' }, 0.95)(p);
+  add('fr', 'm', 'repeated');
+  p = setRepeatedTest('fr', { procedure: 'friedman', postHoc: 'pairwise' }, 0.95)(p);
+  add('as', 'm', 'assumptions');
+  p = setAssumptionsTest('as', { center: 'median' }, 0.95)(p);
+  add('tw', 'gr', 'twoway');
+  p = setTwoWayTest('tw', { ssType: 'III', postHoc: 'series', repeated: false }, 0.95)(p);
+  add('tw2', 'gr', 'twoway');
+  p = setTwoWayTest('tw2', { ssType: 'II', postHoc: 'tukey', repeated: false }, 0.95)(p);
+  add('tw3', 'gr', 'twoway');
+  p = setTwoWayTest('tw3', { ssType: 'III', postHoc: 'categories', repeated: true }, 0.95)(p);
+  // The sign test (one sample, and pairs), the Conover-Iman post-test of Kruskal-Wallis (the standardised residuals are in the test of the whole table above).
+  add('sign1', 'm', 'onesample');
+  p = setOneSampleTest('sign1', { procedure: 'sign_test', mu: 5, sides: 'two', adjust: 'none' }, 0.95)(p);
+  add('sign2', 'm', 'twogroup');
+  p = setTwoGroupTest('sign2', { procedure: 'paired_sign_test', paired: true, variances: 'welch', hedges: false, sides: 'two', adjust: 'none' }, 0.95)(p);
+  add('kw', 'm', 'multigroup');
+  p = setMultiGroupTest('kw', { procedure: 'kruskal', variances: 'classic', postHoc: 'conover' }, 0.95)(p);
   // A graph and a page with a part of two analyses.
   p = addChart('g', 'm', undefined, 'bar')(p);
   p = addLayout('lay', { arrangement: { kind: 'grid', cols: 4, rows: 1 } }, 'g')(p);
@@ -103,8 +126,8 @@ test('every analysis is calculated by the real R, shows results with no error, a
   await openApp(page);
   await openProject(page, projectJson());
   const names = await page.locator('.nav-item').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
-  const analyses = names.filter((n) => /analysis of|test of|statistics of|Correlation of|outcomes of|regression of/i.test(n));
-  expect(analyses.length).toBeGreaterThanOrEqual(15);
+  const analyses = names.filter((n) => /analysis of|test of|statistics of|Correlation of|outcomes of|regression of|measures of|checks of|ANOVA of/i.test(n));
+  expect(analyses.length).toBeGreaterThanOrEqual(25);
   for (const name of analyses) {
     await page.locator('.nav-item').filter({ hasText: name }).first().click();
     await expect(page.getByRole('table').first(), name).toBeVisible({ timeout: 20000 });

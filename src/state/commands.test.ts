@@ -4,7 +4,7 @@ import { MAX_ROW_TITLE_CHARS } from '../model/table/rows';
 import { assertTableInvariants, permuteRows } from '../testing/tableChecks';
 import { groupObjectIds, resetGroupStyle } from '../model/graph/style';
 import type { Project } from '../model/types';
-import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, duplicateAnalysis } from './commands';
+import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, setLogRankTest, setRepeatedTest, setAssumptionsTest, setTwoWayTest, duplicateAnalysis } from './commands';
 import { historyReducer, initialHistory, type HistoryState } from './history';
 
 const setup = () => {
@@ -563,6 +563,45 @@ describe('matched binary outcomes', () => {
     expect(addAnalysis('ma', 'ct', 'matched')(contingency).analyses).toHaveLength(1);
     const survival = addDataTable('sv', 'survival', { sample: true })(createExampleProject());
     expect(addAnalysis('ma', 'sv', 'matched')(survival).analyses).toBeUndefined();
+    expect(addAnalysis('lr', 'sv', 'logrank')(survival).analyses).toHaveLength(1);
+    expect(addAnalysis('lr', 'xy', 'logrank')(xy).analyses).toBeUndefined();
+  });
+
+  it('take the settings of a two-way ANOVA in one step; the same settings again do not make a step; only a grouped table has one', () => {
+    const base = addAnalysis('tw', 'gr', 'twoway')(addDataTable('gr', 'grouped', { sample: true })(createExampleProject()));
+    const first = setTwoWayTest('tw', { ssType: 'II', postHoc: 'tukey', repeated: false }, 0.9)(base);
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'twoway', twoWay: { ssType: 'II', postHoc: 'tukey', repeated: false }, level: 0.9 });
+    expect(setTwoWayTest('tw', { ssType: 'II', postHoc: 'tukey', repeated: false }, 0.9)(first)).toBe(first);
+    expect(setTwoWayTest('tw', { ssType: 'III', postHoc: 'tukey', repeated: false }, 0.9)(first)).not.toBe(first);
+    expect(setTwoWayTest('tw', { ssType: 'II', postHoc: 'tukey', repeated: true }, 0.9)(first)).not.toBe(first);
+    expect(addAnalysis('tw', 'cl', 'twoway')(addDataTable('cl', 'column', { sample: true })(createExampleProject())).analyses).toBeUndefined();
+  });
+
+  it('take the settings of the assumption checks in one step; the same settings again do not make a step', () => {
+    const base = addAnalysis('as', 'cl', 'assumptions')(addDataTable('cl', 'column', { sample: true })(createExampleProject()));
+    const first = setAssumptionsTest('as', { center: 'mean' }, 0.9)(base);
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'assumptions', assumptions: { center: 'mean' }, level: 0.9 });
+    expect(setAssumptionsTest('as', { center: 'mean' }, 0.9)(first)).toBe(first);
+    expect(setAssumptionsTest('as', { center: 'median' }, 0.9)(first)).not.toBe(first);
+    expect(addAnalysis('as', 'sv', 'assumptions')(addDataTable('sv', 'survival', { sample: true })(createExampleProject())).analyses).toBeUndefined();
+  });
+
+  it('take the settings of a repeated-measures analysis in one step; the same settings again do not make a step', () => {
+    const base = addAnalysis('rp', 'cl', 'repeated')(addDataTable('cl', 'column', { sample: true })(createExampleProject()));
+    const first = setRepeatedTest('rp', { procedure: 'friedman', postHoc: 'none' }, 0.9)(base);
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'repeated', repeated: { procedure: 'friedman', postHoc: 'none' }, level: 0.9 });
+    expect(setRepeatedTest('rp', { procedure: 'friedman', postHoc: 'none' }, 0.9)(first)).toBe(first);
+    expect(setRepeatedTest('rp', { procedure: 'friedman', postHoc: 'pairwise' }, 0.9)(first)).not.toBe(first);
+    expect(addAnalysis('rp', 'xy', 'repeated')(addDataTable('xy', 'xy', { sample: true })(createExampleProject())).analyses).toBeUndefined();
+  });
+
+  it('take the settings of a log-rank analysis in one step; the same settings again do not make a step', () => {
+    const survival = addAnalysis('lr', 'sv', 'logrank')(addDataTable('sv', 'survival', { sample: true })(createExampleProject()));
+    const first = setLogRankTest('lr', { weights: 'peto' }, 0.9)(survival);
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'logrank', logRank: { weights: 'peto' }, level: 0.9 });
+    expect(setLogRankTest('lr', { weights: 'peto' }, 0.9)(first)).toBe(first);
+    expect(setLogRankTest('lr', { weights: 'logrank' }, 0.9)(first)).not.toBe(first);
+    expect(setLogRankTest('lr', { weights: 'peto' }, 1)(first)).toBe(first);
   });
 
   it('take the settings of their window in one step; the same settings again do not make a step, and other analyses are untouched', () => {

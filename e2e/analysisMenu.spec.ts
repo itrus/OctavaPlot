@@ -36,7 +36,7 @@ test('Tests of groups opens the window with the three tests to choose from, none
   await expect(dialog.getByRole('button', { name: 'Create analysis' })).toBeDisabled();
   // The three are one choice under "Tests of groups": no other entry of the list is a test of groups.
   await expect(dialog.locator('[aria-label="Analysis"] > button.choice-card').filter({ hasText: /^(One-sample test|Test of two groups|Test of three or more groups)/ })).toHaveCount(0);
-  await expect(dialog.locator('[aria-label="Analysis"] > button.choice-card')).toHaveCount(4);
+  await expect(dialog.locator('[aria-label="Analysis"] > button.choice-card')).toHaveCount(6);   // descriptive statistics, tests of groups, correlation, matched outcomes, assumption checks, repeated measures
   await dialog.getByRole('radio', { name: /^One-sample test/ }).click();
   await expect(dialog.getByRole('button', { name: 'Create analysis' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Create analysis' }).click();

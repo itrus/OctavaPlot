@@ -1,4 +1,6 @@
-import type { TestSides } from '../types';
+import type { PAdjust, TestSides } from '../types';
+
+const ADJUST_NAMES: readonly PAdjust[] = ['none', 'holm', 'bonferroni', 'hochberg', 'hommel', 'bh'];
 import { isObj, type Obj } from '../../util/isObj';
 
 /**
@@ -52,7 +54,7 @@ interface RAdjustment {
  * rstatix when the script loads it), as the server reported them, and when. `script` is the R input shown beside the output.
  */
 export function withSoftware(output: string, p: { r?: string; platform?: string; time?: string; packages?: Record<string, string> }, script: string): string {
-  const used = ['stats', ...(script.includes('library(rstatix)') ? ['rstatix'] : [])];
+  const used = ['stats', ...(script.includes('library(rstatix)') ? ['rstatix'] : []), ...(script.includes('library(survival)') ? ['survival'] : [])];
   const versions = used.map((n) => `${n} ${p.packages?.[n] ?? 'version not reported'}`).join(', ');
   const head = [`# R version ${p.r ?? 'not reported'}${p.platform ? ` (${p.platform})` : ''}`, `# Packages: ${versions}`, ...(p.time ? [`# Calculated ${p.time}`] : [])];
   return `${head.join('\n')}\n\n${output}`;
@@ -182,6 +184,8 @@ export const STATS_PROTOCOL = 1;
 export interface TestFields {
   /** Wilcoxon: the values (or differences) equal to the test value, and what the test did with them (ranked, or left out). */
   zeros?: number;
+  /** The sign test: how many values (or pairs) were above and below the test value, the others being left out. */
+  signs?: { above: number; below: number };
   zerosHandling?: string;
   /** Why there is no test result (then only the description and the Shapiro-Wilk tests are there). */
   unavailable?: string;
@@ -199,6 +203,7 @@ export function readTestFields(g: Obj, at: string): TestFields {
   const out: TestFields = { warnings: strings(g.warnings), output: str(g.output) ?? '' };
   if (typeof g.zeros === 'number') out.zeros = g.zeros;
   if (typeof g.zerosHandling === 'string') out.zerosHandling = g.zerosHandling;
+  if (isObj(g.signs) && typeof g.signs.above === 'number' && typeof g.signs.below === 'number') out.signs = { above: g.signs.above, below: g.signs.below };
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   if (typeof g.method === 'string') out.method = g.method;
   if (isObj(g.statistic)) out.statistic = readStatistic(g.statistic, `${at}.statistic`);
@@ -230,14 +235,14 @@ export function readDescribed(g: Obj, at: string): Described {
 export interface CommonOptions {
   sides: TestSides;
   level: number;
-  adjust: 'none' | 'holm';
+  adjust: PAdjust;
   normality: boolean;
 }
 
 export const readCommonOptions = (o: Obj): CommonOptions => ({
   sides: sidesOf(o.sides, 'options.sides'),
   level: need(num(o.level), 'options.level'),
-  adjust: o.adjust === 'holm' ? 'holm' : 'none',
+  adjust: ADJUST_NAMES.find((a) => a === o.adjust) ?? 'none',
   normality: o.normality === true,
 });
 

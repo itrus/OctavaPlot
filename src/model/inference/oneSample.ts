@@ -17,6 +17,7 @@ export const DEFAULT_ONE_SAMPLE_TEST: OneSampleTest = { procedure: 'one_sample_t
 /** The procedures, with the rstatix function that runs each (it calls R's own stats function). */
 export const PROCEDURE_INFO: Record<OneSampleProcedure, { label: string; about: string; rstatix: string; stats: string }> = {
   one_sample_t: { label: 't test (mean)', about: 'Whether the mean differs from the test value', rstatix: 't_test', stats: 't.test' },
+  sign_test: { label: 'Sign test (median)', about: 'Whether the median differs from the test value, from how many values are above and below it (an exact binomial test; no assumption about the shape; values equal to the test value are left out)', rstatix: 'sign_test', stats: 'binom.test' },
   wilcoxon_signed_rank: { label: 'Wilcoxon signed-rank (location)', about: 'Whether the values are centred on the test value (symmetric about their centre)', rstatix: 'wilcox_test', stats: 'wilcox.test' },
 };
 

@@ -19,7 +19,7 @@ function readGroup(g: unknown, i: number): GroupResult {
   return { ...readDescribed(g, at), ...readTestFields(g, at), ...(g.estimation === undefined ? {} : { estimation: readEstimationEntry(g.estimation, `${at}.estimation`) }) };
 }
 
-const PROCEDURES: readonly OneSampleProcedure[] = ['one_sample_t', 'wilcoxon_signed_rank'];
+const PROCEDURES: readonly OneSampleProcedure[] = ['one_sample_t', 'wilcoxon_signed_rank', 'sign_test'];
 
 /** The reply as typed values, or what about its shape this version cannot read. */
 export const readOneSampleReply = (reply: unknown) =>

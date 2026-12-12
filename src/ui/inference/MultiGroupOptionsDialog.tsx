@@ -74,6 +74,7 @@ export function MultiGroupOptionsDialog({ test, level, display, tableName, group
             {allowed.map((p) => <option key={p} value={p}>{POST_HOC_INFO[p].label}</option>)}
           </select>
         </label>
+        <p className="muted small">{POST_HOC_INFO[allowed.includes(postHoc) ? postHoc : allowed[0]].about}</p>
         <p className="muted small">Every pair of groups is compared whether or not the overall test is significant; the p-values are adjusted for all the pairs.</p>
         {hasInterval && <LevelInput text={levelField.text} onChange={levelField.setText} />}
       </div>

@@ -1,4 +1,4 @@
-import type { CorrelationMethod, Id, TestSides } from '../types';
+import type { CorrelationMethod, Id, PAdjust, TestSides } from '../types';
 import { ESTIMATION_SEED_DEFAULT } from './estimation/estimationReply';
 import { PROCEDURE_INFO, SIDES_INFO, type OneSampleRequest } from './oneSample';
 import { twoGroupHeading, type TwoGroupRequest } from './twoGroup';
@@ -6,6 +6,11 @@ import { multiGroupHeading, type MultiGroupRequest } from './multiGroup';
 import { CORRELATION_INFO, correlationHeading, type CorrelationRequest } from './correlation';
 import { countGroups, INTERVAL_INFO, type ContingencyRequest } from './contingency/contingency';
 import type { MatchedRequest } from './matched';
+import { ADJUST_INFO, R_ADJUST } from './pvalues/adjust';
+import type { LogRankRequest } from './survival/logrank';
+import type { RepeatedRequest } from './repeated/repeated';
+import type { AssumptionsRequest } from './assumptions/assumptions';
+import type { TwoWayRequest } from './twoway/twoway';
 import type { RegressionRequest } from './regression';
 
 /**
@@ -52,7 +57,7 @@ export function oneSampleRScript(request: OneSampleRequest, labels: Record<Id, s
   const t = procedure === 'one_sample_t';
   const lines = [
     `# OctavaPlot: ${t ? 'one-sample t test' : 'Wilcoxon signed-rank test'} of each column of ${rString(tableName)}, with rstatix.`,
-    `# Test value ${options.mu}; ${SIDES_INFO[options.sides].label.toLowerCase()}; ${pct}% confidence; ${options.adjust === 'holm' ? "p-values adjusted by Holm's method" : 'p-values not adjusted'}.`,
+    `# Test value ${options.mu}; ${SIDES_INFO[options.sides].label.toLowerCase()}; ${pct}% confidence; ${options.adjust !== 'none' ? `p-values adjusted by ${ADJUST_INFO[options.adjust].short}'s method` : 'p-values not adjusted'}.`,
     '# Empty and excluded cells are left out.',
     ...note,
     'library(rstatix)',
@@ -68,7 +73,7 @@ export function oneSampleRScript(request: OneSampleRequest, labels: Record<Id, s
       : '# The Wilcoxon test of each column, with the pseudo-median (Hodges-Lehmann) and its interval.',
     `tests <- data |> dplyr::filter(${t ? 'dplyr::n() >= 2' : `any(value != ${rNumber(options.mu)})`}, .by = column) |> dplyr::group_by(column) |>`,
     `  ${info.rstatix}(value ~ 1, mu = ${rNumber(options.mu)}, alternative = ${alternative}, conf.level = ${rNumber(options.level)}, detailed = TRUE${t ? ', effect.size = TRUE' : ''})`,
-    ...(options.adjust === 'holm' ? ["tests <- adjust_pvalue(tests, method = \"holm\")  # Holm's adjustment over the columns tested"] : []),
+    ...(options.adjust !== 'none' ? [`tests <- adjust_pvalue(tests, method = "${R_ADJUST[options.adjust]}")  # ${ADJUST_INFO[options.adjust].short}'s adjustment over the columns tested`] : []),
     'print(as.data.frame(tests))',
     ...(t
       ? []
@@ -243,6 +248,7 @@ function multiGroupFamilyScript(request: MultiGroupRequest, groups: ReadonlyArra
     games_howell: `games_howell_test(data, value ~ group, conf.level = ${level})  # differences are second - first`,
     pairwise_t: 'pairwise_t_test(data, value ~ group, p.adjust.method = "holm", pool.sd = TRUE)',
     dunn: 'dunn_test(data, value ~ group, p.adjust.method = "holm", detailed = TRUE)  # estimate: difference of the mean ranks, second - first',
+    conover: 'conover_test(data, value ~ group, p.adjust.method = "holm")  # t on the pooled ranks; the mean ranks: tapply(rank(data$value), data$group, mean)',
   };
   const lines = [
     `# OctavaPlot: ${multiGroupHeading({ procedure, variances })} of the columns of ${rString(tableName)}, with rstatix.`,
@@ -292,7 +298,7 @@ export function correlationRScript(request: CorrelationRequest, labels: Record<I
   const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
   const lines = [
     `# OctavaPlot: ${correlationHeading(method)} of ${rString(xLabel)} with each series of ${rString(tableName)}, with rstatix.`,
-    `# ${CORRELATION_INFO[method].coefficient}; ${options.sides === 'two' ? 'two-sided' : `one-sided (${options.sides})`}; ${pct}% confidence; ${options.adjust === 'holm' ? "p-values adjusted by Holm's method over the series" : 'p-values not adjusted'}.`,
+    `# ${CORRELATION_INFO[method].coefficient}; ${options.sides === 'two' ? 'two-sided' : `one-sided (${options.sides})`}; ${pct}% confidence; ${options.adjust !== 'none' ? `p-values adjusted by ${ADJUST_INFO[options.adjust].short}'s method over the series` : 'p-values not adjusted'}.`,
     '# A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).',
     ...note,
     'library(rstatix)',
@@ -306,7 +312,7 @@ export function correlationRScript(request: CorrelationRequest, labels: Record<I
     '',
     '# The table of rstatix (it rounds the coefficient to 2 decimals) ...',
     `tests <- do.call(rbind, Map(function(name, d) if (usable(d$x, d$y)) cbind(series = name, cor_test(d, vars = "x", vars2 = "y", method = "${method}", alternative = ${alternative}, conf.level = ${level})), names(series), series))`,
-    ...(options.adjust === 'holm' ? ["if (!is.null(tests)) tests <- adjust_pvalue(tests, method = \"holm\")  # Holm's adjustment over the series"] : []),
+    ...(options.adjust !== 'none' ? [`if (!is.null(tests)) tests <- adjust_pvalue(tests, method = "${R_ADJUST[options.adjust]}")  # ${ADJUST_INFO[options.adjust].short}'s adjustment over the series`] : []),
     'print(tests)',
     '',
     '# ... and the numbers in full, from stats::cor.test.',
@@ -333,7 +339,7 @@ export function correlationRScript(request: CorrelationRequest, labels: Record<I
  * values are present), and stats::cor.test for the numbers (rstatix rounds the coefficient to 2 decimals). The variables are named
  * as in the table, with an NA for an empty cell.
  */
-function correlationMatrixRScript(variables: Array<{ id: string; values: Array<number | null> }>, options: { method: string; sides: TestSides; level: number; adjust: string }, labels: Record<Id, string>, tableName: string): string {
+function correlationMatrixRScript(variables: Array<{ id: string; values: Array<number | null> }>, options: { method: string; sides: TestSides; level: number; adjust: PAdjust }, labels: Record<Id, string>, tableName: string): string {
   const { names, note } = scriptNames(variables.map((v) => v.id), labels);
   const method = options.method;
   const alternative = rString(SIDES_INFO[options.sides].r);
@@ -342,7 +348,7 @@ function correlationMatrixRScript(variables: Array<{ id: string; values: Array<n
   const cell = (v: number | null) => (v === null ? 'NA' : rNumber(v));
   const lines = [
     `# OctavaPlot: ${correlationHeading(method as CorrelationMethod)} matrix of the ${variables.length} variables of ${rString(tableName)}, with rstatix.`,
-    `# ${CORRELATION_INFO[method as CorrelationMethod].coefficient}; ${options.sides === 'two' ? 'two-sided' : `one-sided (${options.sides})`}; ${pct}% confidence; ${options.adjust === 'holm' ? "p-values adjusted by Holm's method over the pairs" : 'p-values not adjusted'}.`,
+    `# ${CORRELATION_INFO[method as CorrelationMethod].coefficient}; ${options.sides === 'two' ? 'two-sided' : `one-sided (${options.sides})`}; ${pct}% confidence; ${options.adjust !== 'none' ? `p-values adjusted by ${ADJUST_INFO[options.adjust].short}'s method over the pairs` : 'p-values not adjusted'}.`,
     '# Each pair uses the rows where both values are present (NA: an empty or excluded cell).',
     ...note,
     'library(rstatix)',
@@ -358,7 +364,7 @@ function correlationMatrixRScript(variables: Array<{ id: string; values: Array<n
     '',
     '# The table of rstatix (it rounds the coefficient to 2 decimals) ...',
     `tests <- do.call(rbind, lapply(pairs, function(p) if (usable(data[[p[1]]], data[[p[2]]])) cor_test(data, vars = p[1], vars2 = p[2], method = "${method}", alternative = ${alternative}, conf.level = ${level})))`,
-    ...(options.adjust === 'holm' ? ["if (!is.null(tests)) tests <- adjust_pvalue(tests, method = \"holm\")  # Holm's adjustment over the pairs"] : []),
+    ...(options.adjust !== 'none' ? [`if (!is.null(tests)) tests <- adjust_pvalue(tests, method = "${R_ADJUST[options.adjust]}")  # ${ADJUST_INFO[options.adjust].short}'s adjustment over the pairs`] : []),
     'print(tests)',
     `tryCatch(print(cor_mat(data, method = "${method}")), error = function(e) cat("no matrix:", conditionMessage(e), "\\n"))  # the matrix of the coefficients (NA for a variable with no variation)`,
     '',
@@ -489,11 +495,26 @@ export function tableRScript(request: ContingencyRequest, labels: Record<Id, str
     'print(chisq.test(tab, correct = FALSE)$expected)',
     '# Cramer\'s V, from the chi-squared without continuity correction.',
     'print(sqrt(chisq.test(tab, correct = FALSE)$statistic / (sum(tab) * (min(dim(tab)) - 1))))',
+    '# The standardised (adjusted) residuals of the cells: about standard normal under independence; beyond +-1.96 a cell has clearly more or fewer subjects than expected.',
+    'print(round(chisq.test(tab, correct = FALSE)$stdres, 3))',
     '',
     ...(fisher
       ? ['# Fisher\'s exact test (Freeman-Halton for more than 2 x 2); a larger table may need a larger workspace.', 'print(fisher.test(tab, workspace = 2e7))']
       : ['# The chi-squared test (R applies Yates\' continuity correction only to a 2 x 2 table).', 'print(chisq.test(tab))']),
     '',
+    ...(groups.length >= 3
+      ? [
+          '# Every pair of groups: the two columns (outcomes with no subject in either left out), the same test, with a Holm adjustment.',
+          'pairs <- combn(colnames(tab), 2)',
+          'raw <- apply(pairs, 2, function(p) {',
+          '  sub <- tab[, p, drop = FALSE]; sub <- sub[rowSums(sub) > 0, , drop = FALSE]',
+          '  if (nrow(sub) < 2) return(NA_real_)   # nothing to compare',
+          fisher ? '  fisher.test(sub, workspace = 2e7)$p.value' : '  chisq.test(sub)$p.value',
+          '})',
+          'print(data.frame(first = pairs[1, ], second = pairs[2, ], p = raw, p.holm = p.adjust(raw, "holm")), row.names = FALSE)',
+          '',
+        ]
+      : []),
   ];
   return lines.join('\n');
 }
@@ -600,6 +621,19 @@ export function matchedRScript(request: MatchedRequest, labels: Record<Id, strin
     'm <- as.matrix(data); k <- ncol(m); total <- sum(m)',
     'Q <- (k - 1) * (k * sum(colSums(m)^2) - total^2) / (k * total - sum(rowSums(m)^2))',
     'print(c(Q = Q, df = k - 1, p = pchisq(Q, k - 1, lower.tail = FALSE)))',
+    ...(conditions.length >= 3
+      ? [
+          '',
+          "# Every pair of conditions: McNemar's test (chi-squared with continuity correction), with a Holm adjustment.",
+          'pairs <- combn(names(data), 2)',
+          'raw <- apply(pairs, 2, function(p) {',
+          '  x <- factor(data[[p[1]]], levels = c(1, 0)); y <- factor(data[[p[2]]], levels = c(1, 0))',
+          '  if (all(x == y)) return(NA_real_)   # no discordant pairs',
+          '  mcnemar.test(table(x, y))$p.value',
+          '})',
+          'print(data.frame(first = pairs[1, ], second = pairs[2, ], p = raw, p.holm = p.adjust(raw, "holm")), row.names = FALSE)',
+        ]
+      : []),
     '',
   ].join('\n');
 }
@@ -640,8 +674,11 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
   ].join('\n');
 }
 
-/** The R script of the estimation of a test of groups (the first group is the control): base R only, the same resampling and the same seed as the server, so it prints the same numbers. */
-export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readonly number[] }>, level: number, labels: Record<Id, string>, tableName: string, mu?: number, paired = false, seed = ESTIMATION_SEED_DEFAULT): string {
+/**
+ * The R script of the estimation of a test of groups (the first group is the control): base R only, the same resampling and the same seed as the server, so it prints the same numbers.
+ * `ranked` (a rank test): the values are ranked first, as the server does, and the means are of ranks: "pooled" the midranks of the groups together, "signed" (one sample) sign(x - mu) * rank(|x - mu|).
+ */
+export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readonly number[] }>, level: number, labels: Record<Id, string>, tableName: string, mu?: number, paired = false, seed = ESTIMATION_SEED_DEFAULT, ranked?: 'pooled' | 'signed'): string {
   const { names, note } = scriptNames(groups.map((g) => g.id), labels);
   const levelText = rNumber(level);
   if (paired) return [
@@ -651,6 +688,7 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     '',
     `first <- c(${groups[0]?.values.join(', ')})`,
     `second <- c(${groups[1]?.values.join(', ')})`,
+    ...(ranked ? ['ranks <- rank(c(first, second))                           # the values of both columns ranked together', 'first <- ranks[seq_along(first)]; second <- ranks[length(first) + seq_along(second)]'] : []),
     'x <- second - first',
     `level <- ${levelText}`,
     'B <- 5000',
@@ -677,6 +715,7 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     ...groups.map((g, i) => `  ${rString(names[g.id])} = c(${g.values.join(', ')})${i < groups.length - 1 ? ',' : ''}`),
     ')',
     `mu <- ${rNumber(mu)}`,
+    ...(ranked ? ['groups <- lapply(groups, function(x) sign(x - mu) * rank(abs(x - mu)))   # the signed ranks', 'mu <- 0'] : []),
     `level <- ${levelText}`,
     'B <- 5000',
     '',
@@ -710,6 +749,7 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     'groups <- list(',
     ...groups.map((g, i) => `  ${rString(names[g.id])} = c(${g.values.join(', ')})${i < groups.length - 1 ? ',' : ''}`),
     ')',
+    ...(ranked ? ['ranks <- rank(unlist(groups, use.names = FALSE))          # the values of the groups together, as ranks', 'groups <- setNames(split(ranks, factor(rep(seq_along(groups), lengths(groups)), levels = seq_along(groups))), names(groups))'] : []),
     'control <- groups[[1]]',
     `level <- ${levelText}`,
     'B <- 5000',
@@ -735,6 +775,284 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     '  if (length(control) < 2 || length(groups[[name]]) < 2) { cat("no comparison: a group needs at least 2 values\n"); next }',
     '  print(bca(control, groups[[name]]), digits = 7, row.names = FALSE)',
     '}',
+    '',
+  ].join('\n');
+}
+
+/** The R script of the log-rank test of a survival table: the survival package, the same calls as the server. */
+export function logRankRScript(request: LogRankRequest, labels: Record<Id, string>, tableName: string): string {
+  const groups = request.input.groups;
+  const { names, note } = scriptNames(groups.map((g) => g.id), labels);
+  const level = rNumber(request.options.level);
+  const rho = request.options.weights === 'peto' ? 1 : 0;
+  const vec = (values: number[]) => `c(${values.join(', ')})`;
+  return [
+    `# OctavaPlot: ${rho === 0 ? 'log-rank test' : 'Peto-Peto test (Fleming-Harrington, rho = 1)'} of the groups of ${rString(tableName)}, with the survival package.`,
+    '# One subject for each time: event = 1, censored = 0.',
+    ...note,
+    'library(survival)',
+    '',
+    'groups <- list(',
+    ...groups.map((g, i) => `  ${rString(names[g.id])} = data.frame(time = ${vec(g.times)}, event = ${vec(g.events)})${i < groups.length - 1 ? ',' : ''}`),
+    ')',
+    'd <- do.call(rbind, lapply(names(groups), function(n) cbind(groups[[n]], group = n)))',
+    'd$group <- factor(d$group, levels = names(groups))',
+    '',
+    '# The test: the events observed in each group against the events expected if the groups had the same hazard.',
+    `print(survdiff(Surv(time, event) ~ group, data = d, rho = ${rho}))`,
+    '',
+    '# The median survival of each group, from the Kaplan-Meier curve (log-log interval).',
+    `fit <- survfit(Surv(time, event) ~ group, data = d, conf.int = ${level}, conf.type = "log-log")`,
+    'print(summary(fit)$table)',
+    ...(groups.length === 2
+      ? ['', '# The hazard ratio of the second group over the first: a Cox model with the group as the only covariate (Wald interval).', `print(summary(coxph(Surv(time, event) ~ group, data = d), conf.int = ${level}))`]
+      : [
+          '',
+          '# Every pair of groups, with a Holm adjustment.',
+          'pairs <- combn(names(groups), 2)',
+          'raw <- apply(pairs, 2, function(p) {',
+          '  sub <- d[d$group %in% p, ]; sub$group <- factor(as.character(sub$group), levels = p)',
+          `  pchisq(survdiff(Surv(time, event) ~ group, data = sub, rho = ${rho})${'$'}chisq, 1, lower.tail = FALSE)`,
+          '})',
+          'print(data.frame(first = pairs[1, ], second = pairs[2, ], p = raw, p.holm = p.adjust(raw, "holm")), row.names = FALSE)',
+        ]),
+    '',
+  ].join('\n');
+}
+
+/** The R script of a repeated-measures analysis: base R only, the same sums of squares and tests as the server. */
+export function repeatedRScript(request: RepeatedRequest, labels: Record<Id, string>, tableName: string): string {
+  const conditions = request.input.conditions;
+  const { names, note } = scriptNames(conditions.map((c) => c.id), labels);
+  const friedman = request.procedure === 'friedman';
+  const pairwise = request.options.postHoc === 'pairwise' && conditions.length >= 3;
+  const lines = [
+    `# OctavaPlot: ${friedman ? 'Friedman test' : 'repeated-measures ANOVA'} of the ${conditions.length} columns of ${rString(tableName)}, base R.`,
+    '# One value for each subject under each condition; subjects with a value missing under any were left out.',
+    ...note,
+    '',
+    'Y <- cbind(',
+    ...conditions.map((c, i) => `  ${rString(names[c.id])} = c(${c.values.join(', ')})${i < conditions.length - 1 ? ',' : ''}`),
+    ')',
+    'n <- nrow(Y); k <- ncol(Y)',
+    '',
+  ];
+  if (friedman) {
+    lines.push(
+      '# The Friedman rank sum test, and Kendall\'s W = chi-squared / (n (k - 1)).',
+      'fr <- friedman.test(Y)',
+      'print(fr)',
+      'print(c(W = unname(fr$statistic) / (n * (k - 1))))',
+      'print(colMeans(t(apply(Y, 1, rank))))   # the mean rank of each condition',
+    );
+  } else {
+    lines.push(
+      '# The sums of squares of the conditions, the subjects and the error.',
+      'gm <- mean(Y)',
+      'ss_c <- n * sum((colMeans(Y) - gm)^2); ss_s <- k * sum((rowMeans(Y) - gm)^2); ss_e <- sum((Y - gm)^2) - ss_c - ss_s',
+      'df1 <- k - 1; df2 <- (n - 1) * (k - 1)',
+      'f <- (ss_c / df1) / (ss_e / df2)',
+      'print(c(F = f, df1 = df1, df2 = df2, p = pf(f, df1, df2, lower.tail = FALSE)))',
+      'print(c(generalized_eta2 = ss_c / (ss_c + ss_s + ss_e), partial_eta2 = ss_c / (ss_c + ss_e)))',
+      ...(conditions.length >= 3
+        ? [
+            '',
+            "# Sphericity: Mauchly's test, and the Greenhouse-Geisser and Huynh-Feldt epsilons with the corrected p-values.",
+            'print(mauchly.test(lm(Y ~ 1), X = ~1))',
+            'P <- diag(k) - 1 / k; Sc <- P %*% cov(Y) %*% P',
+            'gg <- min(1, sum(diag(Sc))^2 / ((k - 1) * sum(Sc^2)))',
+            'hf <- min(1, (n * (k - 1) * gg - 2) / ((k - 1) * (n - 1 - (k - 1) * gg)))',
+            'print(c(GG_epsilon = gg, p_GG = pf(f, gg * df1, gg * df2, lower.tail = FALSE), HF_epsilon = hf, p_HF = pf(f, hf * df1, hf * df2, lower.tail = FALSE)))',
+          ]
+        : []),
+    );
+  }
+  if (pairwise) {
+    lines.push(
+      '',
+      `# Every pair of conditions: ${friedman ? 'paired Wilcoxon signed-rank tests' : 'paired t tests'}, with a Holm adjustment.`,
+      'pairs <- combn(colnames(Y), 2)',
+      'raw <- apply(pairs, 2, function(p) ' + (friedman ? 'wilcox.test(Y[, p[2]], Y[, p[1]], paired = TRUE)$p.value)' : 't.test(Y[, p[2]], Y[, p[1]], paired = TRUE)$p.value)'),
+      'print(data.frame(first = pairs[1, ], second = pairs[2, ], p = raw, p.holm = p.adjust(raw, "holm")), row.names = FALSE)',
+    );
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** The R script of the assumption checks: base R only, the same tests as the server. */
+export function assumptionsRScript(request: AssumptionsRequest, labels: Record<Id, string>, tableName: string): string {
+  const groups = request.input.groups;
+  const { names, note } = scriptNames(groups.map((g) => g.id), labels);
+  const center = request.options.center;
+  const usable = groups.filter((g) => g.values.length >= 2);
+  return [
+    `# OctavaPlot: assumption checks of the columns of ${rString(tableName)}, base R.`,
+    '# Empty and excluded cells were left out.',
+    ...note,
+    '',
+    'groups <- list(',
+    ...groups.map((g, i) => `  ${rString(names[g.id])} = c(${g.values.join(', ')})${i < groups.length - 1 ? ',' : ''}`),
+    ')',
+    '',
+    '# Each column: the Shapiro-Wilk test (3 to 5000 values), and the outliers by Tukey\'s fences (1.5 and 3 times the interquartile range; quartiles of type 7).',
+    'for (name in names(groups)) {',
+    '  x <- groups[[name]]',
+    '  cat("\\n#", name, "\\n")',
+    '  if (length(x) >= 3 && length(x) <= 5000) print(shapiro.test(x))',
+    '  q <- quantile(x, c(0.25, 0.75), type = 7); iqr <- q[2] - q[1]',
+    '  cat("outliers:", x[x < q[1] - 1.5 * iqr | x > q[2] + 1.5 * iqr], "\\n")',
+    '  cat("extreme outliers:", x[x < q[1] - 3 * iqr | x > q[2] + 3 * iqr], "\\n")',
+    '}',
+    ...(usable.length >= 2
+      ? [
+          '',
+          '# The equality of variances of the columns with two values or more.',
+          'usable <- groups[lengths(groups) >= 2]',
+          `# Levene's test: the analysis of variance of the absolute deviations from the ${center}${center === 'median' ? ' (Brown-Forsythe)' : ''}.`,
+          `z <- lapply(usable, function(x) abs(x - ${center}(x)))`,
+          'print(anova(lm(unlist(z) ~ factor(rep(seq_along(z), lengths(z))))))',
+          'print(bartlett.test(usable))',
+          'print(fligner.test(usable))',
+          ...(usable.length === 2
+            ? ['', '# Two columns: the F test of the ratio of the variances, and the Kolmogorov-Smirnov test of whether they have one distribution.', `print(var.test(usable[[1]], usable[[2]], conf.level = ${rNumber(request.options.level)}))`, 'print(ks.test(usable[[1]], usable[[2]]))']
+            : []),
+        ]
+      : []),
+    '',
+  ].join('\n');
+}
+
+/** The R script of a two-way ANOVA: base R only, the same model and sums of squares as the server. */
+export function twoWayRScript(request: TwoWayRequest, labels: Record<Id, string>, tableName: string): string {
+  if (request.input.design === 'mixed') return twoWayMixedRScript(request as TwoWayRequest & { input: { design: 'mixed' } }, labels, tableName);
+  const cells = request.input.cells;
+  const { names, note } = scriptNames(cells.map((c) => c.id), labels);
+  const type3 = request.options.ssType === 'III';
+  const post = request.options.postHoc;
+  const level = rNumber(request.options.level);
+  return [
+    `# OctavaPlot: two-way ANOVA of ${rString(tableName)} (the categories and the series are the factors, the replicates the values), base R.`,
+    `# Type ${request.options.ssType} sums of squares${type3 ? ' (sum-to-zero contrasts, drop1)' : ' (differences of residual sums of squares)'}.`,
+    ...note,
+    '',
+    'cells <- list(',
+    ...cells.map((c, i) => `  ${rString(names[c.id])} = list(row = ${rString(c.row)}, column = ${rString(c.column)}, values = c(${c.values.join(', ')}))${i < cells.length - 1 ? ',' : ''}`),
+    ')',
+    'd <- do.call(rbind, lapply(cells, function(c) data.frame(y = c$values, row = c$row, col = c$column)))',
+    'd$row <- factor(d$row, levels = unique(d$row)); d$col <- factor(d$col, levels = unique(d$col))',
+    'old <- options(contrasts = c("contr.sum", "contr.poly"))',
+    'fit <- lm(y ~ row * col, data = d)',
+    ...(type3
+      ? ['print(drop1(fit, scope = ~ ., test = "F"))   # type III: each term dropped with the others kept']
+      : [
+          'rss <- function(f) sum(resid(lm(f, data = d))^2)',
+          'ss <- c(row = rss(y ~ col) - rss(y ~ row + col), column = rss(y ~ row) - rss(y ~ row + col), interaction = rss(y ~ row + col) - rss(y ~ row * col))',
+          'df_res <- df.residual(fit); mse <- sum(resid(fit)^2) / df_res',
+          'dfs <- c(nlevels(d$row) - 1, nlevels(d$col) - 1, (nlevels(d$row) - 1) * (nlevels(d$col) - 1))',
+          'print(data.frame(term = names(ss), ss = ss, df = dfs, F = ss / dfs / mse, p = pf(ss / dfs / mse, dfs, df_res, lower.tail = FALSE)), row.names = FALSE)   # type II',
+        ]),
+    'cat("residual sum of squares:", sum(resid(fit)^2), "on", df.residual(fit), "df\\n")',
+    '',
+    "# Assumptions: Levene's test of the cells (about the median) and the Shapiro-Wilk test of the residuals.",
+    'z <- abs(d$y - ave(d$y, d$row, d$col, FUN = median))',
+    'print(anova(lm(z ~ interaction(d$row, d$col))))',
+    'print(shapiro.test(resid(fit)))',
+    ...(post === 'tukey'
+      ? ['', '# The main effects compared by Tukey\'s test.', `print(TukeyHSD(aov(y ~ row * col, data = d), which = c("row", "col"), conf.level = ${level}))`]
+      : post === 'series' || post === 'categories'
+        ? [
+            '',
+            `# ${post === 'series' ? 'The series compared within each category' : 'The categories compared within each series'}: t tests with the pooled error of the model, Holm-adjusted.`,
+            'mse <- sum(resid(fit)^2) / df.residual(fit)',
+            `by_level <- ${post === 'series' ? 'levels(d$row)' : 'levels(d$col)'}`,
+            'out <- do.call(rbind, lapply(by_level, function(o) {',
+            `  sub <- d[${post === 'series' ? 'd$row == o' : 'd$col == o'}, ]`,
+            `  g <- factor(${post === 'series' ? 'sub$col' : 'sub$row'})`,
+            '  pr <- combn(levels(g), 2)',
+            '  do.call(rbind, lapply(seq_len(ncol(pr)), function(k) {',
+            '    x <- sub$y[g == pr[1, k]]; y <- sub$y[g == pr[2, k]]',
+            '    diff <- mean(y) - mean(x); se <- sqrt(mse * (1 / length(x) + 1 / length(y)))',
+            '    data.frame(at = o, first = pr[1, k], second = pr[2, k], difference = diff, p = 2 * pt(-abs(diff / se), df.residual(fit)))',
+            '  }))',
+            '}))',
+            'out$p.holm <- p.adjust(out$p, "holm")',
+            'print(out, row.names = FALSE)',
+          ]
+        : []),
+    '',
+  ].join('\n');
+}
+
+/** The R script of a two-way ANOVA with repeated measures on the categories (a mixed design): base R only, the same matrices and tests as the server. */
+function twoWayMixedRScript(request: TwoWayRequest & { input: { design: 'mixed' } }, labels: Record<Id, string>, tableName: string): string {
+  const { rows, columns, subjects } = request.input;
+  const { names, note } = scriptNames([...rows, ...columns], labels);
+  const post = request.options.postHoc;
+  const level = rNumber(request.options.level);
+  return [
+    `# OctavaPlot: two-way ANOVA of ${rString(tableName)} with repeated measures on the categories (a mixed design), base R.`,
+    '# The series are the groups of subjects (between subjects), the categories the conditions each subject is measured in (within subjects); type III.',
+    ...note,
+    '',
+    `rows <- c(${rows.map((r) => rString(names[r])).join(', ')})`,
+    'Y <- rbind(',
+    ...subjects.map((sj, i) => `  c(${sj.values.join(', ')})${i < subjects.length - 1 ? ',' : ''}`),
+    ')',
+    `grp <- factor(c(${subjects.map((sj) => rString(names[sj.column])).join(', ')}), levels = c(${columns.map((c) => rString(names[c])).join(', ')}))`,
+    'N <- nrow(Y); k <- ncol(Y); g <- nlevels(grp); dfE <- N - g',
+    'options(contrasts = c("contr.sum", "contr.poly"))',
+    '',
+    '# Contrasts of the categories orthogonal to their mean, and the score of each subject (its row sum / sqrt(k)).',
+    'C <- qr.Q(qr(cbind(1, diag(k)[, -1, drop = FALSE])))[, -1, drop = FALSE]',
+    'Z <- Y %*% C; s <- rowSums(Y) / sqrt(k)',
+    'X <- model.matrix(~ grp); XtXi <- solve(crossprod(X))',
+    'fitZ <- lm(Z ~ grp); B <- as.matrix(coef(fitZ)); E <- crossprod(as.matrix(resid(fitZ)))',
+    'hyp <- function(L) { LB <- L %*% B; t(LB) %*% solve(L %*% XtXi %*% t(L)) %*% LB }',
+    'ss_row <- sum(diag(hyp(matrix(c(1, rep(0, g - 1)), nrow = 1))))   # the categories: the intercept of the contrasts',
+    'ss_int <- sum(diag(hyp(cbind(0, diag(g - 1)))))                   # the interaction: the group coefficients',
+    'ss_res <- sum(diag(E))',
+    'an <- anova(lm(s ~ grp)); ss_col <- an["grp", "Sum Sq"]; ss_sub <- an["Residuals", "Sum Sq"]   # the groups, on the subject scores',
+    'df_row <- k - 1; df_col <- g - 1; df_int <- (g - 1) * (k - 1); df_res <- dfE * (k - 1)',
+    'f_row <- (ss_row / df_row) / (ss_res / df_res); f_int <- (ss_int / df_int) / (ss_res / df_res); f_col <- (ss_col / df_col) / (ss_sub / dfE)',
+    'print(data.frame(term = c("groups", "categories", "groups x categories", "subjects", "residuals"), ss = c(ss_col, ss_row, ss_int, ss_sub, ss_res), df = c(df_col, df_row, df_int, dfE, df_res),',
+    '                 F = c(f_col, f_row, f_int, NA, NA), p = c(pf(f_col, df_col, dfE, lower.tail = FALSE), pf(f_row, df_row, df_res, lower.tail = FALSE), pf(f_int, df_int, df_res, lower.tail = FALSE), NA, NA)), row.names = FALSE)',
+    ...(rows.length >= 3
+      ? [
+          '',
+          "# Sphericity: Mauchly's test, and the Greenhouse-Geisser and Huynh-Feldt epsilons with the corrected p-values of the categories and the interaction.",
+          'print(mauchly.test(lm(Y ~ grp), X = ~1))',
+          'gg <- min(1, sum(diag(E))^2 / ((k - 1) * sum(E * E)))',
+          'hf <- min(1, ((dfE + 1) * (k - 1) * gg - 2) / ((k - 1) * (dfE - (k - 1) * gg)))',
+          'print(c(GG_epsilon = gg, p_GG_categories = pf(f_row, gg * df_row, gg * df_res, lower.tail = FALSE), p_GG_interaction = pf(f_int, gg * df_int, gg * df_res, lower.tail = FALSE),',
+          '        HF_epsilon = hf, p_HF_categories = pf(f_row, hf * df_row, hf * df_res, lower.tail = FALSE), p_HF_interaction = pf(f_int, hf * df_int, hf * df_res, lower.tail = FALSE)))',
+        ]
+      : []),
+    ...(post === 'series'
+      ? [
+          '',
+          `# The groups compared at each category: Welch t tests (second minus first), Holm-adjusted over all the comparisons.`,
+          'pr <- combn(levels(grp), 2)',
+          'out <- do.call(rbind, lapply(seq_len(k), function(j) do.call(rbind, lapply(seq_len(ncol(pr)), function(m) {',
+          '  x <- Y[grp == pr[1, m], j]; y <- Y[grp == pr[2, m], j]',
+          `  tt <- t.test(y, x, conf.level = ${level})`,
+          '  data.frame(at = rows[j], first = pr[1, m], second = pr[2, m], difference = mean(y) - mean(x), p = tt$p.value)',
+          '}))))',
+          'out$p.holm <- p.adjust(out$p, "holm"); print(out, row.names = FALSE)',
+        ]
+      : post === 'categories'
+        ? [
+            '',
+            '# The categories compared within each group: paired t tests (second minus first), Holm-adjusted over all the comparisons.',
+            'pr <- combn(seq_len(k), 2)',
+            'out <- do.call(rbind, lapply(levels(grp), function(h) do.call(rbind, lapply(seq_len(ncol(pr)), function(m) {',
+            '  x <- Y[grp == h, pr[1, m]]; y <- Y[grp == h, pr[2, m]]',
+            `  tt <- t.test(y, x, paired = TRUE, conf.level = ${level})`,
+            '  data.frame(group = h, first = rows[pr[1, m]], second = rows[pr[2, m]], difference = mean(y) - mean(x), p = tt$p.value)',
+            '}))))',
+            'out$p.holm <- p.adjust(out$p, "holm"); print(out, row.names = FALSE)',
+          ]
+        : []),
     '',
   ].join('\n');
 }

@@ -79,7 +79,7 @@ test('a test of two groups asks for its settings, compares the first two columns
   await page.getByRole('menuitem', { name: 'Options…' }).click();
   await settings(page).getByRole('checkbox', { name: /Paired groups/ }).check();
   await expect(settings(page).getByRole('combobox', { name: 'Compare' })).toHaveCount(0);
-  await expect(settings(page).getByRole('checkbox', { name: /Holm/ })).toHaveCount(0);
+  await expect(settings(page).getByRole('combobox', { name: /^Adjust the p-values/ })).toHaveCount(0);
   await settings(page).getByRole('button', { name: 'Run' }).click();
   await page.getByRole('tab', { name: 'Interpretation' }).click();
   await expect(report(page)).toContainText('a paired t test, two-sided');

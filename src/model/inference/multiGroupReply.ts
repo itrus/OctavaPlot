@@ -49,7 +49,7 @@ export interface GroupsResult extends TestFields {
 
 export type MultiGroupReply = TestReply<MultiGroupProcedure, { level: number; normality: boolean; postHoc: PostHoc; variances: 'classic' | 'welch' }, GroupsResult>;
 
-const POST_HOCS: readonly PostHoc[] = ['tukey', 'games_howell', 'pairwise_t', 'dunn', 'none'];
+const POST_HOCS: readonly PostHoc[] = ['tukey', 'games_howell', 'pairwise_t', 'dunn', 'conover', 'none'];
 function readRow(row: unknown, at: string): PostHocRow {
   if (!isObj(row) || !isObj(row.p)) throw new ShapeError(at);
   const out: PostHocRow = { a: need(str(row.a), `${at}.a`), b: need(str(row.b), `${at}.b`), n1: need(num(row.n1), `${at}.n1`), n2: need(num(row.n2), `${at}.n2`), p: { adjusted: readNum(row.p.adjusted, `${at}.p.adjusted`) } };

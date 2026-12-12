@@ -7,7 +7,7 @@ import { oneSampleRequest } from '../oneSample';
 import { readOneSampleReply } from '../oneSampleReply';
 import { twoGroupRequest } from '../twoGroup';
 import { readTwoGroupReply } from '../twoGroupReply';
-import { readEstimationEntry, type EstimationResult } from './estimationReply';
+import { readEstimationEntry, withRanks, type EstimationResult } from './estimationReply';
 import { estimationNotes, estimationOutput, withEstimation } from './estimationText';
 
 /** What R answers for the control g1 and one group g2 (the density has 5 points). */
@@ -109,5 +109,20 @@ describe('the estimation of a test of groups', () => {
     expect(withEstimation({ heading: [], results: [], methods: [], references: [], software: '' } as never, [res], { g1: 'Before', g2: 'After' }).results.at(-1)?.items.join(' ')).toContain('pairs');
     const script = estimationRScript([{ id: 'g1', values: [1, 2] }, { id: 'g2', values: [3, 4] }], 0.95, { g1: 'A', g2: 'B' }, 'T', undefined, true);
     expect(script).toContain('x <- second - first');
+  });
+
+  it('is of ranks for a rank test: the plot draws the ranks R sent, with axes named for them, and the script ranks the values first', () => {
+    const entry = { ...(ENTRY as Record<string, unknown>), ranked: 'pooled' };
+    const withRanksOf = { ...entry, a: { ...(ENTRY as { a: object }).a, ranks: [1, 2, 4.5] }, b: { ...(ENTRY as { b: object }).b, ranks: [4.5, 6, 3] } };
+    const res = readEstimationEntry(withRanksOf, 'x');
+    expect(res.ranked).toBe('pooled');
+    const data = withRanks({ groups: [{ id: 'g1', label: 'A', values: [10, 20, 30] }, { id: 'g2', label: 'B', values: [30, 40, 25] }], results: [res] });
+    expect(data.ranked).toBe('pooled');
+    expect(data.groups.map((g) => g.values)).toEqual([[1, 2, 4.5], [4.5, 6, 3]]);
+    const svg = estimationPlot(data.groups, data.results, '', undefined, data.ranked)?.svg ?? '';
+    expect(svg).toContain('>Mean rank difference<');
+    expect(svg).toContain('>Rank<');
+    expect(estimationRScript([{ id: 'g1', values: [1, 2] }, { id: 'g2', values: [3, 4] }], 0.95, { g1: 'A', g2: 'B' }, 'T', undefined, false, 2012, 'pooled')).toContain('rank(unlist(groups');
+    expect(estimationRScript([{ id: 'g1', values: [1, 2] }], 0.95, { g1: 'A' }, 'T', 1, false, 2012, 'signed')).toContain('sign(x - mu) * rank(abs(x - mu))');
   });
 });

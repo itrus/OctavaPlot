@@ -47,6 +47,26 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
     description: 'Analyses a contingency table (rows are outcomes, columns are groups of subjects): the response rate of each group, with a Clopper-Pearson, Wilson score or Agresti-Coull confidence interval. Calculated by R.',
   },
   {
+    kind: 'twoway',
+    label: 'Two-way ANOVA',
+    description: 'Analyses a grouped table with replicates as two factors, the categories (rows) and the series: the effect of each factor and of their interaction (type II or III sums of squares, F tests, partial eta squared), Levene\'s test of the cells and the Shapiro-Wilk test of the residuals, and the comparisons after it (the series within each category or the categories within each series, Holm-adjusted; or Tukey\'s test of the main effects). Calculated by R.',
+  },
+  {
+    kind: 'assumptions',
+    label: 'Assumption checks',
+    description: 'Checks the columns of a column table before a test: the Shapiro-Wilk test and the outliers (Tukey\'s fences) of each column, and the equality of the variances of the columns (Levene\'s, Bartlett\'s and the Fligner-Killeen tests); for two columns also the F test of the ratio of the variances and the Kolmogorov-Smirnov test of whether they have one distribution. Calculated by R.',
+  },
+  {
+    kind: 'repeated',
+    label: 'Repeated measures',
+    description: 'Compares the same subjects under three or more conditions, from a column table (each column a condition, each row a subject): the one-way repeated-measures ANOVA, with Mauchly\'s test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrections, or the Friedman test, with every pair of conditions tested (paired t or Wilcoxon tests, Holm adjustment). Calculated by R.',
+  },
+  {
+    kind: 'logrank',
+    label: 'Log-rank test',
+    description: 'Compares the survival curves of the groups of a survival table (the time in the first column, 1 for an event and 0 for a censored subject in the column of its group): the log-rank test or the Peto-Peto test, the events and median survival of each group, the hazard ratio of two groups (Cox model) or every pair of groups with a Holm adjustment. Calculated by R (survival).',
+  },
+  {
     kind: 'regression',
     label: 'Linear regression',
     description: 'Fits a straight line to each Y series of an XY table with lm in R: the intercept and slope with their errors, t tests and confidence intervals, R squared, and the analysis of variance table. A graph of the table can draw the line with its confidence or prediction band. Calculated by R.',
@@ -83,7 +103,7 @@ export const analysisApplies = (kind: TableKind): boolean => kind === 'column' |
  * one-sample test or a test of two or more groups a column table (one sample in each column).
  */
 export const analysisKindApplies = (analysis: AnalysisKind, table: TableKind): boolean =>
-  analysis === 'regression' ? table === 'xy' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'contingency' ? table === 'contingency' : analysis === 'matched' ? table === 'column' || table === 'contingency' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' || table === 'grouped' : analysisApplies(table);
+  analysis === 'regression' ? table === 'xy' : analysis === 'logrank' ? table === 'survival' : analysis === 'repeated' || analysis === 'assumptions' ? table === 'column' : analysis === 'twoway' ? table === 'grouped' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'contingency' ? table === 'contingency' : analysis === 'matched' ? table === 'column' || table === 'contingency' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' || table === 'grouped' : analysisApplies(table);
 
 /** Whether an entry of the menu has an analysis that can be made of a table of this type. */
 export const entryApplies = (entry: AnalysisEntry, table: TableKind): boolean => entry.kinds.some((k) => analysisKindApplies(k, table));

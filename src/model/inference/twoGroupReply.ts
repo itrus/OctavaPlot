@@ -38,7 +38,7 @@ function readComparison(g: unknown, i: number): ComparisonResult {
   return out;
 }
 
-const PROCEDURES: readonly TwoGroupProcedure[] = ['two_sample_t', 'two_sample_wilcoxon'];
+const PROCEDURES: readonly TwoGroupProcedure[] = ['two_sample_t', 'two_sample_wilcoxon', 'paired_sign_test'];
 
 /** The reply as typed values, or what about its shape this version cannot read. */
 export const readTwoGroupReply = (reply: unknown) =>

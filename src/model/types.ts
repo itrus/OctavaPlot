@@ -968,10 +968,10 @@ export interface LayerStyle {
  * The analyses of the Results section: descriptive statistics of each column, the linear regression of an XY table, and the
  * tests (all calculated by R on the server).
  */
-export type AnalysisKind = 'descriptive' | 'regression' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation' | 'contingency' | 'matched';
+export type AnalysisKind = 'descriptive' | 'regression' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation' | 'contingency' | 'matched' | 'logrank' | 'repeated' | 'assumptions' | 'twoway';
 
 /** The procedures of a one-sample test: the t test (about the mean) and the Wilcoxon signed-rank test (about the location). */
-export type OneSampleProcedure = 'one_sample_t' | 'wilcoxon_signed_rank';
+export type OneSampleProcedure = 'one_sample_t' | 'wilcoxon_signed_rank' | 'sign_test';
 /** The alternative hypothesis: the centre differs from the test value, is below it, or is above it. */
 export type TestSides = 'two' | 'less' | 'greater';
 
@@ -982,13 +982,13 @@ export interface OneSampleTest {
   mu: number;
   sides: TestSides;
   /** Holm's adjustment of the p-values over the columns tested, or none. */
-  adjust: 'none' | 'holm';
+  adjust: PAdjust;
   /** The Estimation plot tab (column tables): on unless false. */
   estimation?: boolean;
 }
 
 /** The procedures of a test of two groups: the t test (about the means) and the Wilcoxon test (rank-sum, or signed-rank when paired). */
-export type TwoGroupProcedure = 'two_sample_t' | 'two_sample_wilcoxon';
+export type TwoGroupProcedure = 'two_sample_t' | 'two_sample_wilcoxon' | 'paired_sign_test';
 
 /**
  * The settings of a test of two groups: the first two columns of the table are the groups, the first minus the second. The
@@ -1009,7 +1009,7 @@ export interface TwoGroupTest {
   /** The alternative hypothesis: the first group differs from the second, is below it, or is above it. */
   sides: TestSides;
   /** A grouped table has a comparison for each category: Holm's adjustment of the p-values over the categories, or none. Absent = none. */
-  adjust?: 'none' | 'holm';
+  adjust?: PAdjust;
   /** The Estimation plot tab (independent groups of a column table): on unless false. */
   estimation?: boolean;
 }
@@ -1023,7 +1023,7 @@ export interface CorrelationTest {
   /** The alternative hypothesis: the correlation is not 0, is above 0 (positive) or is below 0 (negative). */
   sides: TestSides;
   /** Holm's adjustment of the p-values over the Y series (or the pairs) tested, or none. */
-  adjust: 'none' | 'holm';
+  adjust: PAdjust;
   /** XY tables: X against each Y series (`xy`), or every variable against every other (`all`). Column and grouped tables are always `all`. */
   pairs: 'xy' | 'all';
 }
@@ -1038,6 +1038,49 @@ export interface MatchedTest {
   procedure: MatchedProcedure;
   /** McNemar's test: the test. Not used by Cochran's Q test. */
   test: MatchedTestKind;
+}
+
+/** The sums of squares of a two-way ANOVA: type II (main effects adjusted for each other) or type III (each effect adjusted for all the others). */
+export type TwoWaySs = 'II' | 'III';
+/** The comparisons after a two-way ANOVA: the series within each category, the categories within each series, Tukey's test of the main effects, or none. */
+export type TwoWayPostHoc = 'none' | 'tukey' | 'series' | 'categories';
+
+/** The settings of a two-way ANOVA of a grouped table (the categories and the series are the two factors, the replicates the values). The confidence level (of the differences) is the analysis's `level`. */
+export interface TwoWayTest {
+  ssType: TwoWaySs;
+  postHoc: TwoWayPostHoc;
+  /** The categories (rows) are a repeated factor: the replicates are subjects, measured in every category (a mixed design with the series as the groups of subjects); the sums of squares are then of type III. */
+  repeated: boolean;
+}
+
+/** What Levene's test of equal variances is centred on: the median (Brown-Forsythe) or the mean (the original test). */
+export type LeveneCenter = 'median' | 'mean';
+
+/** The settings of the assumption checks of a column table. The confidence level (of the ratio of two variances) is the analysis's `level`. */
+export interface AssumptionsTest {
+  center: LeveneCenter;
+}
+
+/** The repeated-measures analyses of the same subjects under three or more conditions: the one-way ANOVA, or the Friedman test (ranks). */
+export type RepeatedProcedure = 'rm_anova' | 'friedman';
+/** The pairs of conditions after the test: every pair tested (paired t tests, or paired Wilcoxon tests), or none. */
+export type RepeatedPostHoc = 'pairwise' | 'none';
+
+/** The settings of a repeated-measures analysis of a column table (each column a condition, each row a subject). The confidence level is the analysis's `level`. */
+export interface RepeatedTest {
+  procedure: RepeatedProcedure;
+  postHoc: RepeatedPostHoc;
+}
+
+/** How the p-values are adjusted for testing several columns, categories or pairs at once: not at all, or by one of the methods of R's p.adjust. */
+export type PAdjust = 'none' | 'holm' | 'bonferroni' | 'hochberg' | 'hommel' | 'bh';
+
+/** The log-rank test of a survival table: the log-rank (Mantel-Cox) weights, or the Peto-Peto weights (Fleming-Harrington, rho = 1), which count early events more. */
+export type LogRankWeights = 'logrank' | 'peto';
+
+/** The settings of a log-rank analysis of a survival table (the time in the first column, a group in each other column). The confidence level is the analysis's `level`. */
+export interface LogRankTest {
+  weights: LogRankWeights;
 }
 
 /**
@@ -1067,7 +1110,7 @@ export interface ContingencyTest {
 /** The procedures of a test of three or more groups: one-way ANOVA (about the means) and the Kruskal-Wallis test (about the locations). */
 export type MultiGroupProcedure = 'anova' | 'kruskal';
 /** The test of every pair of groups that follows: Tukey HSD, Games-Howell or pairwise t tests (ANOVA), Dunn's test (Kruskal-Wallis), or none. */
-export type PostHoc = 'tukey' | 'games_howell' | 'pairwise_t' | 'dunn' | 'none';
+export type PostHoc = 'tukey' | 'games_howell' | 'pairwise_t' | 'dunn' | 'conover' | 'none';
 
 /**
  * The settings of a test of three or more groups: every column of the table is a group. The confidence level (of the intervals
@@ -1115,6 +1158,14 @@ export interface Analysis {
   correlation?: CorrelationTest;
   /** Matched binary outcomes: the settings; absent until they are chosen the first time (the analysis is not run before). */
   matched?: MatchedTest;
+  /** Log-rank tests of a survival table: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  logRank?: LogRankTest;
+  /** Repeated measures: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  repeated?: RepeatedTest;
+  /** Assumption checks: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  assumptions?: AssumptionsTest;
+  /** Two-way ANOVA: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  twoWay?: TwoWayTest;
   /** Contingency tables: the settings; absent until they are chosen the first time (the analysis is not run before). */
   contingency?: ContingencyTest;
   /**

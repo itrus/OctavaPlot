@@ -1,4 +1,5 @@
 import type { Sheet, SheetRow } from '../project/resultSheet';
+import { ADJUST_INFO } from './pvalues/adjust';
 import type { CorrelationMethod, Id, StarsConvention, TestSides } from '../types';
 import { stars } from './display';
 import { adjustmentMethods, b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
@@ -32,7 +33,8 @@ function orderOf(results: readonly SeriesResult[]): Id[] {
  */
 function matrixSheet(reply: CorrelationReply, labels: Labels, convention: StarsConvention, precision: number, variables: ReadonlyArray<MatrixVariable>): Sheet {
   const { method, sides } = reply.options;
-  const holm = reply.options.adjust === 'holm';
+  const adjust = reply.options.adjust;
+  const holm = adjust !== 'none';
   const info = CORRELATION_INFO[method];
   const order = variables.length > 0 ? variables.map((v) => v.id) : orderOf(reply.results);
   const pair = new Map<string, SeriesResult>();
@@ -63,7 +65,7 @@ function matrixSheet(reply: CorrelationReply, labels: Labels, convention: StarsC
       ? [
           ...block('p', 'P value', (g) => (g.p ? [pCell(g.p.raw.value), exact(g.p.raw)] : ['', ''])),
           gap('g2'),
-          ...block('padj', 'P value, Holm-adjusted', (g) => (g.p?.adjusted ? [pCell(g.p.adjusted.value), exact(g.p.adjusted)] : ['', ''])),
+          ...block('padj', `P value, ${ADJUST_INFO[adjust].short}-adjusted`, (g) => (g.p?.adjusted ? [pCell(g.p.adjusted.value), exact(g.p.adjusted)] : ['', ''])),
         ]
       : block('p', `P value (${SIDE_WORDS[sides]})`, (g) => (g.p ? [pCell(g.p.raw.value), exact(g.p.raw)] : ['', '']))),
     // The symbols are a table of their own, of the P values the verdicts use (the adjusted ones with Holm's adjustment).
@@ -89,7 +91,6 @@ export function correlationSheet(
   if (reply.options.design === 'matrix') return matrixSheet(reply, labels, convention, precision, variables);
   const { method, level, sides } = reply.options;
   const gs = reply.results;
-  const holm = reply.options.adjust === 'holm';
   const info = CORRELATION_INFO[method];
   const { row, gap } = sheetRows(gs);
   const rows: SheetRow[] = [
@@ -102,7 +103,7 @@ export function correlationSheet(
     gap('g2'),
     row('stat', gs.find((g) => g.statistic)?.statistic?.name ?? 'Statistic', (g) => n(g.statistic?.value, precision), (g) => exact(g.statistic?.value)),
     ...(method === 'pearson' ? [row('df', 'df', (g) => n(g.statistic?.df[0], precision), (g) => exact(g.statistic?.df[0]))] : []),
-    ...pRows(row, { sides, holm, convention, calculation: true }),
+    ...pRows(row, { sides, adjust: reply.options.adjust, convention, calculation: true }),
   ];
   return { corner: correlationHeading(method), columns: gs.map((g) => ({ id: g.id, label: labels[g.id] ?? g.id })), rows };
 }
@@ -184,7 +185,7 @@ export function correlationInterpretation(reply: CorrelationReply, labels: Label
       `${info.symbol} = ${fine(e.value.value)}`,
       ...(hasInterval ? [ciText(level, e.interval, precision)] : []),
       `${g.statistic.name}${df} = ${F(g.statistic.value.value)}`,
-      pSentence(g.p, method !== 'pearson'),
+      pSentence(g.p, method !== 'pearson', reply.options.adjust),
       ...(g.effect && Number.isFinite(g.effect.value.value) ? [`r² = ${fine(g.effect.value.value)}`] : []),
     ];
     return [...head, `: ${relationWords(sides, significant, e.value.value)} (${parts.join(', ')}).`];
@@ -220,6 +221,6 @@ export function correlationInterpretation(reply: CorrelationReply, labels: Label
   if (pooled) methods.push(['The replicates of a series were pooled: each replicate is a separate point, paired with the X value of its row, so the points are not all independent.']);
   if (averaged) methods.push(['The replicates of a series were averaged for each row, so that a series has one value in each row and each pair is a row.']);
   methods.push([matrix ? 'Each pair used the rows where both values were present.' : 'A row with the X or the Y value empty or excluded was left out of the pairs.']);
-  methods.push(...adjustmentMethods(reply.options.adjust === 'holm', tested.length, matrix ? 'comparison' : 'series'));
+  methods.push(...adjustmentMethods(reply.options.adjust, tested.length, matrix ? 'comparison' : 'series'));
   return buildInterpretation({ heading: `${correlationHeading(method)}${matrix ? ' matrix' : ''}`, items, tested: [], methods, software: reply.provenance, usesRstatix: true });
 }

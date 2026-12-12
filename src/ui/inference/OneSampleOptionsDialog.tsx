@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { PROCEDURE_INFO, SIDES_INFO } from '../../model/inference/oneSample';
-import type { OneSampleTest, TestSides } from '../../model/types';
+import type { OneSampleTest, PAdjust, TestSides } from '../../model/types';
 import { Modal } from '../dialogs/DialogShell';
+import { AdjustSelect } from './AdjustSelect';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { OptionTabs } from './OptionTabs';
 import { parseSeed, SeedField } from './SeedField';
@@ -15,7 +16,7 @@ const parseValue = (text: string): number | null => {
 };
 
 /**
- * The options of a one-sample test: the test, the test value, the sides, the confidence level and Holm's adjustment.
+ * The options of a one-sample test: the test, the test value, the sides, the confidence level and the adjustment of the p-values.
  * Run applies them (Options… in the toolbar opens this window again), and the test runs in R with them; the view runs it again whenever they change.
  */
 export function OneSampleOptionsDialog({ test, level, display, tableName, grouped = false, seed, globalSeed, onApply, onClose }: {
@@ -36,19 +37,19 @@ export function OneSampleOptionsDialog({ test, level, display, tableName, groupe
   const [sides, setSides] = useState(test.sides);
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
-  const [holm, setHolm] = useState(test.adjust === 'holm');
+  const [adjust, setAdjust] = useState<PAdjust>(test.adjust);
   const [estimation, setEstimation] = useState(test.estimation !== false);
   const [shown, setShown] = useState(display);
   const [seedText, setSeedText] = useState(String(seed));
   const chosenSeed = parseSeed(seedText);
   const mu = parseValue(muText);
-  const apply = () => mu !== null && chosenLevel !== null && chosenSeed !== null && onApply({ procedure, mu, sides, adjust: holm ? 'holm' : 'none', ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
+  const apply = () => mu !== null && chosenLevel !== null && chosenSeed !== null && onApply({ procedure, mu, sides, adjust, ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
   return (
     <Modal title="One-sample test" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={mu === null || chosenLevel === null || chosenSeed === null}>
       <p className="muted">{grouped ? `In ${tableName} each category and series is a sample (its replicates are its values), tested on its own against the test value; each value must be an independent unit.` : `Each column of ${tableName} is tested on its own against the test value; each value must be an independent unit.`}</p>
       <OptionTabs more={
         <div className="test-options">
-          {!grouped && (
+          {!grouped && procedure !== 'sign_test' && (
           <label className="choice-label">
             <input type="checkbox" checked={estimation} onChange={(e) => setEstimation(e.target.checked)} /> Estimation plot tab (mean minus the test value with a BCa bootstrap interval)
           </label>
@@ -71,9 +72,7 @@ export function OneSampleOptionsDialog({ test, level, display, tableName, groupe
           </select>
         </label>
         <LevelInput text={levelField.text} onChange={levelField.setText} />
-        <label className="choice-label">
-          <input type="checkbox" checked={holm} onChange={(e) => setHolm(e.target.checked)} /> Adjust the p-values for testing several columns (Holm)
-        </label>
+        <AdjustSelect value={adjust} onChange={setAdjust} what="testing several columns" />
       </div>
       </OptionTabs>
     </Modal>

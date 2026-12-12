@@ -2,6 +2,7 @@ import type { MatchedTestKind } from '../types';
 import { readEstimatePart, readSide, readTestPart, type ComparisonEstimate, type ComparisonTestResult, type Part } from './contingency/contingencyReply';
 import { need, num, readNum, readTestReply, ShapeError, str, strings, type RNum, type TestReply } from './rReply';
 import { isObj } from '../../util/isObj';
+import { readPairs, type PairResult } from './pvalues/pairwise';
 
 /** Reading the reply of R to a request of matched binary outcomes (protocol 1, scripts/plumber2.R), on the readers of rReply.ts and contingencyReply.ts. */
 
@@ -60,6 +61,8 @@ export interface CochranResult {
   /** The conditions, in the order of the table, with the number of subjects with the outcome under each. */
   groups: Condition[];
   test: Part<ComparisonTestResult>;
+  /** Three or more conditions: McNemar's test of every pair of conditions, with a Holm adjustment. */
+  pairwise?: PairResult[];
   warnings: string[];
   output: string;
 }
@@ -77,6 +80,7 @@ function readCochran(g: unknown, i: number): CochranResult {
       return { id: need(str(x.id), `${at}.groups[${k}].id`), n: need(num(x.n), `${at}.groups[${k}].n`), events: need(num(x.events), `${at}.groups[${k}].events`), proportion: readNum(x.proportion, `${at}.groups[${k}].proportion`) };
     }),
     test: readTestPart(g.test, `${at}.test`),
+    ...(g.pairwise === undefined ? {} : { pairwise: readPairs(g.pairwise, `${at}.pairwise`) }),
     warnings: strings(g.warnings),
     output: str(g.output) ?? '',
   };

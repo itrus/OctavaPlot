@@ -19,15 +19,15 @@ describe('the entries of the Analyze menu and the New analysis window', () => {
   });
 
   it('offer for a column table no regression or contingency analysis; for a contingency table only the analyses of counts', () => {
-    expect(offered('column')).toEqual(['descriptive', 'groups', 'correlation', 'matched']);
-    expect(offered('grouped')).toEqual(['descriptive', 'groups', 'correlation']);
+    expect(offered('column')).toEqual(['descriptive', 'groups', 'correlation', 'matched', 'assumptions', 'repeated']);
+    expect(offered('grouped')).toEqual(['descriptive', 'groups', 'correlation', 'twoway']);
     expect(offered('xy')).toEqual(['descriptive', 'correlation', 'regression']);
     expect(offered('contingency')).toEqual(['matched', 'contingency']);
-    // A survival table has no analysis: the survival summary was in JavaScript, and every analysis is calculated by R now.
-    expect(offered('survival')).toEqual([]);
+    // A survival table has the log-rank test (the survival summary was in JavaScript and is gone; every analysis is calculated by R).
+    expect(offered('survival')).toEqual(['logrank']);
   });
 
-  it('leave no kind of table without an analysis but the survival table', () => {
-    for (const k of KINDS.filter((x) => x !== 'survival')) expect(offered(k).length).toBeGreaterThan(0);
+  it('leave no kind of table without an analysis', () => {
+    for (const k of KINDS) expect(offered(k).length).toBeGreaterThan(0);
   });
 });

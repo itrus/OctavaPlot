@@ -86,7 +86,7 @@ export interface EstimationPlot {
  * The drawing, or null when there is nothing to draw (no group has values). The control is the first group, unless `reference` is given
  * (a one-sample test: the test value): then every group is compared with it and zero of the difference scale is the test value.
  */
-export function estimationPlot(groups: readonly PlotGroup[], results: readonly EstimationResult[], title = '', reference?: number): EstimationPlot | null {
+export function estimationPlot(groups: readonly PlotGroup[], results: readonly EstimationResult[], title = '', reference?: number, ranked?: 'pooled' | 'signed'): EstimationPlot | null {
   const used = groups.filter((g) => g.values.length > 0);
   const compared = reference === undefined ? groups.slice(1) : groups;
   if (used.length === 0 || compared.length === 0 || (reference === undefined && groups.length < 2)) return null;
@@ -98,10 +98,11 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
 
   // One scale for both panels (as a Gardner-Altman plot has it): the values on the left, the differences on the right with their zero at the
   // control's mean (or the test value), so the two panels line up.
-  const spans = done.flatMap((g) => [...(g.bootstrap?.density.x ?? []), g.difference?.interval[0].value ?? 0, g.difference?.interval[1].value ?? 0, g.difference?.value.value ?? 0]).filter(Number.isFinite);
+  // Ranks start at 1: the rank axis starts at 0 and the tail of a density that would go below it is cut there (the interval and the difference still count).
+  const spans = done.flatMap((g) => [...(ranked === 'pooled' ? [] : (g.bootstrap?.density.x ?? [])), g.difference?.interval[0].value ?? 0, g.difference?.interval[1].value ?? 0, g.difference?.value.value ?? 0]).filter(Number.isFinite);
   const all = [base, ...used.flatMap((g) => g.values), ...spans.map((d) => base + d)];
   const pad = (Math.max(...all) - Math.min(...all)) * 0.04;
-  const scale = niceTicks(Math.min(...all) - pad, Math.max(...all) + pad);
+  const scale = niceTicks(ranked === 'pooled' ? 0 : Math.min(...all) - pad, Math.max(...all) + pad);
   const y = (v: number) => y0 + PANEL_HEIGHT - ((v - scale.lo) / (scale.hi - scale.lo)) * PANEL_HEIGHT;
   const diffScale = niceTicks(scale.lo - base, scale.hi - base);
   const diffTicks = diffScale.ticks.filter((d) => base + d >= scale.lo - 1e-9 && base + d <= scale.hi + 1e-9);
@@ -141,8 +142,11 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
     }
     out.push(`<text transform="translate(${f(titleX)} ${f(y0 + PANEL_HEIGHT / 2)}) rotate(-90)" text-anchor="middle" font-size="${TITLE_PX}" font-weight="bold" fill="${INK}">${escape(label)}</text>`);
   };
-  axis(LEFT, leftW, scale.ticks, y, valueStep, 'Value', LEFT - TICK - 6 - labelPx(scale.ticks, valueStep) - 6 - TITLE_PX / 2);
-  axis(rightX0, rightW, diffTicks, (d) => y(base + d), diffStep, 'Mean difference', rightX0 - TICK - 6 - labelPx(diffTicks, diffStep) - 6 - TITLE_PX / 2);
+  // A rank test: the points are ranks (signed ranks for one sample), and the difference is of mean ranks.
+  const valueName = ranked === 'signed' ? 'Signed rank' : ranked === 'pooled' ? 'Rank' : 'Value';
+  const diffName = ranked === 'signed' ? 'Mean signed rank' : ranked === 'pooled' ? 'Mean rank difference' : 'Mean difference';
+  axis(LEFT, leftW, scale.ticks, y, valueStep, valueName, LEFT - TICK - 6 - labelPx(scale.ticks, valueStep) - 6 - TITLE_PX / 2);
+  axis(rightX0, rightW, diffTicks, (d) => y(base + d), diffStep, diffName, rightX0 - TICK - 6 - labelPx(diffTicks, diffStep) - 6 - TITLE_PX / 2);
   const referenceLine = (x1: number, x2: number) => out.push(`<line x1="${f(x1)}" y1="${f(y(base))}" x2="${f(x2)}" y2="${f(y(base))}" stroke="${GRID}" stroke-width="1.5" stroke-dasharray="6 4"/>`);
   // An error bar as the graphs draw it: a black line with a cap at each end.
   const cap = (x: number, yy: number) => line(x - 7, yy, x + 7, yy, AXIS_W);
@@ -175,7 +179,8 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
     const j = compared.findIndex((g) => g.id === res.group.id);
     if (i < 0 || j < 0 || !res.difference || !res.bootstrap) continue;
     const color = COLORS[i % COLORS.length];
-    const { x, y: dens } = res.bootstrap.density;
+    const { x: xs, y: dens } = res.bootstrap.density;
+    const x = ranked === 'pooled' ? xs.map((v) => Math.min(Math.max(v, scale.lo - base), scale.hi - base)) : xs;
     const peak = Math.max(...dens);
     const px = cxRight(j) - slotR * 0.1;
     if (x.length > 1 && peak > 0) {

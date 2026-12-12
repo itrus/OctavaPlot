@@ -334,6 +334,18 @@ describe('one-sample tests in the file', () => {
     expect(parseProject(JSON.stringify(env)).analyses?.[0]).not.toHaveProperty('runs');
   });
 
+  it('keep every adjustment of the p-values, and reset one it does not know', () => {
+    for (const adjust of ['none', 'holm', 'bonferroni', 'hochberg', 'hommel', 'bh']) {
+      const p = withTest({ ...T, adjust });
+      expect(parseProject(stringifyProject(p)).analyses?.[0].test?.adjust).toBe(adjust);
+    }
+    const env: Any = JSON.parse(stringifyProject(withTest(T)));
+    env.project.analyses[0].test.adjust = 'sidak';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].test?.adjust).toBe('none');
+    expect(notes.join(' ')).toMatch(/test.adjust had an invalid value/);
+  });
+
   it('reset a setting that cannot be read, with a note, and refuse a one-sample test of a table that is not a column table', () => {
     const env: Any = JSON.parse(stringifyProject(withTest(T)));
     env.project.analyses[0].test.mu = 'zero';
@@ -521,6 +533,102 @@ describe('contingency analyses in the file', () => {
     const column: Any = JSON.parse(stringifyProject(withTest(T)));
     column.project.analyses[0].dataTableId = column.project.dataTables[0].id;
     expect(() => parseProject(JSON.stringify(column))).toThrow(/contingency table/);
+  });
+});
+
+describe('two-way ANOVAs in the file', () => {
+  const withTest = (twoWay?: object) => {
+    const p = addDataTable('gr', 'grouped', { sample: true })(createExampleProject());
+    return { ...p, analyses: [{ id: 'tw', name: 'Two-way', kind: 'twoway' as const, dataTableId: 'gr', level: 0.9, ...(twoWay ? { twoWay } : {}) }] } as Project;
+  };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest({ ssType: 'II', postHoc: 'tukey', repeated: true });
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].twoWay).toBeUndefined();
+  });
+
+  it('reset a setting that cannot be read, with a note, and refuse a table that is not a grouped table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest({ ssType: 'II', postHoc: 'tukey', repeated: true })));
+    env.project.analyses[0].twoWay.postHoc = 'exotic';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].twoWay).toEqual({ ssType: 'II', postHoc: 'series', repeated: true });
+    expect(notes.join(' ')).toMatch(/twoWay.postHoc had an invalid value/);
+    const col: Any = JSON.parse(stringifyProject(withTest({ ssType: 'II', postHoc: 'tukey', repeated: true })));
+    col.project.analyses[0].dataTableId = col.project.dataTables[0].id;
+    expect(() => parseProject(JSON.stringify(col))).toThrow(/grouped table/);
+  });
+});
+
+describe('assumption checks in the file', () => {
+  const withTest = (assumptions?: object) => {
+    const p = createExampleProject();
+    return { ...p, analyses: [{ id: 'as', name: 'Assumptions', kind: 'assumptions' as const, dataTableId: p.dataTables[0].id, level: 0.9, ...(assumptions ? { assumptions } : {}) }] } as Project;
+  };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest({ center: 'mean' });
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].assumptions).toBeUndefined();
+  });
+
+  it('reset a setting that cannot be read, with a note, and refuse a table that is not a column table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest({ center: 'mean' })));
+    env.project.analyses[0].assumptions.center = 'exotic';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].assumptions).toEqual({ center: 'median' });
+    expect(notes.join(' ')).toMatch(/assumptions.center had an invalid value/);
+    const xy: Any = JSON.parse(stringifyProject(addDataTable('xy', 'xy', { sample: true })(withTest({ center: 'mean' }))));
+    xy.project.analyses[0].dataTableId = 'xy';
+    expect(() => parseProject(JSON.stringify(xy))).toThrow(/column table/);
+  });
+});
+
+describe('repeated-measures analyses in the file', () => {
+  const withTest = (repeated?: object) => {
+    const p = createExampleProject();
+    return { ...p, analyses: [{ id: 'rp', name: 'Repeated', kind: 'repeated' as const, dataTableId: p.dataTables[0].id, level: 0.9, ...(repeated ? { repeated } : {}) }] } as Project;
+  };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest({ procedure: 'friedman', postHoc: 'none' });
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].repeated).toBeUndefined();
+  });
+
+  it('reset a setting that cannot be read, with a note, and refuse a table that is not a column table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest({ procedure: 'friedman', postHoc: 'none' })));
+    env.project.analyses[0].repeated.postHoc = 'exotic';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].repeated).toEqual({ procedure: 'friedman', postHoc: 'pairwise' });
+    expect(notes.join(' ')).toMatch(/repeated.postHoc had an invalid value/);
+    const xy: Any = JSON.parse(stringifyProject(addDataTable('xy', 'xy', { sample: true })(withTest({ procedure: 'friedman', postHoc: 'none' }))));
+    xy.project.analyses[0].dataTableId = 'xy';
+    expect(() => parseProject(JSON.stringify(xy))).toThrow(/column table/);
+  });
+});
+
+describe('log-rank analyses in the file', () => {
+  const withTest = (logRank?: object) => {
+    const p = addDataTable('sv', 'survival', { sample: true })(createExampleProject());
+    return { ...p, analyses: [{ id: 'lr', name: 'Log-rank', kind: 'logrank' as const, dataTableId: 'sv', level: 0.9, ...(logRank ? { logRank } : {}) }] } as Project;
+  };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    const p = withTest({ weights: 'peto' });
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].logRank).toBeUndefined();
+  });
+
+  it('reset a setting that cannot be read, with a note, and refuse a table that is not a survival table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest({ weights: 'peto' })));
+    env.project.analyses[0].logRank.weights = 'exotic';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].logRank).toEqual({ weights: 'logrank' });
+    expect(notes.join(' ')).toMatch(/logRank.weights had an invalid value/);
+    const col: Any = JSON.parse(stringifyProject(withTest({ weights: 'peto' })));
+    col.project.analyses[0].dataTableId = col.project.dataTables[0].id;
+    expect(() => parseProject(JSON.stringify(col))).toThrow(/survival table/);
   });
 });
 

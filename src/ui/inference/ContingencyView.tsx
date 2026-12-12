@@ -60,11 +60,11 @@ export function ContingencyView({ analysisId, onContent }: { analysisId: string;
       const rInput = script((q) => tableRScript(q, labels, outcomeTitles, table.name));
       return {
         sheet: tableSheet(reply, labels, outcomeTitles, countTable(input), convention, precision),
-        interpretation: tableInterpretation(reply, labels, 'Test of the table', precision),
+        interpretation: tableInterpretation(reply, labels, 'Test of the table', precision, outcomeTitles),
         rInput,
         rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? 'R could not test the table. The notes below say why.' : undefined,
-        notes: tableNotes(reply.results[0], input),
+        notes: tableNotes(reply.results[0], input, labels),
       };
     }
     if (reply.procedure === 'proportion_trend') {

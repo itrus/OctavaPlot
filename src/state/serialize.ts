@@ -28,7 +28,11 @@ import { DEFAULT_CORRELATION_TEST } from '../model/inference/correlation';
 import { DEFAULT_CONTINGENCY_TEST } from '../model/inference/contingency/contingency';
 import { hasResultTexts } from '../model/project/layoutResults';
 import { DEFAULT_MATCHED_TEST } from '../model/inference/matched';
-import type { Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
+import { DEFAULT_LOGRANK_TEST } from '../model/inference/survival/logrank';
+import { DEFAULT_REPEATED_TEST } from '../model/inference/repeated/repeated';
+import { DEFAULT_ASSUMPTIONS_TEST } from '../model/inference/assumptions/assumptions';
+import { DEFAULT_TWO_WAY_TEST } from '../model/inference/twoway/twoway';
+import type { Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
 import { isHex } from '../model/sanitize';
 import { isPrecision } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
@@ -85,7 +89,7 @@ function parseDisplayOptions(o: Obj, path: string, notes: string[]): Pick<Analys
 /** A guard for a value that is one of these. */
 const oneOf = <T extends string>(...values: readonly T[]) => (v: unknown): v is T => values.includes(v as T);
 const isSides = oneOf<TestSides>('two', 'less', 'greater');
-const isAdjust = oneOf<'none' | 'holm'>('none', 'holm');
+const isAdjust = oneOf<PAdjust>('none', 'holm', 'bonferroni', 'hochberg', 'hommel', 'bh');
 
 /** The settings of a test as stored: `pick` reads one, and a setting that cannot be read takes its default, with a note. */
 function testReader<T extends object>(raw: unknown, defaults: T, path: string, notes: string[]) {
@@ -104,7 +108,7 @@ function testReader<T extends object>(raw: unknown, defaults: T, path: string, n
 function parseOneSampleTest(raw: unknown, path: string, notes: string[]): OneSampleTest {
   const { pick } = testReader(raw, DEFAULT_ONE_SAMPLE_TEST, path, notes);
   return {
-    procedure: pick('procedure', oneOf<OneSampleTest['procedure']>('one_sample_t', 'wilcoxon_signed_rank')),
+    procedure: pick('procedure', oneOf<OneSampleTest['procedure']>('one_sample_t', 'wilcoxon_signed_rank', 'sign_test')),
     mu: pick('mu', (v): v is number => typeof v === 'number' && Number.isFinite(v)),
     sides: pick('sides', isSides),
     adjust: pick('adjust', isAdjust),
@@ -117,7 +121,7 @@ function parseTwoGroupTest(raw: unknown, path: string, notes: string[]): TwoGrou
   const { r, pick } = testReader(raw, DEFAULT_TWO_GROUP_TEST, path, notes);
   const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean';
   return {
-    procedure: pick('procedure', oneOf<TwoGroupTest['procedure']>('two_sample_t', 'two_sample_wilcoxon')),
+    procedure: pick('procedure', oneOf<TwoGroupTest['procedure']>('two_sample_t', 'two_sample_wilcoxon', 'paired_sign_test')),
     paired: pick('paired', isBoolean),
     // Files written before the variances were a choice have equalVariance: true or false.
     variances: r.variances === undefined && typeof r.equalVariance === 'boolean' ? (r.equalVariance ? 'student' : 'welch') : pick('variances', oneOf<TwoGroupTest['variances']>('welch', 'student', 'levene')),
@@ -150,6 +154,37 @@ function parseMatchedTest(raw: unknown, path: string, notes: string[]): MatchedT
   };
 }
 
+/** The settings of a two-way ANOVA; a setting that cannot be read takes its default, with a note. */
+function parseTwoWayTest(raw: unknown, path: string, notes: string[]): TwoWayTest {
+  const { pick } = testReader(raw, DEFAULT_TWO_WAY_TEST, path, notes);
+  return {
+    ssType: pick('ssType', oneOf<TwoWayTest['ssType']>('II', 'III')),
+    postHoc: pick('postHoc', oneOf<TwoWayTest['postHoc']>('none', 'tukey', 'series', 'categories')),
+    repeated: pick('repeated', (v): v is boolean => typeof v === 'boolean'),
+  };
+}
+
+/** The settings of the assumption checks; a setting that cannot be read takes its default, with a note. */
+function parseAssumptionsTest(raw: unknown, path: string, notes: string[]): AssumptionsTest {
+  const { pick } = testReader(raw, DEFAULT_ASSUMPTIONS_TEST, path, notes);
+  return { center: pick('center', oneOf<AssumptionsTest['center']>('median', 'mean')) };
+}
+
+/** The settings of a repeated-measures analysis; a setting that cannot be read takes its default, with a note. */
+function parseRepeatedTest(raw: unknown, path: string, notes: string[]): RepeatedTest {
+  const { pick } = testReader(raw, DEFAULT_REPEATED_TEST, path, notes);
+  return {
+    procedure: pick('procedure', oneOf<RepeatedTest['procedure']>('rm_anova', 'friedman')),
+    postHoc: pick('postHoc', oneOf<RepeatedTest['postHoc']>('pairwise', 'none')),
+  };
+}
+
+/** The settings of a log-rank analysis; a setting that cannot be read takes its default, with a note. */
+function parseLogRankTest(raw: unknown, path: string, notes: string[]): LogRankTest {
+  const { pick } = testReader(raw, DEFAULT_LOGRANK_TEST, path, notes);
+  return { weights: pick('weights', oneOf<LogRankTest['weights']>('logrank', 'peto')) };
+}
+
 /** The settings of a contingency analysis; a setting that cannot be read takes its default, with a note (a response that is not an ID is left out). */
 function parseContingencyTest(raw: unknown, path: string, notes: string[]): ContingencyTest {
   const { r, pick } = testReader(raw, DEFAULT_CONTINGENCY_TEST, path, notes);
@@ -170,7 +205,7 @@ function parseMultiGroupTest(raw: unknown, path: string, notes: string[]): Multi
   const { pick } = testReader(raw, DEFAULT_MULTI_GROUP_TEST, path, notes);
   const procedure = pick('procedure', oneOf<MultiGroupTest['procedure']>('anova', 'kruskal'));
   const variances = pick('variances', oneOf<MultiGroupTest['variances']>('classic', 'welch'));
-  const postHoc = pick('postHoc', oneOf<MultiGroupTest['postHoc']>('tukey', 'games_howell', 'pairwise_t', 'dunn', 'none'));
+  const postHoc = pick('postHoc', oneOf<MultiGroupTest['postHoc']>('tukey', 'games_howell', 'pairwise_t', 'dunn', 'conover', 'none'));
   const off = (raw as Record<string, unknown> | null)?.estimation === false ? { estimation: false } : {};
   if (!MULTI_GROUP_INFO[procedure].postHoc.includes(postHoc)) {
     notes.push(`${path}.postHoc: ${postHoc} does not go with ${procedure}; ${MULTI_GROUP_INFO[procedure].postHoc[0]} is used.`);
@@ -610,7 +645,7 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Estimation plot'}") was an estimation plot analysis, which is now a tab of the tests of two groups and of three or more groups, and was dropped.`);
       return;
     }
-    if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency or matched (curvefit and survival are read from older files)');
+    if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched' && o.kind !== 'logrank' && o.kind !== 'repeated' && o.kind !== 'assumptions' && o.kind !== 'twoway') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency, matched, logrank, repeated, assumptions or twoway (curvefit and survival are read from older files)');
     // Files written before 29 November 2026 may hold curve fits (now a linear regression: the straight line of lm in R) and survival summaries (no longer an analysis).
     if (o.kind === 'survival') {
       notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Survival summary'}") was a survival summary, which is no longer an analysis, and was dropped.`);
@@ -657,6 +692,30 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       if (table.kind !== 'column' && table.kind !== 'contingency') fail(`${ap}.dataTableId`, 'must be a column table (or a contingency table of pair counts) for matched binary outcomes');
       // An analysis without settings has not been run yet: its view asks for them.
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.matched === undefined ? {} : { matched: parseMatchedTest(o.matched, `${ap}.matched`, notes) }) });
+      return;
+    }
+    if (kind === 'twoway') {
+      if (table.kind !== 'grouped') fail(`${ap}.dataTableId`, 'must be a grouped table for a two-way ANOVA');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.twoWay === undefined ? {} : { twoWay: parseTwoWayTest(o.twoWay, `${ap}.twoWay`, notes) }) });
+      return;
+    }
+    if (kind === 'assumptions') {
+      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for assumption checks');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.assumptions === undefined ? {} : { assumptions: parseAssumptionsTest(o.assumptions, `${ap}.assumptions`, notes) }) });
+      return;
+    }
+    if (kind === 'repeated') {
+      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for a repeated-measures analysis');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.repeated === undefined ? {} : { repeated: parseRepeatedTest(o.repeated, `${ap}.repeated`, notes) }) });
+      return;
+    }
+    if (kind === 'logrank') {
+      if (table.kind !== 'survival') fail(`${ap}.dataTableId`, 'must be a survival table for a log-rank test');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.logRank === undefined ? {} : { logRank: parseLogRankTest(o.logRank, `${ap}.logRank`, notes) }) });
       return;
     }
     if (kind === 'contingency') {

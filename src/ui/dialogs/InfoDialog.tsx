@@ -69,16 +69,15 @@ function AboutTab() {
  */
 const PLANS: readonly string[] = [
   'Beta-testing: the statistics, on all platforms.',
-  'Comparing the statistics with the certified values of the NIST Statistical Reference Datasets (in progress).',
   'Curve fitting.',
   'Bootstrap.',
   'Localisation: the app in other languages.',
 ];
 const NEWS: ReadonlyArray<{ date: string; title: string; text: ReactNode }> = [
+  { date: '12 Dec 2026', title: 'Current changes', text: 'The survival package is added to the R side: Kaplan-Meier estimates and the log-rank test. New analyses: repeated measures, assumption checks, two-way ANOVA (also with repeated measures). Estimation plots. NIST Statistical Reference Datasets (in progress).' },
   { date: '29 Nov 2026', title: 'v0.4: statistics in beta', text: 'Every statistical analysis is now calculated by R (with the rstatix package) and none in the browser: descriptive statistics, tests of one, two and three or more groups, correlation, contingency tables and linear regression. It works on Android too. The Results folder is marked beta, not alpha, and beta-testing begins.' },
   { date: '26 Nov 2026', title: 'v0.3: R attached', text: 'OctavaPlot talks to R through plumber2. The first step is a health check: the R tab of this window shows whether the R server answers. From build #94; 71.9 k lines of code at the first build.' },
-  { date: '24 Nov 2026', title: 'octava.be registered', text: 'The app has its own address.' },
-  { date: '24 Nov 2026', title: 'No webR', text: 'Decision: R will not run in the browser (webR), because nloptr and Rmpfr are not ported to it. Statistical tests will be calculated by R on a server.' },
+  { date: '24 Nov 2026', title: 'octava.be and webR', text: 'octava.be registered: the app has its own address; No webR: R will not run in the browser (webR), because nloptr and Rmpfr are not ported to it. Statistical tests will be calculated by R on a server.' },
   { date: '14 Nov 2026', title: 'v0.2: colours', text: '59 colour palettes and 27 heat-map gradients with colour-blind checks, in new pickers. Also a symbol picker of 28 shapes, export panels, new graph and layout dialogs, highlights, label angles, and copy and paste of texts and shapes. Builds #64 to #93; lines of code from 66.8 k to 71.8 k.' },
   { date: '22 Oct 2026', title: 'v0.1: first release', text: 'Five table types, 57 gallery graphs of 34 chart types, curve fits, .oplot project files, page layouts, SVG, PNG and PDF export, forest plots, heat maps, shapes and rich text. Builds #1 to #63; lines of code from 14.7 k to 66.8 k.' },
   { date: '22 Oct 2026', title: 'On GitHub', text: <>The project starts at {link('https://github.com/itrus/OctavaPlot')}.</> },

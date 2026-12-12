@@ -26,7 +26,7 @@ export const RESULT_PT_MAX = 14;
 export const RESULT_FIT_MIN_PT = 3;
 
 /** The analyses whose results can be put on a page: all of them (each is calculated by R and has a table; the page offers its table). */
-const WITH_TEXTS: readonly AnalysisKind[] = ['descriptive', 'regression', 'onesample', 'twogroup', 'multigroup', 'correlation', 'contingency', 'matched'];
+const WITH_TEXTS: readonly AnalysisKind[] = ['descriptive', 'regression', 'onesample', 'twogroup', 'multigroup', 'correlation', 'contingency', 'matched', 'logrank', 'repeated', 'assumptions', 'twoway'];
 export const hasResultTexts = (kind: AnalysisKind): boolean => WITH_TEXTS.includes(kind);
 
 /** The texts of one analysis, as its view shows them in its four tabs. */

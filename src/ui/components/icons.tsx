@@ -175,6 +175,49 @@ const CorrelationIcon = () => (
   </Icon>
 );
 
+/** Two crossing lines of means, a factorial design with an interaction: the two-way ANOVA. */
+const TwoWayIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" strokeOpacity=".45" />
+    <path d="M4 11l8-6" />
+    <path d="M4 6l8 5" strokeOpacity=".6" />
+    <circle cx="4" cy="11" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="11" r="1" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** A bell curve with a point beyond its tail: assumption checks, outliers. */
+const AssumptionsIcon = () => (
+  <Icon>
+    <path d="M2.5 13h11" strokeOpacity=".45" />
+    <path d="M3 13c1.5 0 2-1 3-4.5s1.5-4.5 2-4.5 1 1 2 4.5 1.5 4.5 3 4.5" />
+    <circle cx="13" cy="6" r="1" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** One subject's line across three conditions, with the others behind it: repeated measures. */
+const RepeatedIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" strokeOpacity=".45" />
+    <path d="M4 10l4-2 4-4M4 11.5l4-1 4-3.5" strokeOpacity=".5" />
+    <path d="M4 8.5l4-3 4 1" />
+    <circle cx="4" cy="8.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="8" cy="5.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="6.5" r="1" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** Two stepped survival curves: the log-rank test. */
+const LogRankIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" strokeOpacity=".45" />
+    <path d="M3 3.5h2.5v2.5h2v2.5h2.5v3h3" />
+    <path d="M3 3.5h1.5v3h2.5v3h2v2.5h4" strokeOpacity=".6" />
+  </Icon>
+);
+
 /** Pairs of points joined from one side to the other: matched outcomes. */
 const MatchedIcon = () => (
   <Icon>
@@ -345,6 +388,10 @@ export const ANALYSIS_ICONS: Readonly<Record<string, () => ReactNode>> = {
   groups: TestGroupsIcon,
   correlation: CorrelationIcon,
   matched: MatchedIcon,
+  logrank: LogRankIcon,
+  repeated: RepeatedIcon,
+  assumptions: AssumptionsIcon,
+  twoway: TwoWayIcon,
   contingency: ContingencyIcon,
   regression: RegressionIcon,
 };

@@ -26,17 +26,18 @@ export const MULTI_GROUP_INFO: Record<MultiGroupProcedure, { label: string; abou
     label: 'Kruskal-Wallis test (ranks)',
     about: 'Whether the locations of the groups differ (rank-based, with eta squared of H)',
     rstatix: 'kruskal_test',
-    postHoc: ['dunn', 'none'],
+    postHoc: ['dunn', 'conover', 'none'],
   },
 };
 
 /** The post-tests of every pair of groups, with what each does and the rstatix function that runs it. */
-export const POST_HOC_INFO: Record<PostHoc, { label: string; rstatix: string }> = {
-  tukey: { label: "Tukey HSD (differences of means, with intervals; equal variances)", rstatix: 'tukey_hsd' },
-  games_howell: { label: 'Games-Howell (differences of means, with intervals; unequal variances)', rstatix: 'games_howell_test' },
-  pairwise_t: { label: 'Pairwise t tests (pooled SD, Holm)', rstatix: 'pairwise_t_test' },
-  dunn: { label: "Dunn's test (mean ranks, Holm)", rstatix: 'dunn_test' },
-  none: { label: 'None', rstatix: '' },
+export const POST_HOC_INFO: Record<PostHoc, { label: string; about: string; rstatix: string }> = {
+  tukey: { label: 'Tukey HSD (differences of means, with intervals; equal variances)', about: 'Every pair, as the difference of the means with a confidence interval; the usual choice after a classic ANOVA, when the variances can be taken as equal.', rstatix: 'tukey_hsd' },
+  games_howell: { label: 'Games-Howell (differences of means, with intervals; unequal variances)', about: 'As Tukey, but does not assume equal variances or equal numbers of values: the choice after Welch\'s ANOVA or when the spreads differ.', rstatix: 'games_howell_test' },
+  pairwise_t: { label: 'Pairwise t tests (pooled SD, Holm)', about: 'A t test for every pair with the SD of all the groups pooled, Holm-adjusted; p-values only, no intervals.', rstatix: 'pairwise_t_test' },
+  dunn: { label: "Dunn's test (mean ranks, Holm)", about: 'The standard post-test of Kruskal-Wallis: a z test of the difference of the mean ranks for every pair. Conservative, and it makes no assumption about the spread of the ranks.', rstatix: 'dunn_test' },
+  conover: { label: 'Conover-Iman test (mean ranks, Holm)', about: 'A t test of the difference of the mean ranks for every pair, using the rank variance of the Kruskal-Wallis test: more powerful than Dunn\'s test, so it finds more differences; it is also less conservative, and is meant for use after a significant overall test.', rstatix: 'conover_test' },
+  none: { label: 'None', about: 'No comparison of the pairs: only the overall test.', rstatix: '' },
 };
 
 /** The settings of a multi-group analysis, with the defaults where it has none (an analysis of another kind has none). */
