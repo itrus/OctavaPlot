@@ -69,13 +69,13 @@ function AboutTab() {
  */
 const PLANS: readonly string[] = [
   'Beta-testing: the statistics, on all platforms.',
-  'Curve fitting.',
   'Bootstrap.',
+  'NIST Statistical Reference Datasets: the rest.',
   'Localisation: the app in other languages.',
 ];
 const NEWS: ReadonlyArray<{ date: string; title: string; text: ReactNode }> = [
-  { date: '12 Dec 2026', title: 'Current changes', text: 'The survival package is added to the R side: Kaplan-Meier estimates and the log-rank test. New analyses: repeated measures, assumption checks, two-way ANOVA (also with repeated measures). Estimation plots. NIST Statistical Reference Datasets (in progress).' },
-  { date: '29 Nov 2026', title: 'v0.4: statistics in beta', text: 'Every statistical analysis is now calculated by R (with the rstatix package) and none in the browser: descriptive statistics, tests of one, two and three or more groups, correlation, contingency tables and linear regression. It works on Android too. The Results folder is marked beta, not alpha, and beta-testing begins.' },
+  { date: '18 Dec 2026', title: 'v0.5: more analyses', text: 'More analyses calculated by R: survival (Kaplan-Meier, log-rank, Cox, RMST), repeated measures, two-way ANOVA, assumption checks, outliers, pairs of counts, nonlinear, logistic and multiple regression, and the area under the curve. Estimation plots and import from Prism.' },
+  { date: '29 Nov 2026', title: 'v0.4: statistics in beta', text: 'Every statistical analysis is now calculated by R (with the rstatix package) and none in the browser: descriptive statistics, tests of one, two and three or more groups, correlation, contingency tables and linear regression. It works on Android too.' },
   { date: '26 Nov 2026', title: 'v0.3: R attached', text: 'OctavaPlot talks to R through plumber2. The first step is a health check: the R tab of this window shows whether the R server answers. From build #94; 71.9 k lines of code at the first build.' },
   { date: '24 Nov 2026', title: 'octava.be and webR', text: 'octava.be registered: the app has its own address; No webR: R will not run in the browser (webR), because nloptr and Rmpfr are not ported to it. Statistical tests will be calculated by R on a server.' },
   { date: '14 Nov 2026', title: 'v0.2: colours', text: '59 colour palettes and 27 heat-map gradients with colour-blind checks, in new pickers. Also a symbol picker of 28 shapes, export panels, new graph and layout dialogs, highlights, label angles, and copy and paste of texts and shapes. Builds #64 to #93; lines of code from 66.8 k to 71.8 k.' },

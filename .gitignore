@@ -9,3 +9,6 @@ dist/
 # Made by npm run loc from the git history; not kept in the repository
 docs/loc-history.csv
 
+
+# Playwright output (traces and error contexts of failed runs)
+test-results/
