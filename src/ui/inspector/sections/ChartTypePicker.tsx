@@ -6,8 +6,9 @@ import { chartTypesFor } from '../../../model/graph/chartTypes';
 import { dataLayer } from '../../../model/graph/style';
 import type { Chart, ChartType, DataTable, Id } from '../../../model/types';
 import { useCommands, useProject } from '../../../state/AppContext';
-import { addAnalysis, composeCommands, patchLook, patchStyle, patchSummary, setChartType, type Command } from '../../../state/commands';
-import { GallerySketch, TypeSketch } from '../../dialogs/GallerySketches';
+import { addAnalysis, composeCommands, patchLook, patchStyle, patchSummary, setChartType, setNonlinearTest, type Command } from '../../../state/commands';
+import { DEFAULT_NONLINEAR_TEST } from '../../../model/inference/nonlinear/nonlinear';
+import { CurveFitSketch, GallerySketch, TypeSketch } from '../../dialogs/GallerySketches';
 
 /** One thumbnail of the Type tab: a chart type, or a look of one that the New Graph gallery offers as a graph of its own. */
 interface Choice {
@@ -28,11 +29,11 @@ const DOTS_ONLY = (id: string): Command[] => [patchStyle(id, 'all', { showBars: 
 const BARS = (id: string): Command[] => [patchStyle(id, 'all', { showBars: true, showSymbols: false, showMeanLine: false }), patchSummary(id, 'all', { spread: 'sd' })];
 
 /** The thumbnails the Type tab shows for a graph: the chart types of its table, with the gallery's dots-only look beside the bars it is made from, so that what a new graph starts as is among them. */
-function choicesFor(chart: Chart, table: DataTable, regressionId: Id | undefined): Choice[] {
+function choicesFor(chart: Chart, table: DataTable, regressionId: Id | undefined, curveId: Id | undefined, fitKind: 'regression' | 'nonlinear' | null): Choice[] {
   const dotsOnly = chart.type === 'groupedBar' && !dataLayer(chart).style.showBars;
   const scatter = galleryItems('grouped').find((i) => i.id === 'grp.scatterI');
   const fitItem = galleryItems('xy').find((i) => i.id === 'curve.fit');
-  const fitted = chart.type === 'xyScatter' && chart.fit.analysisId !== null;
+  const fitted = chart.type === 'xyScatter' && fitKind !== null;
   const out: Choice[] = [];
   for (const t of chartTypesFor(table.kind)) {
     const same = t.type === chart.type;
@@ -52,7 +53,20 @@ function choicesFor(chart: Chart, table: DataTable, regressionId: Id | undefined
           patchLook(chart.id, { fit: { ...chart.fit, analysisId: id, band: chart.fit.band === 'none' ? 'confidence' : chart.fit.band } }),
         ];
       };
-      out.push({ id: fitItem.id, type: t.type, label: fitItem.label, description: fitItem.description, sketch: <GallerySketch item={fitItem} />, on: same && fitted, change: same && fitted ? [] : makeFit() });
+      // Points with a fitted curve: a nonlinear regression of the table (the first there is, or a new four-parameter dose-response curve, whose
+      // model can be changed under Options… of the results).
+      const makeCurve = (): Command[] => {
+        const id = curveId ?? newId('analysis');
+        return [
+          ...(same ? [] : [setChartType(chart.id, t.type)]),
+          ...(curveId === undefined ? [addAnalysis(id, table.id, 'nonlinear'), setNonlinearTest(id, DEFAULT_NONLINEAR_TEST, 0.95)] : []),
+          patchLook(chart.id, { fit: { ...chart.fit, analysisId: id, extend: false, band: chart.fit.band === 'none' ? 'confidence' : chart.fit.band } }),
+        ];
+      };
+      const lineOn = same && fitted && fitKind === 'regression';
+      const curveOn = same && fitted && fitKind === 'nonlinear';
+      out.push({ id: fitItem.id, type: t.type, label: fitItem.label, description: fitItem.description, sketch: <GallerySketch item={fitItem} />, on: lineOn, change: lineOn ? [] : makeFit() });
+      out.push({ id: 'curve.nonlinear', type: t.type, label: 'Points with a fitted curve', description: 'A nonlinear regression (nls in R: a dose-response curve, hyperbola or exponential) with its confidence band; the curve is chosen under Options… of its results.', sketch: <CurveFitSketch />, on: curveOn, change: curveOn ? [] : makeCurve() });
       out.push({ id: t.type, type: t.type, label: t.label, description: t.description, sketch: <TypeSketch type={t.type} />, on: same && !fitted, change: same && !fitted ? [] : [...(same ? [] : [setChartType(chart.id, t.type)]), patchLook(chart.id, { fit: { ...chart.fit, analysisId: null } })] });
     } else {
       out.push({ id: t.type, type: t.type, label: t.label, description: t.description, sketch: <TypeSketch type={t.type} />, on: same, change: same ? [] : [setChartType(chart.id, t.type)] });
@@ -65,10 +79,14 @@ function choicesFor(chart: Chart, table: DataTable, regressionId: Id | undefined
 export function ChartTypePicker({ chart, table }: { chart: Chart; table: DataTable }) {
   const { run, setStatus } = useCommands();
   const { project } = useProject();
-  const regression = analysesOf(project).find((a) => a.kind === 'regression' && a.dataTableId === table.id);
+  const ofTable = analysesOf(project).filter((a) => a.dataTableId === table.id);
+  const regression = ofTable.find((a) => a.kind === 'regression');
+  const curve = ofTable.find((a) => a.kind === 'nonlinear');
+  const drawn = ofTable.find((a) => a.id === chart.fit.analysisId);
+  const fitKind = drawn?.kind === 'regression' || drawn?.kind === 'nonlinear' ? drawn.kind : null;
   return (
     <div className="chart-type-grid" role="radiogroup" aria-label="Graph type">
-      {choicesFor(chart, table, regression?.id).map((c) => (
+      {choicesFor(chart, table, regression?.id, curve?.id, fitKind).map((c) => (
         <button
           key={c.id}
           role="radio"

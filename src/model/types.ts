@@ -461,6 +461,8 @@ export interface ChartFit {
 export interface FitSettings {
   /** A regression of the Results is chosen (false draws no line). */
   chosen: boolean;
+  /** A straight line from its two coefficients (linear regression), or the curve R calculated point by point (nonlinear regression). */
+  shape: 'line' | 'curve';
   /** What R answered for the data as it is now; null while there is no answer (the line waits for it). */
   reply: RegressionReply | null;
   /** The request the reply answers, as text (null when the table cannot be fitted). */
@@ -968,7 +970,7 @@ export interface LayerStyle {
  * The analyses of the Results section: descriptive statistics of each column, the linear regression of an XY table, and the
  * tests (all calculated by R on the server).
  */
-export type AnalysisKind = 'descriptive' | 'regression' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation' | 'contingency' | 'matched' | 'logrank' | 'repeated' | 'assumptions' | 'twoway';
+export type AnalysisKind = 'descriptive' | 'regression' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation' | 'contingency' | 'matched' | 'logrank' | 'repeated' | 'assumptions' | 'twoway' | 'nonlinear' | 'logistic' | 'multiple' | 'auc' | 'outliers';
 
 /** The procedures of a one-sample test: the t test (about the mean) and the Wilcoxon signed-rank test (about the location). */
 export type OneSampleProcedure = 'one_sample_t' | 'wilcoxon_signed_rank' | 'sign_test';
@@ -1000,10 +1002,11 @@ export interface TwoGroupTest {
   paired: boolean;
   /**
    * The variances of independent groups in the t test: Welch's test, which does not assume them equal; Student's, which does;
-   * or the one Levene's test of the variances chooses (Student's when p is above 0.05, Welch's otherwise).
+   * or the one Levene's test of the variances chooses (Student's when p is above 0.05, Welch's otherwise); or, for the categories of a
+   * grouped table, Student's test with one SD pooled over all the categories (`pooled`).
    * Not used by paired groups or by the Wilcoxon test.
    */
-  variances: 'welch' | 'student' | 'levene';
+  variances: 'welch' | 'student' | 'levene' | 'pooled';
   /** The t test's effect size as Hedges' g (Cohen's d with the small-sample correction) instead of Cohen's d. */
   hedges: boolean;
   /** The alternative hypothesis: the first group differs from the second, is below it, or is above it. */
@@ -1062,7 +1065,7 @@ export interface AssumptionsTest {
 }
 
 /** The repeated-measures analyses of the same subjects under three or more conditions: the one-way ANOVA, or the Friedman test (ranks). */
-export type RepeatedProcedure = 'rm_anova' | 'friedman';
+export type RepeatedProcedure = 'rm_anova' | 'friedman' | 'rm_mixed';
 /** The pairs of conditions after the test: every pair tested (paired t tests, or paired Wilcoxon tests), or none. */
 export type RepeatedPostHoc = 'pairwise' | 'none';
 
@@ -1075,12 +1078,69 @@ export interface RepeatedTest {
 /** How the p-values are adjusted for testing several columns, categories or pairs at once: not at all, or by one of the methods of R's p.adjust. */
 export type PAdjust = 'none' | 'holm' | 'bonferroni' | 'hochberg' | 'hommel' | 'bh';
 
-/** The log-rank test of a survival table: the log-rank (Mantel-Cox) weights, or the Peto-Peto weights (Fleming-Harrington, rho = 1), which count early events more. */
-export type LogRankWeights = 'logrank' | 'peto';
+/** The curves of a nonlinear regression: the four-parameter dose-response curve, the same with the Hill slope fixed at 1 or -1 (the sign of the trend), the hyperbola (one-site binding, Michaelis-Menten), exponential decay and growth. */
+export type NonlinearModel = 'dr4' | 'dr3' | 'hyperbola' | 'expDecay' | 'expGrowth';
+/** The X of a dose-response curve is the concentration, or its base 10 logarithm. */
+export type NonlinearXScale = 'conc' | 'log10';
+
+/** The settings of a simple logistic regression of an XY table (every Y 0 or 1). The confidence level is the analysis's `level`. */
+export interface LogisticTest {
+  /** Also give the X at this probability of an event, in percent (above 0, below 100); the X at 50% is always given. Absent = none. */
+  xAt?: number;
+}
+
+/** The settings of a multiple linear regression of a column table (or an XY table): one variable on one or more others. */
+export interface MultipleTest {
+  /** The variable explained: the ID of a column (or of the X column or a Y series of an XY table). */
+  dependent: Id;
+  /** The predictors, by ID; absent = every other variable of the table. */
+  predictors?: Id[];
+}
+
+/** The settings of the area under the curve of an XY table. */
+export interface AucTest {
+  /** The Y the area is measured from: area below it counts as negative. */
+  baseline: number;
+}
+
+/** The tests of outliers: Grubbs' test (the value farthest from the mean, against the normal distribution) or ROUT (robust centre and the false discovery rate). */
+export type OutlierMethod = 'grubbs' | 'rout';
+
+/** The settings of the outliers of each column of a column table. */
+export interface OutliersTest {
+  method: OutlierMethod;
+  /** Grubbs' test: the significance level (0 to 0.5). */
+  alpha: number;
+  /** Grubbs' test: repeat it without the value found until none is found. */
+  iterate: boolean;
+  /** ROUT: the false discovery rate Q, in percent (0 to 50). */
+  q: number;
+}
+
+/** The settings of a nonlinear regression of an XY table. The confidence level is the analysis's `level`. */
+export interface NonlinearTest {
+  model: NonlinearModel;
+  /** Dose-response curves only. */
+  xScale: NonlinearXScale;
+  /** A dose-response curve also gives the concentration of this percent of the effect (the EC80 for 80), with its interval; absent = none. */
+  ecx?: number;
+}
+
+/**
+ * The test of a survival table: the log-rank (Mantel-Cox) weights, the Peto-Peto weights (Fleming-Harrington, rho = 1) or the Gehan-Breslow-Wilcoxon weights
+ * (the number at risk), which count early events more, or the log-rank test for trend over the groups in their order.
+ */
+export type LogRankWeights = 'logrank' | 'peto' | 'gehan' | 'trend';
 
 /** The settings of a log-rank analysis of a survival table (the time in the first column, a group in each other column). The confidence level is the analysis's `level`. */
 export interface LogRankTest {
   weights: LogRankWeights;
+  /** The time up to which the restricted mean survival time (RMST) is calculated; absent = the shortest of the longest times of the groups. */
+  rmstTau?: number;
+  /** The step of the times of the number-at-risk table; absent = a round step chosen from the longest time. */
+  riskStep?: number;
+  /** The ID of the group (a column of the table) that the hazard ratios and the RMST differences are against; absent = the first group. */
+  reference?: Id;
 }
 
 /**
@@ -1158,6 +1218,16 @@ export interface Analysis {
   correlation?: CorrelationTest;
   /** Matched binary outcomes: the settings; absent until they are chosen the first time (the analysis is not run before). */
   matched?: MatchedTest;
+  /** Nonlinear regression of an XY table: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  nonlinear?: NonlinearTest;
+  /** Simple logistic regression of an XY table: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  logistic?: LogisticTest;
+  /** Multiple linear regression: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  multiple?: MultipleTest;
+  /** Area under the curve of an XY table: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  auc?: AucTest;
+  /** Outliers of each column of a column table: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  outliers?: OutliersTest;
   /** Log-rank tests of a survival table: the settings; absent until they are chosen the first time (the analysis is not run before). */
   logRank?: LogRankTest;
   /** Repeated measures: the settings; absent until they are chosen the first time (the analysis is not run before). */

@@ -1,7 +1,9 @@
+import { repeatedSummary } from '../../model/inference/summary/modelsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
-import { repeatedInput, repeatedRequest, repeatedTestOf } from '../../model/inference/repeated/repeated';
+import { REPEATED_HEADING, repeatedInput, repeatedRequest, repeatedTestOf } from '../../model/inference/repeated/repeated';
 import { readRepeatedReply } from '../../model/inference/repeated/repeatedReply';
 import { repeatedInterpretation, repeatedNotes, repeatedSheet } from '../../model/inference/repeated/repeatedText';
 import { repeatedRScript } from '../../model/inference/rScript';
@@ -22,7 +24,7 @@ export function RepeatedView({ analysisId, onContent }: { analysisId: string; on
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, convention, precision } = useAnalysisBase(analysisId);
   const test = analysis ? repeatedTestOf(analysis) : null;
 
-  const input = useMemo(() => (table ? repeatedInput(table) : null), [table]);
+  const input = useMemo(() => (table ? repeatedInput(table, test?.procedure) : null), [table, test?.procedure]);
   const request = useMemo(
     // The options are compared by value: repeatedTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? repeatedRequest(test, analysis.level, input) : null),
@@ -37,7 +39,7 @@ export function RepeatedView({ analysisId, onContent }: { analysisId: string; on
     const rInput = request ? repeatedRScript(request, labels, table.name) : '';
     return {
       sheet: repeatedSheet(reply, labels, convention, precision),
-      interpretation: repeatedInterpretation(reply, labels, reply.procedure === 'friedman' ? 'Friedman test' : 'Repeated-measures ANOVA', precision),
+      ...summarised(repeatedInterpretation(reply, labels, REPEATED_HEADING[reply.procedure], precision), repeatedSummary(reply, labels, precision)),
       rInput,
       rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not run the analysis. The notes below say why.' : undefined,

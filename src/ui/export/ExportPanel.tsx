@@ -10,7 +10,7 @@ import { ptToPx } from '../../model/units';
 import { useCommands, usePreferences, useProject } from '../../state/AppContext';
 import { EXPORT_DPI_CHOICES, type ExportDpi, type ExportFormat } from '../../state/settings';
 import { Field, SelectInput } from '../inspector/common/controls';
-import { useRegressionRun } from '../inference/useRegressionRun';
+import { useFitRun } from '../inference/useFitRun';
 import { browserFontAvailable, browserHasGlyph } from './browserFonts';
 import { FileSizeLine, ReportBody } from './ReportBody';
 import { exportStatusText, fileExportJob, graphFiles, measureFile, useExportFileName, useExportJob, type FileRenderers } from './exportJob';
@@ -80,7 +80,7 @@ export function ExportPanel({ chart, table }: { chart: Chart; table: DataTable }
   const curve = useMemo(() => resolveFit(chart.fit, project, table.id), [chart.fit, project.analyses, project.dataTables, table.id]);
   const any = useMemo(() => buildAnyModelCached(chart, table, curve), [chart, table, curve]);
   // The line of the regression the graph draws: asked of R if its result is missing or out of date, so the export holds it.
-  useRegressionRun(chart.fit.analysisId, chart.dataTableId);
+  useFitRun(chart.fit.analysisId, chart.dataTableId);
   const fitsPending = fitsPendingOf(any);
   const { exportFormat: format, exportDpi: dpi } = settings;
   // Rebuilding the report draws the graph again (chartTexts): only when the graph or the format changes.

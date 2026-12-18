@@ -2,7 +2,7 @@
 // Only the tables are in the readable XML: analyses, graphs and layouts live in an opaque <Template> blob, and info sheets are counted, not read.
 //
 // Clean-room: written from the file format as documented by the open-source `pzfx` (R, MIT) and `pypzfx` (Python, MIT) readers and their test
-// files, never from Prism's program. Ported from the GPL-3.0 reader of the Helix importer.
+// files, never from Prism's program.
 //
 // What maps where (Prism `TableType` → table type):
 //   OneWay → column; TwoWay with replicates → grouped; TwoWay otherwise (summaries) → column, with a warning; XY → xy; Survival → survival;

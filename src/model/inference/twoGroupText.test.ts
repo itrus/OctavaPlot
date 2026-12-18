@@ -185,3 +185,22 @@ describe('how the p-value of a Wilcoxon test was obtained, in the text', () => {
     expect(plain(interpret(read(TG_W_PAIRED_REPLY)).methods)).toContain('exact below 50 pairs (with ties or differences equal to 0, exact conditional on the ranks)');
   });
 });
+
+describe("one SD pooled over the categories", () => {
+  // What R gave on the test server (contract 33): two categories, Student's t on one SD pooled over both, Benjamini-Hochberg.
+  const POOLED = {"status":"ok","procedure":"two_sample_t","options":{"mu":0,"sides":"two","level":0.95,"adjust":"bh","normality":false,"lognormality":false,"paired":false,"variances":"pooled","hedges":false},"results":[{"id":"r1","a":{"id":"r1a","n":4,"describe":{"mean":5.15,"sd":0.903696114115064,"median":5.1}},"b":{"id":"r1b","n":3,"describe":{"mean":7.43333333333333,"sd":0.850490054811538,"median":7.1}},"method":"T-test, SD pooled over the comparisons","statistic":{"name":"t","value":-2.58735924238639,"df":[10]},"p":{"raw":0.0270723389239057,"calculation":"t distribution","adjusted":0.0541446778478114},"estimate":{"name":"mean difference","value":-2.28333333333333,"interval":[-4.2496562268419,-0.31701043982477],"level":0.95,"sides":"two","se":0.882495672007014},"variances":"pooled","levene":{"test":"Levene (centred on the medians)","statistic":0.0195694716242661,"df":[1,5],"p":0.894206676028364,"center":"median"},"effect":{"name":"Cohen's d","definition":"(mean A - mean B) / pooled SD","value":-2.58647146059672,"magnitude":"large","interval":[-4.69072613765997,-0.372578071330292],"intervalMethod":"noncentral t distribution","intervalLevel":0.95},"warnings":[],"output":"output","pooled":{"sd":1.15545806212659,"df":10,"comparisons":2}},{"id":"r2","a":{"id":"r2a","n":3,"describe":{"mean":11.1666666666667,"sd":1.04083299973307,"median":11.5}},"b":{"id":"r2b","n":4,"describe":{"mean":12.975,"sd":1.55857841210081,"median":13.05}},"method":"T-test, SD pooled over the comparisons","statistic":{"name":"t","value":-2.04911297663447,"df":[10]},"p":{"raw":0.0676086082526181,"calculation":"t distribution","adjusted":0.0676086082526181},"estimate":{"name":"mean difference","value":-1.80833333333333,"interval":[-3.7746562268419,0.15798956017523],"level":0.95,"sides":"two","se":0.882495672007014},"variances":"pooled","levene":{"test":"Levene (centred on the medians)","statistic":0.257499373311422,"df":[1,5],"p":0.633427261311869,"center":"median"},"effect":{"name":"Cohen's d","definition":"(mean A - mean B) / pooled SD","value":-1.31507906100083,"magnitude":"large","interval":[-2.96011898866639,0.427528133688446],"intervalMethod":"noncentral t distribution","intervalLevel":0.95},"warnings":[],"output":"output","pooled":{"sd":1.15545806212659,"df":10,"comparisons":2}}],"adjustment":{"method":"bh","controls":"false discovery rate","family":["r1","r2"],"size":2},"errors":[],"provenance":{"protocol":1,"contract":33,"r":"4.6.0","time":"2026-12-17T23:23:08.502Z","durationMs":188.4,"requestId":"22220-1797549788502790"}};
+  it("says in the sheet and the methods that the SD is pooled, and how", () => {
+    const reply = read(POOLED);
+    const labels = { r1a: "Low: A", r1b: "Low: B", r2a: "High: A", r2b: "High: B" };
+    const sheet = twoGroupSheet(reply, labels, {}, "four", 4);
+    const row = (key: string) => sheet.rows.find((r) => r.key === key)?.cells;
+    expect(row("used")).toEqual(["Student's, one SD pooled over the categories", "Student's, one SD pooled over the categories"]);
+    expect(row("pooledSd")?.[0]).toBe(row("pooledSd")?.[1]);
+    expect(row("pooledN")).toEqual(["2", "2"]);
+    expect(row("df")).toEqual(["10", "10"]);
+    const text = interpretationText(twoGroupInterpretation(reply, labels, twoGroupHeading({ procedure: "two_sample_t", paired: false, variances: "pooled" }), 4));
+    expect(text).toMatch(/Student's t test with one SD pooled over the categories/);
+    expect(text).toMatch(/pooled over the 2 comparisons tested \(SD = [0-9.]+, df = 10\)/);
+    expect(text).toMatch(/Benjamini-Hochberg|false discovery rate/);
+  });
+});

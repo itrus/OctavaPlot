@@ -74,7 +74,7 @@ test('a correlation asks for its settings, runs in R at once with Pearson, and r
   await expect(page.getByRole('table').first()).toContainText('r squared');
 
   await page.getByRole('tab', { name: 'Interpretation' }).click();
-  await expect(report(page).locator('.interpretation-block-heading strong')).toHaveText('Pearson correlation');
+  await expect(report(page).locator('.interpretation-block-heading strong')).toHaveText(['In plain words', 'Pearson correlation']);
   await expect(report(page)).toContainText("tested by Pearson's correlation, two-sided");
   await page.getByRole('tab', { name: 'R input' }).click();
   await expect(page.getByRole('tabpanel')).toContainText('cor_test(d, vars = "x", vars2 = "y", method = "pearson"');
@@ -121,7 +121,7 @@ test('a column table is correlated every column with every other: the matrices, 
   await expect(page.getByRole('table').first()).toContainText('Number of pairs: Group B');
   await expect(page.getByText('Each pair uses the rows where both values are present')).toBeVisible();
   await page.getByRole('tab', { name: 'Interpretation' }).click();
-  await expect(report(page).locator('.interpretation-block-heading strong')).toHaveText('Pearson correlation matrix');
+  await expect(report(page).locator('.interpretation-block-heading strong')).toHaveText(['In plain words', 'Pearson correlation matrix']);
   await expect(report(page)).toContainText('pairs of the 4 variables tested');
   await page.getByRole('tab', { name: 'R input' }).click();
   await expect(page.getByRole('tabpanel')).toContainText('combn(names(data), 2, simplify = FALSE)');

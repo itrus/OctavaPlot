@@ -122,7 +122,9 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
   const rightW = slotR * compared.length;
   const rightX0 = LEFT + leftW + padMid;
   const width = rightX0 + rightW + RIGHT;
-  const height = y0 + PANEL_HEIGHT + LABELS_HEIGHT;
+  const LEGEND_ROW = 22;
+  const legendTop = y0 + PANEL_HEIGHT + LABELS_HEIGHT;
+  const height = legendTop + 8 + 5 * LEGEND_ROW + 10;
   const cxLeft = (i: number) => LEFT + slot * (i + 0.5);
   const cxRight = (j: number) => rightX0 + slotR * (j + 0.5);
 
@@ -203,6 +205,30 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
   };
   groups.forEach((g, i) => label(cxLeft(i), g.label, [...(i === 0 && reference === undefined ? ['control'] : []), `n = ${g.values.length}`]));
   compared.forEach((g, j) => label(cxRight(j), g.label, reference === undefined ? ['minus', 'control'] : ['minus', 'test', 'value']));
+
+  // The legend, under the labels: what each mark is.
+  const level = Math.round((done[0]?.difference?.level ?? 0.95) * 1000) / 10;
+  const ly = (k: number) => legendTop + 8 + k * LEGEND_ROW + LEGEND_ROW / 2;
+  const lx = LEFT - TICK;
+  const lt = (k: number, t: string) => out.push(`<text x="${f(lx + 52)}" y="${f(ly(k) + 5)}" font-size="${TICK_PX - 2}" fill="${INK}">${escape(t)}</text>`);
+  const dot = (cx: number, cy: number, r: number, color: string, sw: number) => out.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${r}" fill="${color}" stroke="${INK}" stroke-width="${sw}"/>`);
+  dot(lx + 10, ly(0), 5.5, COLORS[0], 1.5);
+  dot(lx + 28, ly(0), 5.5, COLORS[1 % COLORS.length], 1.5);
+  lt(0, ranked === undefined ? 'Values of each group (one colour per group)' : 'Ranks of the values of each group (one colour per group)');
+  line(lx + 19, ly(1) - 9, lx + 19, ly(1) - 2, AXIS_W);
+  line(lx + 19, ly(1) + 2, lx + 19, ly(1) + 9, AXIS_W);
+  cap(lx + 19, ly(1) - 9);
+  cap(lx + 19, ly(1) + 9);
+  lt(1, 'Mean ± SD (the gap is the mean)');
+  out.push(`<line x1="${f(lx + 4)}" y1="${f(ly(2))}" x2="${f(lx + 36)}" y2="${f(ly(2))}" stroke="${GRID}" stroke-width="1.5" stroke-dasharray="6 4"/>`);
+  lt(2, reference === undefined ? 'Mean of the control (zero of the difference scale)' : 'Test value (zero of the difference scale)');
+  line(lx + 19, ly(3) - 9, lx + 19, ly(3) + 9, AXIS_W);
+  cap(lx + 19, ly(3) - 9);
+  cap(lx + 19, ly(3) + 9);
+  dot(lx + 19, ly(3), 7, COLORS[0], 2);
+  lt(3, `${ranked === undefined ? 'Difference of means' : 'Difference of mean ranks'} with its ${level}% bootstrap interval (BCa)`);
+  out.push(`<path d="M${f(lx + 12)},${f(ly(4) - 9)} Q${f(lx + 36)},${f(ly(4))} ${f(lx + 12)},${f(ly(4) + 9)} Z" fill="${COLORS[0]}" fill-opacity="0.45" stroke="${COLORS[0]}" stroke-width="2"/>`);
+  lt(4, 'Distribution of the difference over the bootstrap resamples');
   out.push('</g>');
   const body = out.join('\n');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Estimation plot">\n${body}\n</svg>`;

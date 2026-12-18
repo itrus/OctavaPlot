@@ -25,7 +25,7 @@ export function RepeatedOptionsDialog({ test, level, display, tableName, onApply
   return (
     <Modal title="Repeated measures" confirmLabel="Run" onConfirm={apply} onClose={onClose}>
       <p className="muted">
-        In {tableName} each column is a condition and each row a subject (the same subjects under every condition). A subject with a value missing under a condition is left out.
+        In {tableName} each column is a condition and each row a subject (the same subjects under every condition). {procedure === 'rm_mixed' ? 'A subject with a value missing under a condition keeps its other values.' : 'A subject with a value missing under a condition is left out.'}
       </p>
       <OptionTabs more={
         <div className="test-options">
@@ -37,7 +37,7 @@ export function RepeatedOptionsDialog({ test, level, display, tableName, onApply
           <label className="choice-label">
             <span>Pairs of conditions</span>
             <select value={postHoc} onChange={(e) => setPostHoc(e.target.value as RepeatedPostHoc)} aria-label="Pairs of conditions">
-              <option value="pairwise">{procedure === 'friedman' ? 'Paired Wilcoxon signed-rank tests, Holm adjustment' : 'Paired t tests, Holm adjustment'}</option>
+              <option value="pairwise">{procedure === 'friedman' ? 'Paired Wilcoxon signed-rank tests, Holm adjustment' : procedure === 'rm_mixed' ? 'Kenward-Roger t tests of the model means, Holm adjustment' : 'Paired t tests, Holm adjustment'}</option>
               <option value="none">None</option>
             </select>
           </label>

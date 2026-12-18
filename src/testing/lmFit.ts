@@ -40,5 +40,5 @@ export function recordedReply(table: DataTable): Record<string, unknown> {
 export function recordedFit(table: DataTable, over: Partial<FitSettings> = {}): FitSettings {
   const read = readRegressionReply(recordedReply(table));
   if (!read.ok) throw new Error(read.error);
-  return { ...NO_FIT_SETTINGS, chosen: true, reply: read.reply, key: 'recorded', band: 'confidence', level: 0.95, ...over };
+  return { ...NO_FIT_SETTINGS, chosen: true, shape: 'line', reply: read.reply, key: 'recorded', band: 'confidence', level: 0.95, ...over };
 }

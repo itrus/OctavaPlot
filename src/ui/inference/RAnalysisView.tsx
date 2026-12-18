@@ -12,6 +12,7 @@ import { estimationPlot } from '../../chart/export/estimationPlot';
 import { EstimationPlotPanel } from './EstimationPlotPanel';
 import { InterpretationPanel, ResultTabBar, RText, type ResultTab } from './ResultTabs';
 import type { RRunState } from './useRRun';
+import type { ResultSummary } from '../../model/inference/summary/summary';
 
 const EMPTY_SHEET: Sheet = { corner: '', columns: [], rows: [] };
 
@@ -33,6 +34,10 @@ export interface RContent {
   footnote?: string;
   /** The estimation plot of a test of groups of a column table, drawn above the sheet of the Results tab (and offered to a page of a layout). */
   estimation?: EstimationData;
+  /** The number-at-risk table of a survival analysis: a tab of its own after Results. */
+  risk?: Sheet;
+  /** What was analysed, the conclusion in plain words and the checks of the conditions, over the sheet of the Results tab. */
+  summary?: ResultSummary | null;
 }
 
 interface Props {
@@ -48,6 +53,8 @@ interface Props {
   onOptions?: () => void;
   /** The Options window, when open. */
   dialog?: ReactNode;
+  /** Makes a graph that draws the fitted line or curve (the regressions); absent for the other analyses. */
+  onGraph?: () => void;
 }
 
 /** The tab each analysis (by its name) was left on, so that coming back to it shows the same tab. Not stored in the project. */
@@ -58,7 +65,7 @@ const LAST_TAB = new Map<string, ResultTab>();
  * the panel of the tab chosen, the state of the run (running dimmed, failed with Try again) and the commands Export CSV,
  * Copy results and Options… of the menus. The views of the tests only make their content and their Options window.
  */
-export function RAnalysisView({ name, blocked, run, readError, content, onOptions, dialog }: Props) {
+export function RAnalysisView({ name, blocked, run, readError, content, onOptions, dialog, onGraph }: Props) {
   const { setStatus } = useCommands();
   const { settings } = usePreferences();
   const { resultsZoom } = useResultsViewport();
@@ -69,12 +76,14 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   };
   // The plot tab exists only while the content has a plot (switched off in Options, or no result yet: back to Results).
   const hasPlot = content?.estimation !== undefined;
-  const tab: ResultTab = chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab;
-  const selection = useSheetSelection(content?.sheet ?? EMPTY_SHEET, setStatus);
+  const hasRisk = content?.risk !== undefined;
+  const tab: ResultTab = chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab === 'risk' && !hasRisk ? 'results' : chosenTab;
+  const shown = tab === 'risk' ? content?.risk : content?.sheet;
+  const selection = useSheetSelection(shown ?? EMPTY_SHEET, setStatus);
 
   const exportCsv = () => {
     if (!content) return;
-    downloadBlob(new Blob([sheetText(content.sheet, ',') + '\r\n'], { type: 'text/csv;charset=utf-8' }), exportFileName(name, 'csv', settings.timestampExports));
+    downloadBlob(new Blob([sheetText(shown ?? content.sheet, ',') + '\r\n'], { type: 'text/csv;charset=utf-8' }), exportFileName(name, 'csv', settings.timestampExports));
     setStatus(`Exported ${name} as CSV.`);
   };
   // What the tab chosen shows, for Copy (and Edit → Copy results).
@@ -85,14 +94,14 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
       : tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
       : tab === 'input' ? [content.rInput, 'The R script was copied to the clipboard.']
       : tab === 'output' ? [content.rOutput, 'What R printed was copied to the clipboard.']
-      : [selection.hasSelection ? selection.selectedText() : sheetText(content.sheet, '\t'), 'Results copied to the clipboard.'];
+      : [selection.hasSelection ? selection.selectedText() : sheetText(shown ?? content.sheet, '\t'), 'Results copied to the clipboard.'];
     setStatus((await copyText(text)) ? done : 'The browser did not allow copying to the clipboard.');
   };
   // Ctrl+C anywhere in the analysis: what is selected is copied as the browser or the sheet does it; with nothing selected the whole tab is
   // copied, as Copy does. Ctrl+A on a text tab selects the text of the tab (the sheet has its own selection of cells, on the Results tab only).
   const selectedTextOnPage = () => !(window.getSelection()?.isCollapsed ?? true);
   const onScrollerKey = (e: ReactKeyboardEvent<HTMLElement>) => {
-    if (tab === 'results') {
+    if (tab === 'results' || tab === 'risk') {
       selection.onKeyDown(e);
       return;
     }
@@ -104,7 +113,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   const onViewKey = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'c' || e.altKey || e.shiftKey) return;
     // Text the user selected is copied by the browser; cells selected on the Results tab by Copy (from the sheet itself, which has already prevented the default; from the tab bar, here).
-    if (!(tab === 'results' && selection.hasSelection) && selectedTextOnPage()) return;
+    if (!((tab === 'results' || tab === 'risk') && selection.hasSelection) && selectedTextOnPage()) return;
     e.preventDefault();
     void copy();
   };
@@ -114,8 +123,8 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
 
   return (
     <div className="analysis-view" onKeyDown={onViewKey}>
-      <ResultTabBar hasPlot={hasPlot} tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} onRecalculate={run.recalculate} />
-      <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={onScrollerKey} onCopy={tab === 'results' ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
+      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
+      <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={onScrollerKey} onCopy={tab === 'results' || tab === 'risk' ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (
           blocked
         ) : run.status === 'error' ? (
@@ -133,6 +142,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
                 {tab === 'results' && (
                   <>
                     {content.banner && <div className="field-error test-message">{content.banner}</div>}
+                    {content.summary && <SummaryBox summary={content.summary} />}
                     <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={content.sheet} selection={selection} /></div>
                     {content.notes && content.notes.length > 0 && (
                       <ul className="test-notes" aria-label="Notes">
@@ -140,6 +150,12 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
                       </ul>
                     )}
                     {content.footnote && <p className="muted small results-note">{content.footnote}</p>}
+                  </>
+                )}
+                {tab === 'risk' && content.risk && (
+                  <>
+                    <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={content.risk} selection={selection} /></div>
+                    <p className="muted small results-note">Subjects still followed at each time (their time is at or after it), and the events and censorings before it, counted from the table.</p>
                   </>
                 )}
                 {tab === 'interpretation' && <InterpretationPanel value={content.interpretation} />}
@@ -152,5 +168,27 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
       </div>
       {dialog}
     </div>
+  );
+}
+
+/** The summary over the sheet: what was analysed, the conclusion of each result, and the conditions, each marked as holding or not (a check never blocks the test). */
+function SummaryBox({ summary }: { summary: ResultSummary }) {
+  return (
+    <section className="result-summary" aria-label="Summary">
+      <p className="result-analysed"><strong>Analysed:</strong> {summary.analysed}</p>
+      {summary.conclusions.map((c, i) => (
+        <p key={i} className="result-conclusion">{c.label && <strong>{c.label}: </strong>}{c.text}</p>
+      ))}
+      {summary.checks.length > 0 && (
+        <ul className="result-checks" aria-label="Conditions">
+          {summary.checks.map((c, i) => (
+            <li key={i} className={c.ok ? 'check-ok' : 'check-warn'}>
+              <span className="check-mark" aria-hidden="true">{c.ok ? '✓' : '!'}</span>
+              <span><strong>{c.label}</strong>{c.ok ? '' : ' (may not hold)'}: {c.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

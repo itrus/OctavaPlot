@@ -57,7 +57,7 @@ test('a test of two groups asks for its settings, compares the first two columns
   await expect(page.getByRole('list', { name: 'Notes' })).toContainText('Only the first two columns are compared; not used:');
 
   await page.getByRole('tab', { name: 'Interpretation' }).click();
-  await expect(report(page).locator('.interpretation-block-heading strong')).toHaveText("Welch's t test");
+  await expect(report(page).locator('.interpretation-block-heading strong')).toHaveText(['In plain words', 'Conditions', "Welch's t test"]);
   await expect(report(page)).toContainText('compared by Welch\'s t test, two-sided');
   await expect(report(page).locator('p.interpretation-text:not(.interpretation-block-heading) strong').first()).toBeVisible();
   await page.getByRole('tab', { name: 'R input' }).click();

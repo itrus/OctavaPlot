@@ -12,15 +12,17 @@ export interface ComparisonResult extends TestFields {
   a: Described;
   b: Described;
   /** The t test of independent groups: which test was used (the variances taken as equal or not), and Levene's test of them. */
-  variances?: 'welch' | 'student';
+  variances?: 'welch' | 'student' | 'pooled';
   levene?: LeveneResult;
+  /** Student's test with one SD pooled over the comparisons (variances `pooled`): that SD, its degrees of freedom and how many comparisons share it. */
+  pooled?: { sd: number; df: number; comparisons: number };
   /** Paired: the Shapiro-Wilk test of the differences (A - B), when asked for. */
   differences?: { normality?: NormalityResult };
   /** Independent groups of a column table: the difference of means of B against A with its BCa bootstrap interval (the estimation plot). */
   estimation?: EstimationResult;
 }
 
-export type TwoGroupReply = TestReply<TwoGroupProcedure, CommonOptions & { paired: boolean; variances: 'welch' | 'student' | 'levene'; hedges: boolean }, ComparisonResult>;
+export type TwoGroupReply = TestReply<TwoGroupProcedure, CommonOptions & { paired: boolean; variances: 'welch' | 'student' | 'levene' | 'pooled'; hedges: boolean }, ComparisonResult>;
 
 function readSide(s: unknown, at: string): Described {
   if (!isObj(s)) throw new ShapeError(at);
@@ -31,7 +33,8 @@ function readComparison(g: unknown, i: number): ComparisonResult {
   const at = `results[${i}]`;
   if (!isObj(g)) throw new ShapeError(at);
   const out: ComparisonResult = { ...readTestFields(g, at), id: need(str(g.id), `${at}.id`), a: readSide(g.a, `${at}.a`), b: readSide(g.b, `${at}.b`) };
-  if (g.variances === 'welch' || g.variances === 'student') out.variances = g.variances;
+  if (g.variances === 'welch' || g.variances === 'student' || g.variances === 'pooled') out.variances = g.variances;
+  if (isObj(g.pooled) && typeof g.pooled.sd === 'number' && typeof g.pooled.df === 'number' && typeof g.pooled.comparisons === 'number') out.pooled = { sd: g.pooled.sd, df: g.pooled.df, comparisons: g.pooled.comparisons };
   if (isObj(g.levene)) out.levene = readLevene(g.levene, `${at}.levene`);
   if (isObj(g.differences) && isObj(g.differences.normality)) out.differences = { normality: readNormality(g.differences.normality, `${at}.differences.normality`) };
   if (g.estimation !== undefined) out.estimation = readEstimationEntry(g.estimation, `${at}.estimation`);
@@ -45,6 +48,6 @@ export const readTwoGroupReply = (reply: unknown) =>
   readTestReply(
     reply,
     PROCEDURES,
-    (o): TwoGroupReply['options'] => ({ ...readCommonOptions(o), paired: o.paired === true, variances: o.variances === 'student' || o.variances === 'levene' ? o.variances : 'welch', hedges: o.hedges === true }),
+    (o): TwoGroupReply['options'] => ({ ...readCommonOptions(o), paired: o.paired === true, variances: o.variances === 'student' || o.variances === 'levene' || o.variances === 'pooled' ? o.variances : 'welch', hedges: o.hedges === true }),
     readComparison,
   );

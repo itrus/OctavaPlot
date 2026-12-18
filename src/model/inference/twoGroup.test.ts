@@ -93,3 +93,23 @@ describe('the settings and the name of the test', () => {
     expect([h('two_sample_wilcoxon', false), h('two_sample_wilcoxon', true)]).toEqual(['Wilcoxon rank-sum (Mann-Whitney) test', 'Wilcoxon signed-rank test of the differences']);
   });
 });
+
+describe('the comparisons of the categories of a grouped table: the adjustment and one pooled SD', () => {
+  const cmp = (id: string, a: number[], b: number[]) => ({ id, a: { id: `${id}a`, label: `${id} A`, values: a, missing: 0, excluded: 0 }, b: { id: `${id}b`, label: `${id} B`, values: b, missing: 0, excluded: 0 }, pairsLeftOut: 0 });
+  const comparisons = [cmp('r1', [4.1, 5.2, 6.3, 5.0], [6.8, 7.1, 8.4]), cmp('r2', [10, 12, 11.5], [11, 13.2, 14.8, 12.9]), cmp('r3', [3, 3.4, 2.9], [3.1, 3.3, 3.8])];
+
+  it('sends every adjustment chosen, not only Holm\'s', () => {
+    for (const adjust of ['holm', 'bonferroni', 'hochberg', 'hommel', 'bh'] as const) {
+      expect(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, adjust }, 0.95, comparisons, false, false)?.options).toMatchObject({ adjust });
+    }
+    expect(twoGroupRequest(DEFAULT_TWO_GROUP_TEST, 0.95, comparisons, false, false)?.options).not.toHaveProperty('adjust');
+  });
+
+  it('sends one pooled SD for the t test of independent groups only (Welch\'s otherwise, which the other tests do not use)', () => {
+    const pooled = { ...DEFAULT_TWO_GROUP_TEST, variances: 'pooled' } as const;
+    expect(twoGroupRequest(pooled, 0.95, comparisons, false, false)?.options.variances).toBe('pooled');
+    expect(twoGroupRequest({ ...pooled, paired: true }, 0.95, comparisons, false, false)?.options.variances).toBe('welch');
+    expect(twoGroupRequest({ ...pooled, procedure: 'two_sample_wilcoxon' }, 0.95, comparisons, false, false)?.options.variances).toBe('welch');
+    expect(twoGroupHeading(pooled)).toBe("Student's t tests with one pooled SD");
+  });
+});

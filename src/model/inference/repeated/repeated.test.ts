@@ -139,3 +139,73 @@ describe('repeatedRScript', () => {
     expect(two).not.toContain('mauchly');
   });
 });
+
+describe('the mixed-effects model', () => {
+  it('keeps every subject with a value, sends a gap as null, and refuses a table where nothing is matched', () => {
+    const input = repeatedInput(table([[1, 2, 3, 4], [2, null, 4, 5], [3, 4, null, 6]]), 'rm_mixed');
+    expect(input.refusal).toBeNull();
+    expect(input.subjects).toBe(4);
+    expect(input.conditions.map((c) => c.values)).toEqual([[1, 2, 3, 4], [2, null, 4, 5], [3, 4, null, 6]]);
+    expect(input.notes.join(' ')).toMatch(/2 values are empty or excluded: the mixed-effects model keeps the other values/);
+    expect(repeatedRequest({ procedure: 'rm_mixed', postHoc: 'pairwise' }, 0.95, input)?.input.conditions[1].values).toEqual([2, null, 4, 5]);
+    expect(repeatedInput(table([[1, 2, null, null], [null, null, 3, 4]]), 'rm_mixed').refusal).toMatch(/No subject has values under two conditions/);
+  });
+
+  // What R gave on the test server (contract 33): 8 subjects, 3 conditions, 3 values missing.
+  const mean = (value: number, se: number, df: number, lo: number, hi: number) => ({ value, se, df, interval: [lo, hi] });
+  const REPLY = {
+    status: 'ok', procedure: 'rm_mixed', options: { level: 0.95, postHoc: 'pairwise' },
+    results: [{
+      id: 'repeated', n: 8, values: 21, missing: 3,
+      groups: [
+        { id: 'c1', n: 8, mean: 10, sd: 1.31583759310508, median: 10.05, modelMean: mean(10, 0.525700563365811, 7.32557935728971, 8.76802823718986, 11.2319717628103) },
+        { id: 'c2', n: 7, mean: 11.4571428571429, sd: 1.4987296207757, median: 11.8, modelMean: mean(11.7520512434444, 0.527867860796655, 7.44331932144765, 10.5187557277271, 12.9853467591616) },
+        { id: 'c3', n: 6, mean: 11.1166666666667, sd: 1.32878390518047, median: 10.85, modelMean: mean(10.789474571473, 0.530743823936977, 7.60064584026869, 9.55429288597676, 12.0246562569692) },
+      ],
+      model: { sdSubjects: 1.4582913132875, sdResidual: 0.290301746765818, singular: false },
+      test: { name: 'Mixed-effects model (REML), Kenward-Roger F test', method: 'lme4', statistic: { name: 'F', value: 65.7432983185947, df: [2, 11.0318096955572] }, p: 7.42323263069078e-7, calculation: 'F distribution (Kenward-Roger)' },
+      pairwise: [
+        { a: 'c1', b: 'c2', statistic: 11.4652403131158, df: 11.0149604798964, estimate: 1.7520512434443, se: 0.152814175333072, interval: [1.41576523752043, 2.08833724936816], p: { raw: 1.83225596699717e-7, adjusted: 5.4967679009915e-7 } },
+        { a: 'c1', b: 'c3', statistic: 4.85918377925797, df: 11.0308275570696, estimate: 0.789474571472942, se: 0.162470613859659, interval: [0.43200105199097, 1.14694809095491], p: { raw: 0.000499289164366238, adjusted: 0.000499289164366238 } },
+        { a: 'c2', b: 'c3', statistic: -5.6100476233063, df: 11.0543841645143, estimate: -0.962576671971354, se: 0.171580837918815, interval: [-1.33999699761153, -0.585156346331175], p: { raw: 0.000155067252241517, adjusted: 0.000310134504483033 } },
+      ],
+      warnings: [], output: 'lmer',
+    }],
+    adjustment: null, errors: [], provenance: { protocol: 1, contract: 33, r: '4.6.0', packages: { stats: '4.6.0', lme4: '2.1.0', pbkrtest: '0.5.5' } },
+  };
+  const labels = { c1: 'Before', c2: 'Week 1', c3: 'Week 2' };
+
+  it('shows the model means, the Kenward-Roger F test, the SDs and each pair with its difference', () => {
+    const read = readRepeatedReply(REPLY);
+    if (!read.ok) throw new Error(read.error);
+    const sheet = repeatedSheet(read.reply, labels, 'four', 4);
+    expect(sheet.corner).toBe('Mixed-effects model');
+    const row = (key: string) => sheet.rows.find((r) => r.key === key)?.cells;
+    expect(row('n')).toEqual(['8', '7', '6', '8']);
+    expect(row('mm')).toEqual(['10', '11.75', '10.79', '']);
+    expect(row('mmci')).toEqual(['8.768 to 11.23', '10.52 to 12.99', '9.554 to 12.02', '']);
+    expect(row('df2')?.[3]).toBe('11.03');
+    expect(row('missing')?.[3]).toBe('3');
+    expect(row('sde')?.[3]).toBe('0.2903');
+    expect(row('pairD0')?.[3]).toBe('1.752 (1.416 to 2.088)');
+    const text = interpretationText(repeatedInterpretation(read.reply, labels, 'Mixed-effects model', 4));
+    expect(text).toMatch(/Before: model mean 10 \(95% CI \[8\.768, 11\.23\]\); 8 values/);
+    expect(text).toMatch(/The model means differed statistically significantly among the 3 conditions \(Mixed-effects model \(REML\), Kenward-Roger F test: F\(2, 11\.03\) = 65\.74, p < \.001; 8 subjects\)/);
+    expect(text).toMatch(/Week 1 minus Before: 1\.752 \(95% CI \[1\.416, 2\.088\]\), t\(11\.01\) = 11\.47, p < \.001 \(Holm-adjusted\)/);
+    expect(text).toMatch(/Kenward-Roger/);
+    expect(text).toMatch(/Bates D, Mächler M, Bolker B, Walker S/);
+    expect(text).toMatch(/Halekoh U, Højsgaard S/);
+  });
+
+  it('has an R script with lme4 and pbkrtest, and NA for a missing value', () => {
+    const input = repeatedInput(table([[1, 2, 3, 4], [2, null, 4, 5], [3, 4, 5, 6]]), 'rm_mixed');
+    const request = repeatedRequest({ procedure: 'rm_mixed', postHoc: 'pairwise' }, 0.95, input);
+    if (!request) throw new Error('no request');
+    const script = repeatedRScript(request, { c1: 'Visit 1', c2: 'Visit 2', c3: 'Visit 3' }, 'Visits');
+    expect(script).toContain('library(lme4)');
+    expect(script).toContain('"Visit 2" = c(2, NA, 4, 5)');
+    expect(script).toContain('lmer(y ~ 0 + condition + (1 | subject), data = d, REML = TRUE)');
+    expect(script).toContain('KRmodcomp(');
+    expect(script).toContain('out$p.holm <- p.adjust(out$p, "holm")');
+  });
+});

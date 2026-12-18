@@ -18,10 +18,10 @@ describe('the entries of the Analyze menu and the New analysis window', () => {
     expect(ANALYSIS_ENTRIES.flatMap((e) => e.kinds).sort()).toEqual(ANALYSIS_TYPES.map((a) => a.kind).sort());
   });
 
-  it('offer for a column table no regression or contingency analysis; for a contingency table only the analyses of counts', () => {
-    expect(offered('column')).toEqual(['descriptive', 'groups', 'correlation', 'matched', 'assumptions', 'repeated']);
+  it('offer for a column table no regression of X and Y or contingency analysis (the multiple regression of its columns); for a contingency table only the analyses of counts', () => {
+    expect(offered('column')).toEqual(['descriptive', 'groups', 'correlation', 'matched', 'assumptions', 'outliers', 'repeated', 'multiple']);
     expect(offered('grouped')).toEqual(['descriptive', 'groups', 'correlation', 'twoway']);
-    expect(offered('xy')).toEqual(['descriptive', 'correlation', 'regression']);
+    expect(offered('xy')).toEqual(['descriptive', 'correlation', 'nonlinear', 'regression', 'logistic', 'multiple', 'auc']);
     expect(offered('contingency')).toEqual(['matched', 'contingency']);
     // A survival table has the log-rank test (the survival summary was in JavaScript and is gone; every analysis is calculated by R).
     expect(offered('survival')).toEqual(['logrank']);

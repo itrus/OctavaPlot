@@ -302,6 +302,16 @@ const SKETCHES: Record<string, () => ReactElement> = {
 };
 
 /** The thumbnail of a gallery graph: the drawing of an available chart type, or a sketch of a planned preset. */
+/** Points with a fitted S-shaped curve and its band: a graph that draws a nonlinear regression (the Type tab of a graph). */
+export function CurveFitSketch(): ReactNode {
+  return (
+    <svg {...SVG}>
+      <Axes /><Dot x={16} y={42} /><Dot x={26} y={40} /><Dot x={38} y={30} /><Dot x={48} y={18} /><Dot x={60} y={13} /><Dot x={72} y={12} />
+      <g style={{ color: sketchColour(1) }}><path d="M12 42C34 42 34 12 76 12" strokeWidth={1.8} /><path d="M12 38C32 38 34 8 76 8M12 46C36 46 36 16 76 16" strokeOpacity={0.5} strokeDasharray="2 2" /></g>
+    </svg>
+  );
+}
+
 export function GallerySketch({ item }: { item: GalleryItem }): ReactNode {
   // A horizontal graph has a sketch of its own; the chart type's sketch is the vertical one.
   if (item.type && !SKETCHES[item.id]) return <ChartSketch type={item.type} />;

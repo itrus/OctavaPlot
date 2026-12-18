@@ -24,7 +24,7 @@ interface AnovaRow {
 }
 
 /** The fitted line over a grid of x (the data and half of its range beyond each end), with the limits of its bands. */
-interface LmCurve {
+export interface LmCurve {
   x: number[];
   fit: number[];
   confLower: number[];
@@ -58,7 +58,7 @@ const column = (v: unknown, at: string): number[] => {
   return v.map((x) => readNum(x, at).value);
 };
 
-function readCoefficient(c: unknown, at: string): Coefficient {
+export function readCoefficient(c: unknown, at: string): Coefficient {
   if (!isObj(c)) throw new ShapeError(at);
   return {
     name: need(str(c.name), `${at}.name`),
@@ -75,7 +75,7 @@ function readAnovaRow(c: unknown, at: string): AnovaRow {
   return { source: need(str(c.source), `${at}.source`), df: need(num(c.df), `${at}.df`), sumSq: readNum(c.sumSq, `${at}.sumSq`), meanSq: readNum(c.meanSq, `${at}.meanSq`), statistic: readNum(c.statistic, `${at}.statistic`), p: readNum(c.p, `${at}.p`) };
 }
 
-function readCurve(c: Obj, at: string): LmCurve {
+export function readCurve(c: Obj, at: string): LmCurve {
   return {
     x: column(c.x, `${at}.x`),
     fit: column(c.fit, `${at}.fit`),

@@ -240,6 +240,60 @@ const ContingencyIcon = () => (
   </Icon>
 );
 
+/** Axes with a sigmoid curve through points: a nonlinear regression (dose-response). */
+const NonlinearIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" />
+    <path d="M3.5 12.2C6.5 12.2 6.4 4.8 12.8 4.4" />
+    <circle cx="4.6" cy="11.9" r=".9" />
+    <circle cx="8" cy="8.3" r=".9" />
+    <circle cx="11.6" cy="4.7" r=".9" />
+  </Icon>
+);
+
+/** Axes with an S-shaped curve between two rows of points (the 0s and the 1s): a logistic regression. */
+const LogisticIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" />
+    <path d="M3.5 11.2C8 11.2 7.5 4.8 12.8 4.8" />
+    <circle cx="4.6" cy="12" r=".8" />
+    <circle cx="7" cy="12" r=".8" />
+    <circle cx="9" cy="4" r=".8" />
+    <circle cx="11.6" cy="4" r=".8" />
+  </Icon>
+);
+
+/** Three variables joined to one: a multiple regression. */
+const MultipleIcon = () => (
+  <Icon>
+    <circle cx="3.5" cy="3.5" r="1.3" />
+    <circle cx="3.5" cy="8" r="1.3" />
+    <circle cx="3.5" cy="12.5" r="1.3" />
+    <circle cx="12.5" cy="8" r="1.6" />
+    <path d="M4.8 4.1L10.9 7.4M4.8 8h6.1M4.8 11.9l6.1-3.3" />
+  </Icon>
+);
+
+/** Axes with a curve and the area under it hatched: the area under the curve. */
+const AucIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" />
+    <path d="M3.5 12C5.5 4 8 4 12.8 10" />
+    <path d="M5.5 12.5V8.2M8 12.5V5.6M10.5 12.5V7.6" strokeWidth="1" />
+  </Icon>
+);
+
+/** A column of points with one far above the others, circled: an outlier. */
+const OutliersIcon = () => (
+  <Icon>
+    <circle cx="8" cy="13" r=".9" />
+    <circle cx="8" cy="11" r=".9" />
+    <circle cx="8" cy="9.4" r=".9" />
+    <circle cx="8" cy="3.5" r=".9" />
+    <circle cx="8" cy="3.5" r="2.3" strokeWidth="1" />
+  </Icon>
+);
+
 /** Axes with a straight line through points: a linear regression. */
 export const RegressionIcon = () => (
   <Icon>
@@ -394,6 +448,11 @@ export const ANALYSIS_ICONS: Readonly<Record<string, () => ReactNode>> = {
   twoway: TwoWayIcon,
   contingency: ContingencyIcon,
   regression: RegressionIcon,
+  nonlinear: NonlinearIcon,
+  logistic: LogisticIcon,
+  multiple: MultipleIcon,
+  auc: AucIcon,
+  outliers: OutliersIcon,
 };
 
 /** The icons of the three tests of groups, chosen under "Tests of groups": one, two and three bars. */

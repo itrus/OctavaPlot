@@ -15,6 +15,11 @@ export interface PairResult {
   unavailable?: string;
   statistic?: RNum;
   p?: { raw: RNum; adjusted?: RNum };
+  /** The difference (second minus first) with its standard error, degrees of freedom and interval, when the test gives one (the mixed-effects model). */
+  estimate?: RNum;
+  se?: RNum;
+  df?: RNum;
+  interval?: [RNum, RNum];
 }
 
 function readPair(x: unknown, at: string): PairResult {
@@ -22,7 +27,13 @@ function readPair(x: unknown, at: string): PairResult {
   const out: PairResult = { a: need(str(x.a), `${at}.a`), b: need(str(x.b), `${at}.b`) };
   if (typeof x.unavailable === 'string') return { ...out, unavailable: x.unavailable };
   if (!isObj(x.p)) throw new ShapeError(`${at}.p`);
-  return { ...out, ...(x.statistic === undefined || x.statistic === null ? {} : { statistic: readNum(x.statistic, `${at}.statistic`) }), p: { raw: readNum(x.p.raw, `${at}.p.raw`), ...(x.p.adjusted === undefined ? {} : { adjusted: readNum(x.p.adjusted, `${at}.p.adjusted`) }) } };
+  const extra = {
+    ...(x.estimate === undefined ? {} : { estimate: readNum(x.estimate, `${at}.estimate`) }),
+    ...(x.se === undefined ? {} : { se: readNum(x.se, `${at}.se`) }),
+    ...(x.df === undefined ? {} : { df: readNum(x.df, `${at}.df`) }),
+    ...(Array.isArray(x.interval) && x.interval.length === 2 ? { interval: [readNum(x.interval[0], `${at}.interval`), readNum(x.interval[1], `${at}.interval`)] as [RNum, RNum] } : {}),
+  };
+  return { ...out, ...extra, ...(x.statistic === undefined || x.statistic === null ? {} : { statistic: readNum(x.statistic, `${at}.statistic`) }), p: { raw: readNum(x.p.raw, `${at}.p.raw`), ...(x.p.adjusted === undefined ? {} : { adjusted: readNum(x.p.adjusted, `${at}.p.adjusted`) }) } };
 }
 
 /** The pairs of a result, or undefined when R sent none (fewer than three groups, or an older reply). */

@@ -1,3 +1,5 @@
+import { twoWaySummary } from '../../model/inference/summary/modelsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
@@ -37,7 +39,7 @@ export function TwoWayView({ analysisId, onContent }: { analysisId: string; onCo
     const rInput = request ? twoWayRScript(request, labels, table.name) : '';
     return {
       sheet: twoWaySheet(reply, labels, convention, precision),
-      interpretation: twoWayInterpretation(reply, labels, 'Two-way ANOVA', precision),
+      ...summarised(twoWayInterpretation(reply, labels, 'Two-way ANOVA', precision), twoWaySummary(reply, labels)),
       rInput,
       rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not run the analysis. The notes below say why.' : undefined,

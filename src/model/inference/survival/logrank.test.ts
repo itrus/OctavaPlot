@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createColumnTable, createSurvivalTable } from '../../defaults';
 import type { DataTable } from '../../types';
 import { DEFAULT_LOGRANK_TEST, logRankInput, logRankRequest, logRankTestOf } from './logrank';
+import { atRiskSheet, riskStepFor } from './atRisk';
 import { readLogRankReply } from './logrankReply';
 import { logRankInterpretation, logRankNotes, logRankSheet } from './logrankText';
 import { interpretationText } from '../methods';
@@ -118,7 +119,7 @@ describe('the reply, its sheet and its words', () => {
     expect(cell('hr', 2)).toBe('0.26');
     const words = interpretationText(logRankInterpretation(read.reply, labels, 'Log-rank test', 4));
     expect(words).toMatch(/differed statistically significantly among the 2 groups/);
-    expect(words).toMatch(/Hazard ratio, Arm 2 over Arm 1: 0\.26/);
+    expect(words).toMatch(/Hazard ratio \(Cox model\), Arm 2 over Arm 1: 0\.26/);
     expect(words).toMatch(/survival package version 3\.8\.6/);
   });
 
@@ -159,7 +160,140 @@ describe('logRankRScript', () => {
     const script = logRankRScript(three as NonNullable<typeof three>, { g0: 'A', g1: 'B', g2: 'C' }, 'S');
     expect(script).toContain('rho = 1');
     expect(script).toContain('combn(names(groups), 2)');
-    expect(script).toContain('p.adjust(raw, "holm")');
-    expect(script).not.toContain('coxph(');
+    expect(script).not.toContain('hazard ratio of the second group');
+    expect(script).toContain('cox.zph(cox)');
+    expect(script).toContain('rmean = tau');
+    expect(script).toContain('cox <- coxph(Surv(time, event) ~ group, data = d2)');
+    expect(script).toContain('cox.zph(cox)');
+    expect(script).toContain('tau <- min(tapply(d$time, d$group, max))');
+  });
+
+  it('has the Gehan-Breslow-Wilcoxon weights and its pairs, the trend test, the Mantel-Haenszel ratio and the reference group', () => {
+    const labels = { g0: 'A', g1: 'B', g2: 'C' };
+    const gehan = logRankRequest({ weights: 'gehan' }, 0.95, logRankInput(table([...SUBJECTS, [4, 2, 1], [7, 2, 0]], 3)));
+    const g = logRankRScript(gehan as NonNullable<typeof gehan>, labels, 'S');
+    expect(g).toContain('weighted_chisq <- function');
+    expect(g).toContain('function(N) N');
+    expect(g).toContain('weighted_chisq(sub$time');
+    expect(g).not.toContain('rho = 1');
+    const trend = logRankRequest({ weights: 'trend' }, 0.95, logRankInput(table([...SUBJECTS, [4, 2, 1], [7, 2, 0]], 3)));
+    const t = logRankRScript(trend as NonNullable<typeof trend>, labels, 'S');
+    expect(t).toContain('chisq <- sum(x * (sd$obs - sd$exp))^2');
+    expect(t).toContain('rho = 0');
+    const two = logRankRequest({ weights: 'logrank', reference: 'g1' }, 0.95, logRankInput(table(SUBJECTS)));
+    expect(two?.options).toEqual({ level: 0.95, weights: 'logrank', reference: 'g1' });
+    const script = logRankRScript(two as NonNullable<typeof two>, labels, 'S');
+    expect(script).toContain('d2 <- d; d2$group <- relevel(d$group, ref = "B")');
+    expect(script).toContain('exp(-L)');
+    expect(logRankRequest({ weights: 'logrank', reference: 'gone' }, 0.95, logRankInput(table(SUBJECTS)))?.options).toEqual({ level: 0.95, weights: 'logrank' });
+  });
+
+  it('has the chosen tau', () => {
+    const chosen = logRankRequest({ weights: 'logrank', rmstTau: 7.5 }, 0.95, logRankInput(table(SUBJECTS)));
+    expect(chosen?.options).toEqual({ level: 0.95, weights: 'logrank', tau: 7.5 });
+    expect(logRankRScript(chosen as NonNullable<typeof chosen>, { g0: 'A', g1: 'B' }, 'S')).toContain('tau <- 7.5');
+  });
+});
+
+const COX = {
+  level: 0.95, ties: 'efron',
+  groups: [{ id: 'g1', coefficient: -1, se: 0.7, hazardRatio: 0.38, interval: [0.09, 1.6], z: -1.3, p: 0.19 }, { id: 'g2', coefficient: -0.06, se: 0.6, hazardRatio: 0.94, interval: [0.27, 3.25], z: -0.1, p: 0.92 }],
+  tests: [{ name: 'Likelihood ratio test', statistic: 2.27, df: 2, p: 0.32 }, { name: 'Wald test', statistic: 1.98, df: 2, p: 0.37 }, { name: 'Score (log-rank) test', statistic: 2.12, df: 2, p: 0.35 }],
+  concordance: 0.61, proportionalHazards: { statistic: 0.3, df: 2, p: 0.86 },
+};
+const RMST = {
+  tau: 20, automatic: true, level: 0.95,
+  groups: [0, 1, 2].map((i) => ({ id: 'g' + i, value: 12 + i, se: 2.5, interval: [7, 17], longest: i === 1 ? 15 : 25, beyond: i === 1 })),
+  differences: [{ id: 'g1', value: 3.9, se: 3.2, interval: [-2.4, 10.3], z: 1.2, p: 0.22 }, { id: 'g2', value: -1, se: 3.6, interval: [-8, 6], z: -0.3, p: 0.77 }],
+};
+
+const MH = { name: 'hazard ratio (Mantel-Haenszel)', definition: 'd', value: 0.36, interval: [0.08, 1.55], level: 0.95, method: 'log-rank' };
+
+describe('the Gehan-Breslow-Wilcoxon test, the trend test, the Mantel-Haenszel ratio and the reference group', () => {
+  const labels = { g0: 'Arm 1', g1: 'Arm 2', g2: 'Arm 3' };
+  const withTest = (name: string, weights: string, groups = 3, extra: object = {}) => ({ ...REPLY({ test: { name, method: 'm', statistic: { name: 'chi-squared', value: 2.02, df: [groups === 3 && weights === 'trend' ? 1 : groups - 1] }, p: 0.36, calculation: 'chi-squared distribution' }, ...extra }, groups), options: { level: 0.95, weights, reference: 'g1' } });
+
+  it('reads the weights, names the test in the words and the methods', () => {
+    const read = readLogRankReply(withTest('Gehan-Breslow-Wilcoxon test', 'gehan'));
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    const words = interpretationText(logRankInterpretation(read.reply, labels, 'Gehan-Breslow-Wilcoxon test', 4));
+    expect(words).toMatch(/did not differ statistically significantly among the 3 groups \(Gehan-Breslow-Wilcoxon test/);
+    expect(words).toMatch(/weighted by the number of subjects still at risk/);
+    const trend = readLogRankReply(withTest('Log-rank test for trend', 'trend'));
+    const text = trend.ok ? interpretationText(logRankInterpretation(trend.reply, labels, 'Log-rank test for trend', 4)) : '';
+    expect(text).toMatch(/no statistically significant trend in survival over the 3 groups/);
+    expect(text).toMatch(/weights them by the place of the group/);
+    expect(readLogRankReply({ ...withTest('x', 'other') }).ok).toBe(false);
+  });
+
+  it('shows the Mantel-Haenszel ratio and puts the reference group in the labels', () => {
+    const read = readLogRankReply(withTest('Log-rank test (Mantel-Cox)', 'logrank', 2, { hazardRatio: HR, mantelHaenszel: MH }));
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    const sheet = logRankSheet(read.reply, labels, 'three', 4);
+    expect(sheet.rows.find((r) => r.key === 'hr')?.label).toBe('Hazard ratio, Cox (Arm 1 over Arm 2)');
+    expect(sheet.rows.find((r) => r.key === 'mh')?.cells[2]).toBe('0.36');
+    expect(sheet.rows.find((r) => r.key === 'mhci')?.cells[2]).toBe('0.08 to 1.55');
+    const words = interpretationText(logRankInterpretation(read.reply, labels, 'Log-rank test', 4));
+    expect(words).toMatch(/Hazard ratio \(Mantel-Haenszel, from the log-rank statistics\), Arm 1 over Arm 2: 0\.36/);
+  });
+
+  it('says when the Cox model did not converge', () => {
+    const read = readLogRankReply(REPLY({ warnings: ['Loglik converged before variable 1; coefficient may be infinite.'] }));
+    expect(read.ok && logRankNotes(read.reply.results[0], { notes: [] }).map((n) => n.label)).toContain('Cox model');
+  });
+});
+
+describe('the Cox model and the restricted mean survival time', () => {
+  const labels = { g0: 'Arm 1', g1: 'Arm 2', g2: 'Arm 3' };
+  it('reads them, shows them in the sheet and says them in words', () => {
+    const read = readLogRankReply(REPLY({ cox: COX, rmst: RMST }, 3));
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    const sheet = logRankSheet(read.reply, labels, 'three', 4);
+    const cell = (key: string, col: number) => sheet.rows.find((r) => r.key === key)?.cells[col];
+    expect(cell('coxhr', 0)).toBe('1 (reference)');
+    expect(cell('coxhr', 1)).toBe('0.38');
+    expect(cell('coxlrp', 3)).toBe('0.3200');
+    expect(cell('coxphp', 3)).toBe('0.8600');
+    expect(cell('tau', 3)).toBe('20');
+    expect(cell('rmst', 2)).toBe('14');
+    expect(cell('rmstd', 0)).toBe('reference');
+    expect(cell('rmstd', 1)).toBe('3.9');
+    expect(cell('rmstdp', 2)).toBe('0.7700');
+    const words = interpretationText(logRankInterpretation(read.reply, labels, 'Log-rank test', 4));
+    expect(words).toMatch(/Cox model, hazard ratio of Arm 2 over Arm 1: 0\.38/);
+    expect(words).toMatch(/did not reject proportional hazards/);
+    expect(words).toMatch(/Restricted mean survival time up to 20: Arm 1 12/);
+    expect(words).toMatch(/RMST difference, Arm 2 minus Arm 1: 3\.9/);
+    expect(logRankNotes(read.reply.results[0], { notes: [] }).map((n) => n.text)).toEqual([expect.stringMatching(/tau is beyond the longest time of a group/)]);
+  });
+
+  it('says what is unavailable, and an older stored reply has neither', () => {
+    const read = readLogRankReply(REPLY({ cox: { unavailable: 'no event' }, rmst: { unavailable: 'tau is 0' } }));
+    expect(read.ok && logRankNotes(read.reply.results[0], { notes: [] }).map((n) => n.text)).toEqual(['No Cox model: no event.', 'No restricted mean survival time: tau is 0.']);
+    const old = readLogRankReply(REPLY());
+    expect(old.ok && old.reply.results[0].cox).toBeUndefined();
+    expect(old.ok && logRankSheet(old.reply, labels, 'three', 4).rows.some((r) => r.key === 'rmst')).toBe(false);
+  });
+});
+
+describe('the number-at-risk table', () => {
+  it('counts the subjects still followed, the events and the censorings before each time', () => {
+    const sheet = atRiskSheet(logRankInput(table(SUBJECTS)), 5, 4);
+    expect(sheet.columns.map((c) => c.label)).toEqual(['0', '5', '10']);
+    const row = (key: string) => sheet.rows.find((r) => r.key === key)?.cells;
+    expect(row('risk0')).toEqual(['3', '2', '0']);
+    expect(row('ev0')).toEqual(['0', '1', '2']);
+    expect(row('ce0')).toEqual(['0', '0', '1']);
+    expect(row('risk1')).toEqual(['3', '3', '1']);
+    expect(row('ce1')).toEqual(['0', '0', '1']);
+  });
+
+  it('chooses a round step, and is empty when the table is refused', () => {
+    expect(riskStepFor(100)).toBe(20);
+    expect(riskStepFor(24)).toBe(5);
+    expect(atRiskSheet(logRankInput(createColumnTable('C', false))).columns).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import * as nodeUrl from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { STATS_PROTOCOL } from './rReply';
 
@@ -20,7 +20,7 @@ import { STATS_PROTOCOL } from './rReply';
  * autocorrelation of the univariate sets.
  */
 
-const XML = process.env.STRD_XML ?? fileURLToPath(new URL('./fixtures/NIST_StRD.xml', import.meta.url));
+const XML = process.env.STRD_XML ?? nodeUrl.fileURLToPath(new URL('./fixtures/NIST_StRD.xml', import.meta.url));
 const SERVER = process.env.STRD_R_URL;
 
 interface Dataset {

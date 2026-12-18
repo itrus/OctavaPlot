@@ -1,9 +1,12 @@
+import { logRankSummary } from '../../model/inference/summary/modelsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
-import { logRankInput, logRankRequest, logRankTestOf } from '../../model/inference/survival/logrank';
+import { LOGRANK_TEST_NAME, logRankInput, logRankRequest, logRankTestOf } from '../../model/inference/survival/logrank';
 import { readLogRankReply } from '../../model/inference/survival/logrankReply';
 import { logRankInterpretation, logRankNotes, logRankSheet } from '../../model/inference/survival/logrankText';
+import { atRiskSheet } from '../../model/inference/survival/atRisk';
 import { logRankRScript } from '../../model/inference/rScript';
 import { composeCommands, patchAnalysis, setLogRankTest } from '../../state/commands';
 import { displayPatch } from '../../model/inference/display';
@@ -26,7 +29,7 @@ export function LogRankView({ analysisId, onContent }: { analysisId: string; onC
   const request = useMemo(
     // The options are compared by value: logRankTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? logRankRequest(test, analysis.level, input) : null),
-    [configured, test?.weights, analysis?.level, input],
+    [configured, test?.weights, test?.rmstTau, test?.reference, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readLogRankReply(r.shown)), [r.shown]);
@@ -37,13 +40,14 @@ export function LogRankView({ analysisId, onContent }: { analysisId: string; onC
     const rInput = request ? logRankRScript(request, labels, table.name) : '';
     return {
       sheet: logRankSheet(reply, labels, convention, precision),
-      interpretation: logRankInterpretation(reply, labels, reply.options.weights === 'peto' ? 'Peto-Peto test' : 'Log-rank test', precision),
+      risk: input ? atRiskSheet(input, test?.riskStep, precision) : undefined,
+      ...summarised(logRankInterpretation(reply, labels, LOGRANK_TEST_NAME[reply.options.weights], precision), logRankSummary(reply, labels, precision)),
       rInput,
       rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not run the log-rank test. The notes below say why.' : undefined,
       notes: logRankNotes(reply.results[0], input ?? { notes: [] }),
     };
-  }, [read, labels, convention, precision, request, table, input]);
+  }, [read, labels, convention, precision, request, table, input, test?.riskStep]);
 
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
   useContentOut(onContent, content);
@@ -67,6 +71,7 @@ export function LogRankView({ analysisId, onContent }: { analysisId: string; onC
             level={analysis.level}
             display={{ normality: false, lognormality: false, stars: convention, precision }}
             tableName={table.name}
+            groups={input.groups.map((g) => ({ id: g.id, label: g.label }))}
             onApply={(next, level, display) => {
               run('Analysis options', composeCommands(setLogRankTest(analysis.id, next, level), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
               setOptionsOpen(false);

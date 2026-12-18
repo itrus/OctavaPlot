@@ -5,6 +5,7 @@ import { useRoving } from '../inspector/common/roving';
 const TABS = [
   { id: 'results', label: 'Results' },
   { id: 'plot', label: 'Estimation plot' },
+  { id: 'risk', label: 'Number at risk' },
   { id: 'interpretation', label: 'Interpretation' },
   { id: 'input', label: 'R input' },
   { id: 'output', label: 'R output' },
@@ -14,6 +15,7 @@ export type ResultTab = (typeof TABS)[number]['id'];
 const COPY_TITLE: Record<ResultTab, string> = {
   results: 'Copy the selected cells, or all the results, as tab-separated text',
   plot: 'Copy the plot as SVG text',
+  risk: 'Copy the number-at-risk table as tab-separated text',
   interpretation: 'Copy the results, the methods and the references as text',
   input: 'Copy the R script',
   output: 'Copy what R printed',
@@ -24,9 +26,9 @@ const COPY_TITLE: Record<ResultTab, string> = {
  * with Options… in front of them and Copy after them, which copies what the tab chosen shows. The panel of the tab chosen is
  * drawn by the view, under it.
  */
-export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalculate, hasPlot = false }: { hasPlot?: boolean; tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions?: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void }) {
+export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalculate, onGraph, hasPlot = false, hasRisk = false }: { hasPlot?: boolean; hasRisk?: boolean; tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions?: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void; onGraph?: () => void }) {
   // The Estimation plot tab comes right after Results, for the tests that have one.
-  const tabs = TABS.filter((t) => t.id !== 'plot' || hasPlot);
+  const tabs = TABS.filter((t) => (t.id !== 'plot' || hasPlot) && (t.id !== 'risk' || hasRisk));
   const roving = useRoving(tabs.map(() => true), tabs.findIndex((t) => t.id === tab), (i) => onTab(tabs[i].id));
   return (
     <div className="result-bar">
@@ -38,6 +40,11 @@ export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalcu
       {onRecalculate && (
         <button className="result-recalculate" onClick={onRecalculate} title="Ask R again with the same data and options and keep the new result in the file. A result is otherwise calculated once and kept as it is.">
           Recalculate
+        </button>
+      )}
+      {onGraph && (
+        <button className="result-graph" onClick={onGraph} title="Make a graph of the table with the points and the fitted line or curve, with its confidence band (the same as Analyze → Make graph from regression). To draw it on a graph you have already, choose it on that graph's Analysis page, under Fitted line or curve.">
+          Draw on a graph
         </button>
       )}
       <button className="result-copy" onClick={onCopy} disabled={!canCopy} title={COPY_TITLE[tab]}>Copy</button>

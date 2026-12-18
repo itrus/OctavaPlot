@@ -1,3 +1,5 @@
+import { oneSampleSummary } from '../../model/inference/summary/groupsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
@@ -45,7 +47,7 @@ export function OneSampleView({ analysisId, onContent }: { analysisId: string; o
     const rInput = data && table ? `${testScript}\n${estimationRScript(data.groups, reply.options.level, labels, table.name, reply.options.mu, false, seedOf(est), est.find((g) => g.ranked)?.ranked)}` : testScript;
     return {
       sheet: oneSampleSheet(reply, labels, counts, convention, precision),
-      interpretation: withEstimation(interpretation(reply, labels, precision), est, labels, precision),
+      ...summarised(withEstimation(interpretation(reply, labels, precision), est, labels, precision), oneSampleSummary(reply, labels, counts, precision)),
       estimation: data && withRanks(data),
       rInput,
       rOutput: withSoftware([reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), estimationOutput(est, labels)].filter((x) => x !== '').join('\n\n'), reply.provenance, rInput),

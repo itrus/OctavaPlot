@@ -28,11 +28,14 @@ import { DEFAULT_CORRELATION_TEST } from '../model/inference/correlation';
 import { DEFAULT_CONTINGENCY_TEST } from '../model/inference/contingency/contingency';
 import { hasResultTexts } from '../model/project/layoutResults';
 import { DEFAULT_MATCHED_TEST } from '../model/inference/matched';
+import { DEFAULT_NONLINEAR_TEST } from '../model/inference/nonlinear/nonlinear';
+import { DEFAULT_AUC_TEST } from '../model/inference/auc/auc';
+import { DEFAULT_OUTLIERS_TEST } from '../model/inference/outliers/outliers';
 import { DEFAULT_LOGRANK_TEST } from '../model/inference/survival/logrank';
 import { DEFAULT_REPEATED_TEST } from '../model/inference/repeated/repeated';
 import { DEFAULT_ASSUMPTIONS_TEST } from '../model/inference/assumptions/assumptions';
 import { DEFAULT_TWO_WAY_TEST } from '../model/inference/twoway/twoway';
-import type { Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
+import type { Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
 import { isHex } from '../model/sanitize';
 import { isPrecision } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
@@ -124,7 +127,7 @@ function parseTwoGroupTest(raw: unknown, path: string, notes: string[]): TwoGrou
     procedure: pick('procedure', oneOf<TwoGroupTest['procedure']>('two_sample_t', 'two_sample_wilcoxon', 'paired_sign_test')),
     paired: pick('paired', isBoolean),
     // Files written before the variances were a choice have equalVariance: true or false.
-    variances: r.variances === undefined && typeof r.equalVariance === 'boolean' ? (r.equalVariance ? 'student' : 'welch') : pick('variances', oneOf<TwoGroupTest['variances']>('welch', 'student', 'levene')),
+    variances: r.variances === undefined && typeof r.equalVariance === 'boolean' ? (r.equalVariance ? 'student' : 'welch') : pick('variances', oneOf<TwoGroupTest['variances']>('welch', 'student', 'levene', 'pooled')),
     hedges: pick('hedges', isBoolean),
     sides: pick('sides', isSides),
     // Holm over the categories of a grouped table; an older file may have it for a column table, where it changes nothing.
@@ -170,19 +173,85 @@ function parseAssumptionsTest(raw: unknown, path: string, notes: string[]): Assu
   return { center: pick('center', oneOf<AssumptionsTest['center']>('median', 'mean')) };
 }
 
+/** The settings of the outliers; a setting that cannot be read takes its default, with a note. */
+function parseOutliersTest(raw: unknown, path: string, notes: string[]): OutliersTest {
+  const { pick } = testReader(raw, DEFAULT_OUTLIERS_TEST, path, notes);
+  return {
+    method: pick('method', oneOf<OutliersTest['method']>('grubbs', 'rout')),
+    alpha: pick('alpha', (v): v is number => typeof v === 'number' && v > 0 && v <= 0.5),
+    iterate: pick('iterate', (v): v is boolean => typeof v === 'boolean'),
+    q: pick('q', (v): v is number => typeof v === 'number' && v > 0 && v <= 50),
+  };
+}
+
 /** The settings of a repeated-measures analysis; a setting that cannot be read takes its default, with a note. */
 function parseRepeatedTest(raw: unknown, path: string, notes: string[]): RepeatedTest {
   const { pick } = testReader(raw, DEFAULT_REPEATED_TEST, path, notes);
   return {
-    procedure: pick('procedure', oneOf<RepeatedTest['procedure']>('rm_anova', 'friedman')),
+    procedure: pick('procedure', oneOf<RepeatedTest['procedure']>('rm_anova', 'friedman', 'rm_mixed')),
     postHoc: pick('postHoc', oneOf<RepeatedTest['postHoc']>('pairwise', 'none')),
   };
+}
+
+/** The settings of a nonlinear regression; a setting that cannot be read takes its default, with a note (an ECx outside 0 to 100 is left out). */
+function parseNonlinearTest(raw: unknown, path: string, notes: string[]): NonlinearTest {
+  const { pick } = testReader(raw, DEFAULT_NONLINEAR_TEST, path, notes);
+  const ecx = isObj(raw) ? raw.ecx : undefined;
+  const okEcx = typeof ecx === 'number' && Number.isFinite(ecx) && ecx > 0 && ecx < 100;
+  if (ecx !== undefined && !okEcx) notes.push(`${path}.ecx had an invalid value and was left out.`);
+  return { model: pick('model', oneOf<NonlinearTest['model']>('dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth')), xScale: pick('xScale', oneOf<NonlinearTest['xScale']>('conc', 'log10')), ...(okEcx ? { ecx } : {}) };
+}
+
+/** The settings of a logistic regression; an extra probability outside 0 to 100 is left out, with a note. */
+function parseLogisticTest(raw: unknown, path: string, notes: string[]): LogisticTest {
+  if (!isObj(raw)) {
+    notes.push(`${path} could not be read; the analysis has the default settings.`);
+    return {};
+  }
+  const xAt = raw.xAt;
+  const ok = typeof xAt === 'number' && Number.isFinite(xAt) && xAt > 0 && xAt < 100;
+  if (xAt !== undefined && !ok) notes.push(`${path}.xAt had an invalid value and was left out.`);
+  return ok ? { xAt } : {};
+}
+
+/**
+ * The settings of a multiple regression. Without a variable to explain they cannot be used: they are dropped, with a note, and the analysis asks for
+ * them again; predictors that cannot be read are dropped too (every other variable is then a predictor). IDs that are not in the table are kept: the
+ * analysis says so when it is opened.
+ */
+function parseMultipleTest(raw: unknown, path: string, notes: string[]): MultipleTest | undefined {
+  if (!isObj(raw) || typeof raw.dependent !== 'string' || raw.dependent === '') {
+    notes.push(`${path} could not be read; the settings must be chosen again.`);
+    return undefined;
+  }
+  const dependent = raw.dependent;
+  const p = raw.predictors;
+  if (p === undefined) return { dependent };
+  const predictors = Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string' && x !== '' && x !== dependent) : [];
+  if (!Array.isArray(p) || predictors.length === 0 || predictors.length !== p.length || new Set(predictors).size !== predictors.length) {
+    notes.push(`${path}.predictors could not be read; every other variable is a predictor.`);
+    return { dependent };
+  }
+  return { dependent, predictors };
+}
+
+/** The settings of the area under the curve; a baseline that is not a finite number is reset to 0, with a note. */
+function parseAucTest(raw: unknown, path: string, notes: string[]): AucTest {
+  const { pick } = testReader(raw, DEFAULT_AUC_TEST, path, notes);
+  return { baseline: pick('baseline', (v): v is number => typeof v === 'number' && Number.isFinite(v)) };
 }
 
 /** The settings of a log-rank analysis; a setting that cannot be read takes its default, with a note. */
 function parseLogRankTest(raw: unknown, path: string, notes: string[]): LogRankTest {
   const { pick } = testReader(raw, DEFAULT_LOGRANK_TEST, path, notes);
-  return { weights: pick('weights', oneOf<LogRankTest['weights']>('logrank', 'peto')) };
+  const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  const read = (key: 'rmstTau' | 'riskStep'): { [k in typeof key]?: number } => {
+    if (!isObj(raw) || raw[key] === undefined) return {};
+    if (positive(raw[key])) return { [key]: raw[key] };
+    notes.push(`${path}.${key} had an invalid value and was left out.`);
+    return {};
+  };
+  return { weights: pick('weights', oneOf<LogRankTest['weights']>('logrank', 'peto', 'gehan', 'trend')), ...read('rmstTau'), ...read('riskStep'), ...(isObj(raw) && typeof raw.reference === 'string' && raw.reference !== '' ? { reference: raw.reference } : {}) };
 }
 
 /** The settings of a contingency analysis; a setting that cannot be read takes its default, with a note (a response that is not an ID is left out). */
@@ -645,7 +714,7 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Estimation plot'}") was an estimation plot analysis, which is now a tab of the tests of two groups and of three or more groups, and was dropped.`);
       return;
     }
-    if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched' && o.kind !== 'logrank' && o.kind !== 'repeated' && o.kind !== 'assumptions' && o.kind !== 'twoway') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency, matched, logrank, repeated, assumptions or twoway (curvefit and survival are read from older files)');
+    if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched' && o.kind !== 'logrank' && o.kind !== 'nonlinear' && o.kind !== 'logistic' && o.kind !== 'multiple' && o.kind !== 'auc' && o.kind !== 'outliers' && o.kind !== 'repeated' && o.kind !== 'assumptions' && o.kind !== 'twoway') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency, matched, logrank, nonlinear, logistic, multiple, auc, outliers, repeated, assumptions or twoway (curvefit and survival are read from older files)');
     // Files written before 29 November 2026 may hold curve fits (now a linear regression: the straight line of lm in R) and survival summaries (no longer an analysis).
     if (o.kind === 'survival') {
       notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Survival summary'}") was a survival summary, which is no longer an analysis, and was dropped.`);
@@ -700,6 +769,12 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.twoWay === undefined ? {} : { twoWay: parseTwoWayTest(o.twoWay, `${ap}.twoWay`, notes) }) });
       return;
     }
+    if (kind === 'outliers') {
+      if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for outliers');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.outliers === undefined ? {} : { outliers: parseOutliersTest(o.outliers, `${ap}.outliers`, notes) }) });
+      return;
+    }
     if (kind === 'assumptions') {
       if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for assumption checks');
       // An analysis without settings has not been run yet: its view asks for them.
@@ -710,6 +785,26 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       if (table.kind !== 'column') fail(`${ap}.dataTableId`, 'must be a column table for a repeated-measures analysis');
       // An analysis without settings has not been run yet: its view asks for them.
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.repeated === undefined ? {} : { repeated: parseRepeatedTest(o.repeated, `${ap}.repeated`, notes) }) });
+      return;
+    }
+    if (kind === 'nonlinear') {
+      if (table.kind !== 'xy') fail(`${ap}.dataTableId`, 'must be an XY table for a nonlinear regression');
+      // An analysis without settings has not been run yet: its view asks for them.
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.nonlinear === undefined ? {} : { nonlinear: parseNonlinearTest(o.nonlinear, `${ap}.nonlinear`, notes) }) });
+      return;
+    }
+    if (kind === 'logistic' || kind === 'auc') {
+      if (table.kind !== 'xy') fail(`${ap}.dataTableId`, kind === 'logistic' ? 'must be an XY table for a logistic regression' : 'must be an XY table for the area under the curve');
+      // An analysis without settings has not been run yet: its view asks for them.
+      const settings = kind === 'logistic' ? (o.logistic === undefined ? {} : { logistic: parseLogisticTest(o.logistic, `${ap}.logistic`, notes) }) : o.auc === undefined ? {} : { auc: parseAucTest(o.auc, `${ap}.auc`, notes) };
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...settings });
+      return;
+    }
+    if (kind === 'multiple') {
+      if (table.kind !== 'column' && table.kind !== 'xy') fail(`${ap}.dataTableId`, 'must be a column or XY table for a multiple regression');
+      // An analysis without settings has not been run yet: its view asks for them.
+      const multiple = o.multiple === undefined ? undefined : parseMultipleTest(o.multiple, `${ap}.multiple`, notes);
+      analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(multiple ? { multiple } : {}) });
       return;
     }
     if (kind === 'logrank') {

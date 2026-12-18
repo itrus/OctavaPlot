@@ -620,6 +620,18 @@ describe('log-rank analyses in the file', () => {
     expect(parseProject(stringifyProject(withTest())).analyses?.[0].logRank).toBeUndefined();
   });
 
+  it('keep the Gehan-Breslow-Wilcoxon and trend weights, tau, the step and the reference group; drop what cannot be read', () => {
+    const p = withTest({ weights: 'gehan', rmstTau: 12.5, riskStep: 6, reference: 'col-b' });
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest({ weights: 'trend' }))).analyses?.[0].logRank).toEqual({ weights: 'trend' });
+    const env: Any = JSON.parse(stringifyProject(p));
+    env.project.analyses[0].logRank.rmstTau = -3;
+    env.project.analyses[0].logRank.reference = 7;
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].logRank).toEqual({ weights: 'gehan', riskStep: 6 });
+    expect(notes.join(' ')).toMatch(/logRank.rmstTau had an invalid value/);
+  });
+
   it('reset a setting that cannot be read, with a note, and refuse a table that is not a survival table', () => {
     const env: Any = JSON.parse(stringifyProject(withTest({ weights: 'peto' })));
     env.project.analyses[0].logRank.weights = 'exotic';
@@ -629,6 +641,74 @@ describe('log-rank analyses in the file', () => {
     const col: Any = JSON.parse(stringifyProject(withTest({ weights: 'peto' })));
     col.project.analyses[0].dataTableId = col.project.dataTables[0].id;
     expect(() => parseProject(JSON.stringify(col))).toThrow(/survival table/);
+  });
+});
+
+describe('nonlinear regression analyses in the file', () => {
+  const withTest = (nonlinear?: object, kind = 'xy') => {
+    const p = addDataTable('xy', kind as 'xy', { sample: true })(createExampleProject());
+    return { ...p, analyses: [{ id: 'nl', name: 'Curve', kind: 'nonlinear' as const, dataTableId: 'xy', level: 0.9, ...(nonlinear ? { nonlinear } : {}) }] } as Project;
+  };
+
+  it('keep their settings, or none when they were not chosen yet; drop an ECx that is not a percent', () => {
+    const p = withTest({ model: 'dr4', xScale: 'log10', ecx: 80 });
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    expect(parseProject(stringifyProject(withTest())).analyses?.[0].nonlinear).toBeUndefined();
+    const env: Any = JSON.parse(stringifyProject(p));
+    env.project.analyses[0].nonlinear.ecx = 150;
+    env.project.analyses[0].nonlinear.model = 'exotic';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].nonlinear).toEqual({ model: 'dr4', xScale: 'log10' });
+    expect(notes.join(' ')).toMatch(/nonlinear.ecx had an invalid value/);
+    expect(notes.join(' ')).toMatch(/nonlinear.model had an invalid value/);
+  });
+
+  it('refuse a table that is not an XY table', () => {
+    const env: Any = JSON.parse(stringifyProject(withTest({ model: 'dr4', xScale: 'conc' })));
+    env.project.analyses[0].dataTableId = env.project.dataTables.find((t: Any) => t.kind !== 'xy').id;
+    expect(() => parseProject(JSON.stringify(env))).toThrow(/XY table/);
+  });
+});
+
+describe('logistic regression, multiple regression and area under the curve analyses in the file', () => {
+  const project = (analysis: object, kind: 'xy' | 'column' = 'xy') => {
+    const p = addDataTable('t', kind, { sample: true })(createExampleProject());
+    return { ...p, analyses: [{ id: 'a', name: 'A', dataTableId: 't', level: 0.9, ...analysis }] } as Project;
+  };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    for (const a of [{ kind: 'logistic', logistic: { xAt: 90 } }, { kind: 'logistic', logistic: {} }, { kind: 'auc', auc: { baseline: -2.5 } }, { kind: 'multiple', multiple: { dependent: 'g1', predictors: ['g2', 'g3'] } }, { kind: 'multiple', multiple: { dependent: 'g1' } }]) {
+      const p = project(a, a.kind === 'multiple' ? 'column' : 'xy');
+      expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    }
+    for (const kind of ['logistic', 'auc', 'multiple']) {
+      const read = parseProject(stringifyProject(project({ kind }, kind === 'multiple' ? 'column' : 'xy'))).analyses?.[0];
+      expect(read?.kind).toBe(kind);
+      expect(read?.logistic ?? read?.auc ?? read?.multiple).toBeUndefined();
+    }
+  });
+
+  it('drop or reset a setting that cannot be read, with a note', () => {
+    const read = (a: object, kind: 'xy' | 'column' = 'xy') => parseProjectWithNotes(stringifyProject(project(a, kind)));
+    const lg = read({ kind: 'logistic', logistic: { xAt: 100 } });
+    expect(lg.project.analyses?.[0].logistic).toEqual({});
+    expect(lg.notes.join(' ')).toMatch(/logistic.xAt had an invalid value/);
+    const au = read({ kind: 'auc', auc: { baseline: 'zero' } });
+    expect(au.project.analyses?.[0].auc).toEqual({ baseline: 0 });
+    expect(au.notes.join(' ')).toMatch(/auc.baseline had an invalid value/);
+    const noDependent = read({ kind: 'multiple', multiple: { predictors: ['g2'] } }, 'column');
+    expect(noDependent.project.analyses?.[0].multiple).toBeUndefined();
+    expect(noDependent.notes.join(' ')).toMatch(/must be chosen again/);
+    const badPredictors = read({ kind: 'multiple', multiple: { dependent: 'g1', predictors: ['g1', 'g2'] } }, 'column');
+    expect(badPredictors.project.analyses?.[0].multiple).toEqual({ dependent: 'g1' });
+    expect(badPredictors.notes.join(' ')).toMatch(/every other variable is a predictor/);
+  });
+
+  it('refuse a table of the wrong kind', () => {
+    expect(() => parseProject(stringifyProject(project({ kind: 'logistic' }, 'column')))).toThrow(/XY table for a logistic regression/);
+    expect(() => parseProject(stringifyProject(project({ kind: 'auc' }, 'column')))).toThrow(/XY table for the area under the curve/);
+    const p = addDataTable('t', 'grouped', { sample: true })(createExampleProject());
+    expect(() => parseProject(stringifyProject({ ...p, analyses: [{ id: 'a', name: 'A', kind: 'multiple', dataTableId: 't', level: 0.95 }] } as Project))).toThrow(/column or XY table for a multiple regression/);
   });
 });
 
@@ -665,5 +745,29 @@ describe('an estimation plot analysis of a development build', () => {
     const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
     expect(project.analyses ?? []).toHaveLength(0);
     expect(notes.join(' ')).toMatch(/estimation plot analysis, which is now a tab/);
+  });
+});
+
+describe('the outliers, the mixed-effects model and one pooled SD in the file', () => {
+  const project = (analysis: object, kind: 'column' | 'xy' = 'column') => {
+    const p = addDataTable('t', kind, { sample: true })(createExampleProject());
+    return { ...p, analyses: [{ id: 'a', name: 'A', dataTableId: 't', level: 0.95, ...analysis }] } as Project;
+  };
+
+  it('keep their settings, or none when they were not chosen yet', () => {
+    for (const a of [{ kind: 'outliers', outliers: { method: 'grubbs', alpha: 0.01, iterate: false, q: 1 } }, { kind: 'repeated', repeated: { procedure: 'rm_mixed', postHoc: 'none' } }]) {
+      const p = project(a);
+      expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    }
+    expect(parseProject(stringifyProject(project({ kind: 'outliers' }))).analyses?.[0].outliers).toBeUndefined();
+    const g = project({ kind: 'twogroup', twoGroup: { procedure: 'two_sample_t', paired: false, variances: 'pooled', hedges: false, sides: 'two', adjust: 'bh' } }, 'column');
+    expect(parseProject(stringifyProject(g)).analyses?.[0].twoGroup?.variances).toBe('pooled');
+  });
+
+  it('reset a setting that cannot be read, with a note, and refuse a table that is not a column table', () => {
+    const read = parseProjectWithNotes(stringifyProject(project({ kind: 'outliers', outliers: { method: 'dixon', alpha: 2, iterate: 'yes', q: 0 } })));
+    expect(read.project.analyses?.[0].outliers).toEqual({ method: 'rout', alpha: 0.05, iterate: true, q: 1 });
+    expect(read.notes.join(' ')).toMatch(/outliers.method had an invalid value/);
+    expect(() => parseProject(stringifyProject(project({ kind: 'outliers' }, 'xy')))).toThrow(/column table for outliers/);
   });
 });

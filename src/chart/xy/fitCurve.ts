@@ -37,6 +37,8 @@ const NO_FIT: FittedCurve = { path: '', bandPath: '', summary: null, failure: nu
 
 interface FitRun {
   result: LmResult | null;
+  /** A straight line from its coefficients, or the curve R evaluated on its grid. */
+  shape?: 'line' | 'curve';
   failure: string | null;
   /** Range of X of the data used. */
   xRange: [number, number] | null;
@@ -51,8 +53,8 @@ export function runFit(fit: FitSettings, seriesId: string): FitRun {
   const g = fit.reply.results.find((x) => x.id === seriesId);
   if (!g) return { result: null, failure: null, xRange: null };
   if (g.unavailable !== undefined) return { result: null, failure: g.unavailable, xRange: null };
-  if (g.coefficients.length < 2 || !g.curve) return { result: null, failure: 'R gave no line', xRange: null };
-  return { result: g, failure: null, xRange: [g.curve.from, g.curve.to] };
+  if (g.coefficients.length < (fit.shape === 'curve' ? 1 : 2) || !g.curve) return { result: null, failure: fit.shape === 'curve' ? 'R gave no curve' : 'R gave no line', xRange: null };
+  return { result: g, shape: fit.shape, failure: null, xRange: [g.curve.from, g.curve.to] };
 }
 
 /** The Y of the line at x, from its two coefficients (intercept and slope). */
@@ -73,6 +75,7 @@ function sampleXs(lo: number, hi: number, log: boolean): number[] {
 export function curveYValues(run: FitRun): number[] {
   const { result, xRange } = run;
   if (!result || !xRange) return [];
+  if (run.shape === 'curve' && result.curve) return result.curve.fit.filter(Number.isFinite);
   return xRange.map((x) => lineAt(result, x)).filter(Number.isFinite);
 }
 
@@ -100,7 +103,8 @@ export function drawFit(run: FitRun, fit: FitSettings, m: Mappers): FittedCurve 
     message: null,
   };
   const [lo, hi] = fit.extend ? m.xAxis.domain : xRange;
-  const xs = sampleXs(lo, hi, !!m.xAxis.log).filter((x) => onAxis(m.xAxis, x));
+  const isCurve = run.shape === 'curve';
+  const xs = isCurve ? [] : sampleXs(lo, hi, !!m.xAxis.log).filter((x) => onAxis(m.xAxis, x));
 
   // The band is drawn from the grid R calculated it on (the data and half of its range beyond each end); it stops where the grid does.
   const lower = fit.band === 'prediction' ? curve.predLower : curve.confLower;
@@ -129,8 +133,9 @@ export function drawFit(run: FitRun, fit: FitSettings, m: Mappers): FittedCurve 
     });
     flush();
   }
-  const seq: Array<{ x: number; y: number } | null> = xs.map((x) => {
-    const y = lineAt(result, x);
+  // A curve is drawn through the points R evaluated it at (no coefficients are used here: the model is R's).
+  const points = isCurve ? curve.x.map((x, i) => ({ x, y: curve.fit[i] })).filter((q) => onAxis(m.xAxis, q.x)) : xs.map((x) => ({ x, y: lineAt(result, x) }));
+  const seq: Array<{ x: number; y: number } | null> = points.map(({ x, y }) => {
     return onAxis(m.yAxis, y) && placed(m.xScale(x)) && placed(m.yScale(y)) ? { x, y } : null;
   });
   // The line is cut in data coordinates where it crosses a gap of a broken axis.

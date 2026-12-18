@@ -233,6 +233,15 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .result-options { flex: none; margin-bottom: 4px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 .result-text { margin: 14px; max-width: 900px; }
 .test-code.result-text { max-width: none; }
+/* The summary over the sheet of results: what was analysed, the conclusion in plain words, the conditions (a mark, then the sentence). */
+.result-summary { margin: 10px 14px 12px; padding: 10px 14px; max-width: 900px; background: #fff; border: 1px solid var(--border-soft); border-left: 3px solid var(--accent); border-radius: 3px; font-size: 13px; line-height: 1.5; user-select: text; }
+.result-summary p { margin: 0 0 6px; }
+.result-analysed { color: var(--muted); }
+.result-checks { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.result-checks li { display: flex; gap: 8px; align-items: baseline; }
+.check-mark { flex: none; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; color: #fff; }
+.check-ok .check-mark { background: #2e7d32; }
+.check-warn .check-mark { background: #9a5b00; }
 .test-notes { margin: 8px 14px 0; padding-left: 18px; max-width: 900px; color: var(--muted); font-size: 12px; }
 /* The Interpretation tab: results, methods and references in a reading size. */
 .interpretation { max-width: 860px; }
@@ -891,6 +900,7 @@ button.browser-badge:hover:not(:disabled) { background: color-mix(in srgb, curre
 .delete-thumb .thumb-sigma { font-size: 24px; }
 
 .result-recalculate { flex: none; margin-bottom: 4px; white-space: nowrap; }
+.result-graph { flex: none; margin-bottom: 4px; white-space: nowrap; }
 
 .choice-icon { display: inline-flex; vertical-align: -3px; margin-right: 6px; }
 .choice-sub { margin: 0 0 6px 22px; }

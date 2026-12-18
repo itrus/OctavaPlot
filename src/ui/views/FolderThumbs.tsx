@@ -11,6 +11,9 @@ import { MULTI_GROUP_INFO, multiGroupTestOf } from '../../model/inference/multiG
 import { CORRELATION_INFO, correlationTestOf } from '../../model/inference/correlation';
 import { CONTINGENCY_INFO, contingencyTestOf } from '../../model/inference/contingency/contingency';
 import { MATCHED_INFO, matchedTestOf } from '../../model/inference/matched';
+import { NONLINEAR_INFO, nonlinearTestOf } from '../../model/inference/nonlinear/nonlinear';
+import { aucTestOf } from '../../model/inference/auc/auc';
+import { OUTLIER_INFO, outliersTestOf } from '../../model/inference/outliers/outliers';
 import { LOGRANK_INFO, logRankTestOf } from '../../model/inference/survival/logrank';
 import { REPEATED_INFO, repeatedTestOf } from '../../model/inference/repeated/repeated';
 import { assumptionsTestOf } from '../../model/inference/assumptions/assumptions';
@@ -88,6 +91,11 @@ function AnalysisThumb({ analysis, project }: { analysis: Analysis; project: Pro
       {analysis.kind === 'twoway' && <span className="muted">{analysis.twoWay ? twoWayTestOf(analysis).repeated ? 'Repeated measures on the categories' : `Type ${twoWayTestOf(analysis).ssType} sums of squares` : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'assumptions' && <span className="muted">{analysis.assumptions ? `Levene about the ${assumptionsTestOf(analysis).center}` : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'repeated' && <span className="muted">{analysis.repeated ? REPEATED_INFO[repeatedTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'nonlinear' && <span className="muted">{analysis.nonlinear ? NONLINEAR_INFO[nonlinearTestOf(analysis).model].label : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'logistic' && <span className="muted">{analysis.logistic ? 'Simple logistic regression' : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'multiple' && <span className="muted">{analysis.multiple ? `${(analysis.multiple.predictors?.length ?? 'All the other')} predictor${analysis.multiple.predictors?.length === 1 ? '' : 's'}` : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'auc' && <span className="muted">{analysis.auc ? `Baseline Y = ${aucTestOf(analysis).baseline}` : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'outliers' && <span className="muted">{analysis.outliers ? OUTLIER_INFO[outliersTestOf(analysis).method].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'logrank' && <span className="muted">{analysis.logRank ? LOGRANK_INFO[logRankTestOf(analysis).weights].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'contingency' && <span className="muted">{analysis.contingency ? CONTINGENCY_INFO[contingencyTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'onesample' && <span className="muted">{analysis.test ? PROCEDURE_INFO[oneSampleTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}

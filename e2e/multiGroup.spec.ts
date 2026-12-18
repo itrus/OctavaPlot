@@ -56,7 +56,7 @@ test('a test of three or more groups asks for its settings, runs in R at once wi
   await expect(page.getByRole('table').first().getByRole('columnheader').nth(2)).toContainText(' vs ');
 
   await page.getByRole('tab', { name: 'Interpretation' }).click();
-  await expect(report(page).locator('.interpretation-block-heading strong').nth(1)).toHaveText('One-way ANOVA');
+  await expect(report(page).locator('.interpretation-block-heading strong').nth(3)).toHaveText('One-way ANOVA');
   await expect(report(page)).toContainText("Tukey's honest significant difference test");
   await page.getByRole('tab', { name: 'R input' }).click();
   await expect(page.getByRole('tabpanel')).toContainText('tukey_hsd(data, value ~ group, conf.level = 0.95)');

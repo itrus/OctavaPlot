@@ -1,3 +1,5 @@
+import { twoGroupSummary } from '../../model/inference/summary/groupsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { estimationNotes, estimationOutput, withEstimation } from '../../model/inference/estimation/estimationText';
 import { seedOf, withRanks, type EstimationData } from '../../model/inference/estimation/estimationReply';
 import { withSoftware } from '../../model/inference/rReply';
@@ -52,7 +54,7 @@ ${estimationRScript(data.groups, reply.options.level, labels, table.name, undefi
     const estimationOut = estimationOutput(est, labels);
     return {
       sheet: twoGroupSheet(reply, labels, left, convention, precision),
-      interpretation: withEstimation(twoGroupInterpretation(reply, labels, twoGroupHeading({ procedure: reply.procedure, paired: reply.options.paired, variances: reply.options.variances }), precision), est, labels, precision),
+      ...summarised(withEstimation(twoGroupInterpretation(reply, labels, twoGroupHeading({ procedure: reply.procedure, paired: reply.options.paired, variances: reply.options.variances }), precision), est, labels, precision), twoGroupSummary(reply, labels, left, precision)),
       estimation: data && withRanks(data),
       rInput,
       rOutput: withSoftware([(reply.results.map((g) => `# ${labels[g.a.id] ?? g.a.id} vs ${labels[g.b.id] ?? g.b.id}\n${g.output.trim()}`).join('\n\n')), estimationOut].filter((t) => t !== '').join('\n\n'), reply.provenance, rInput),

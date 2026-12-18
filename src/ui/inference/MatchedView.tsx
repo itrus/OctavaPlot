@@ -1,3 +1,5 @@
+import { cochranSummary, mcnemarSummary } from '../../model/inference/summary/countsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
@@ -39,7 +41,7 @@ export function MatchedView({ analysisId, onContent }: { analysisId: string; onC
     if (reply.procedure === 'cochran_q') {
       return {
         sheet: cochranSheet(reply, labels, convention, precision),
-        interpretation: cochranInterpretation(reply, labels, "Cochran's Q test", precision),
+        ...summarised(cochranInterpretation(reply, labels, "Cochran's Q test", precision), cochranSummary(reply, labels, precision)),
         rInput,
         rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? "R could not run Cochran's Q test. The notes below say why." : undefined,
@@ -48,7 +50,7 @@ export function MatchedView({ analysisId, onContent }: { analysisId: string; onC
     }
     return {
       sheet: mcnemarSheet(reply, labels, convention, precision),
-      interpretation: mcnemarInterpretation(reply, labels, "McNemar's test", precision, input?.pairs !== undefined),
+      ...summarised(mcnemarInterpretation(reply, labels, "McNemar's test", precision, input?.pairs !== undefined), mcnemarSummary(reply, labels, precision)),
       rInput,
       rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
       banner: reply.status === 'failed' ? "R could not run McNemar's test. The notes below say why." : undefined,

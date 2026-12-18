@@ -15,6 +15,10 @@ export function EstimationPlotPanel({ data, name }: { data: EstimationData; name
   const { settings } = usePreferences();
   const plot = useMemo(() => estimationPlot(data.groups, data.results, '', data.reference, data.ranked), [data]);
   if (!plot) return null;
+  // On the screen the drawing keeps its own size (width and height stay, so it always has one) but is scaled down, in proportion, to the width
+  // of the panel and to three quarters of the height of the window; the saved file keeps its own size.
+  const fitWidth = `min(100%, ${plot.width}px, calc(75vh * ${plot.width / plot.height}))`;
+  const screenSvg = plot.svg.replace('<svg ', `<svg style="display:block;width:${fitWidth};height:auto;background:#ffffff;border:1px solid var(--border);box-sizing:border-box" `);
   const saveSvg = () => {
     downloadBlob(new Blob([plot.svg], { type: 'image/svg+xml;charset=utf-8' }), exportFileName(name, 'svg', settings.timestampExports));
     setStatus(`Saved the plot of ${name} as SVG.`);
@@ -36,7 +40,7 @@ export function EstimationPlotPanel({ data, name }: { data: EstimationData; name
   };
   return (
     <figure className="estimation-plot" style={{ margin: '8px 0 16px' }}>
-      <div style={{ overflowX: 'auto', background: '#ffffff', border: '1px solid var(--border)', display: 'inline-block', maxWidth: '100%' }} dangerouslySetInnerHTML={{ __html: plot.svg }} />
+      <div style={{ lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: screenSvg }} />
       <figcaption style={{ display: 'flex', gap: 8, marginTop: 6 }}>
         <button onClick={saveSvg}>Save plot as SVG</button>
         <button onClick={() => void savePng()}>Save plot as PNG</button>

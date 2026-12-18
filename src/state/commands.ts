@@ -28,7 +28,7 @@ import type { TimeColumn } from '../util/timeColumn';
 import { followThresholds, sanitizeVolcano, withVolcanoLines } from '../model/options/volcanoOptions';
 import { LABEL_STYLE_KEYS, clearGroupKeys, clearObjectKeys, groupObjectIds, patchAllGroups, patchGroup, patchObject, resetGroupStyle, dataLayer } from '../model/graph/style';
 import { highlightOf } from '../model/project/highlight';
-import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, RepeatedTest, AssumptionsTest, TwoWayTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
+import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
 
 /** A command is a pure project -> project function; the history reducer applies it. */
 export type Command = (p: Project) => Project;
@@ -809,6 +809,48 @@ export const setMultiGroupTest = (id: Id, test: MultiGroupTest, level: number): 
 export const setAnalysisResult = (id: Id, result: StoredResult): Command => (p) =>
   mapAnalysis(p, id, (a) => ((a.result?.key === result.key && a.result.reply === result.reply) ? a : { ...a, result }));
 
+/** The settings of a nonlinear regression, from its settings window: the curve, the scale of X, the ECx and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'nonlinear' || !(level > 0 && level < 1)) return a;
+    const same = a.nonlinear !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx;
+    return same ? a : { ...a, nonlinear: { ...test }, level };
+  });
+
+/** The settings of a logistic regression, from its settings window: the extra probability whose X is given and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setLogisticTest = (id: Id, test: LogisticTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'logistic' || !(level > 0 && level < 1) || (test.xAt !== undefined && !(test.xAt > 0 && test.xAt < 100))) return a;
+    const same = a.logistic !== undefined && a.level === level && a.logistic.xAt === test.xAt;
+    return same ? a : { ...a, logistic: test.xAt === undefined ? {} : { xAt: test.xAt }, level };
+  });
+
+/** The settings of a multiple regression, from its settings window: the variable explained, the predictors and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setMultipleTest = (id: Id, test: MultipleTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'multiple' || !(level > 0 && level < 1) || test.dependent === '' || test.predictors?.includes(test.dependent)) return a;
+    const samePredictors = (x?: Id[], y?: Id[]) => (x === undefined || y === undefined ? x === y : x.length === y.length && x.every((v, i) => v === y[i]));
+    const same = a.multiple !== undefined && a.level === level && a.multiple.dependent === test.dependent && samePredictors(a.multiple.predictors, test.predictors);
+    return same ? a : { ...a, multiple: { dependent: test.dependent, ...(test.predictors === undefined ? {} : { predictors: [...test.predictors] }) }, level };
+  });
+
+/** The settings of the outliers, from their settings window: the method, its alpha or Q, and whether Grubbs' test is repeated. The same settings again make no undo step, except the first time. */
+export const setOutliersTest = (id: Id, test: OutliersTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'outliers' || !(level > 0 && level < 1) || !(test.alpha > 0 && test.alpha <= 0.5) || !(test.q > 0 && test.q <= 50)) return a;
+    const o = a.outliers;
+    const same = o !== undefined && a.level === level && o.method === test.method && o.alpha === test.alpha && o.iterate === test.iterate && o.q === test.q;
+    return same ? a : { ...a, outliers: { method: test.method, alpha: test.alpha, iterate: test.iterate, q: test.q }, level };
+  });
+
+/** The settings of the area under the curve, from its settings window: the baseline and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setAucTest = (id: Id, test: AucTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'auc' || !(level > 0 && level < 1) || !Number.isFinite(test.baseline)) return a;
+    const same = a.auc !== undefined && a.level === level && a.auc.baseline === test.baseline;
+    return same ? a : { ...a, auc: { baseline: test.baseline }, level };
+  });
+
 /** The settings of a two-way ANOVA, from its settings window: the type of the sums of squares, the comparisons afterwards and the confidence level in one step. The same settings again make no undo step, except the first time. */
 export const setTwoWayTest = (id: Id, test: TwoWayTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
@@ -837,7 +879,7 @@ export const setRepeatedTest = (id: Id, test: RepeatedTest, level: number): Comm
 export const setLogRankTest = (id: Id, test: LogRankTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'logrank' || !(level > 0 && level < 1)) return a;
-    const same = a.logRank !== undefined && a.level === level && a.logRank.weights === test.weights;
+    const same = a.logRank !== undefined && a.level === level && a.logRank.weights === test.weights && a.logRank.rmstTau === test.rmstTau && a.logRank.riskStep === test.riskStep && a.logRank.reference === test.reference;
     return same ? a : { ...a, logRank: { ...test }, level };
   });
 

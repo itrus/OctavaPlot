@@ -4,12 +4,13 @@ import { analysesOf } from '../../../model/project/analysis';
 import { newId } from '../../../model/ids';
 import type { Chart, ChartFit, DataTable } from '../../../model/types';
 import { useCommands, useNavigation, useProject, useSelection } from '../../../state/AppContext';
-import { addAnalysis, addAnnotation, composeCommands, patchLook } from '../../../state/commands';
+import { addAnalysis, addAnnotation, composeCommands, patchLook, setNonlinearTest } from '../../../state/commands';
+import { DEFAULT_NONLINEAR_TEST } from '../../../model/inference/nonlinear/nonlinear';
 import { Check, Field, GroupBox, SelectInput } from '../common/controls';
 
 /**
- * The fitted line of an XY chart (spec 17). The line, its bands and its numbers come from a linear regression of the Results (lm in R);
- * the chart picks one and chooses how the line is drawn.
+ * The fitted line of an XY chart (spec 17). The line or curve, its bands and its numbers come from a linear regression (lm in R) or a
+ * nonlinear regression (nls in R) of the Results; the chart picks one and chooses how it is drawn.
  */
 export function FitSection({ chart, table, model }: { chart: Chart; table: DataTable; model: XyModel }) {
   const { project } = useProject();
@@ -17,7 +18,7 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
   const { setView } = useNavigation();
   const { setSelection } = useSelection();
   const f = chart.fit;
-  const fits = analysesOf(project).filter((a) => a.kind === 'regression' && a.dataTableId === table.id);
+  const fits = analysesOf(project).filter((a) => (a.kind === 'regression' || a.kind === 'nonlinear') && a.dataTableId === table.id);
   const chosen = fits.find((a) => a.id === f.analysisId);
   const on = !!chosen;
   const set = (label: string, patch: Partial<ChartFit>) => run(label, patchLook(chart.id, { fit: { ...f, ...patch } }));
@@ -25,6 +26,11 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
   const create = () => {
     const id = newId('analysis');
     run('New linear regression', composeCommands(addAnalysis(id, table.id, 'regression'), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
+  };
+  // A new nonlinear regression, with its default curve (four-parameter dose-response): its window is for changing that, not for starting.
+  const createCurve = () => {
+    const id = newId('analysis');
+    run('New nonlinear regression', composeCommands(addAnalysis(id, table.id, 'nonlinear'), setNonlinearTest(id, DEFAULT_NONLINEAR_TEST, 0.95), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
   };
   const fitted = model.series.filter((s) => s.fit);
   // The parameters as an ordinary text annotation, top left in the plot where the automatic text goes: editable like any other.
@@ -35,19 +41,20 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
     setSelection({ kind: 'annotation', annotationId: id });
   };
   return (
-    <GroupBox title="Fitted line">
-      <Field label="Linear regression" hint="The line is a linear regression of the Results (lm in R); each data set is fitted on its own, using every replicate value">
+    <GroupBox title="Fitted line or curve">
+      <Field label="Regression" hint="The line is a linear regression (lm in R) or the curve a nonlinear regression (nls in R) of the Results; each data set is fitted on its own, using every replicate value">
         <SelectInput<string> dropdown
           value={chosen?.id ?? ''}
-          options={[{ value: '', label: 'None' }, ...fits.map((a) => ({ value: a.id, label: a.name }))]}
+          options={[{ value: '', label: 'None' }, ...fits.map((a) => ({ value: a.id, label: a.name.toLowerCase().includes(a.kind === 'nonlinear' ? 'nonlinear' : 'linear') ? a.name : `${a.name} (${a.kind === 'nonlinear' ? 'nonlinear: curve' : 'linear: line'})` }))]}
           onChange={(v) => set('Fitted line', { analysisId: v === '' ? null : v })}
         />
       </Field>
       <div className="button-row">
         <button onClick={create} title="Add a linear regression of this table to the Results and draw it here">New linear regression</button>
+        <button onClick={createCurve} title="Add a nonlinear regression (a dose-response or other curve) of this table to the Results and draw it here">New nonlinear regression</button>
         {chosen && <button onClick={() => setView({ kind: 'analysis', id: chosen.id })} title="Open the results to see the numbers and the analysis of variance table">Open results</button>}
       </div>
-      {on && <div className="muted small">Y = Intercept + Slope × X, calculated by lm in R</div>}
+      {on && <div className="muted small">{chosen?.kind === 'nonlinear' ? 'The curve is calculated by nls in R; change the model under Results' : 'Y = Intercept + Slope × X, calculated by lm in R'}</div>}
       <Field label="Band">
         <SelectInput<ChartFit['band']>
           value={f.band}
@@ -60,8 +67,8 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
           onChange={(v) => set('Fit band', { band: v })}
         />
       </Field>
-      <Field label="Extend over the whole X axis">
-        <Check checked={f.extend} disabled={!on} onChange={(v) => set('Extend fitted line', { extend: v })} />
+      <Field label="Extend over the whole X axis" hint={chosen?.kind === 'nonlinear' ? 'A curve is drawn over the range of the data only' : undefined}>
+        <Check checked={f.extend} disabled={!on || chosen?.kind === 'nonlinear'} onChange={(v) => set('Extend fitted line', { extend: v })} />
       </Field>
       <Field label="Write parameters on the graph">
         <Check checked={f.showParameters} disabled={!on} onChange={(v) => set('Fit parameters', { showParameters: v })} />

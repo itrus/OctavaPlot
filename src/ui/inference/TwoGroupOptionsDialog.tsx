@@ -72,8 +72,10 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped
                 <option value="welch">Welch&apos;s test (does not assume equal variances)</option>
                 <option value="student">Student&apos;s test (assumes equal variances)</option>
                 <option value="levene">Chosen by Levene&apos;s test (Student&apos;s if p &gt; .05, else Welch&apos;s)</option>
+                {(grouped || variances === 'pooled') && <option value="pooled">Student&apos;s test with one SD pooled over all the categories</option>}
               </select>
             </label>
+            {variances === 'pooled' && <p className="muted small">Every category is taken to have the same scatter, as in a two-way ANOVA: more degrees of freedom, so narrower intervals, but wrong when the SD differs between the categories.</p>}
             {variances === 'levene' && <p className="muted small">Choosing the test from a test of the variances changes the error rates of the result; Welch&apos;s test is the safe default. Levene&apos;s test is reported in every case.</p>}
           </>
         )}

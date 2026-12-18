@@ -57,9 +57,14 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
     description: 'Checks the columns of a column table before a test: the Shapiro-Wilk test and the outliers (Tukey\'s fences) of each column, and the equality of the variances of the columns (Levene\'s, Bartlett\'s and the Fligner-Killeen tests); for two columns also the F test of the ratio of the variances and the Kolmogorov-Smirnov test of whether they have one distribution. Calculated by R.',
   },
   {
+    kind: 'outliers',
+    label: 'Outliers',
+    description: 'Finds the outliers of each column of a column table: ROUT (a robust centre, then the farthest values tested with a false discovery rate Q; more than one can be found) or Grubbs\' test (the value farthest from the mean, once or repeated; assumes a normal distribution). Lists each outlier by row, and the mean and SD without them. Calculated by R.',
+  },
+  {
     kind: 'repeated',
     label: 'Repeated measures',
-    description: 'Compares the same subjects under three or more conditions, from a column table (each column a condition, each row a subject): the one-way repeated-measures ANOVA, with Mauchly\'s test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrections, or the Friedman test, with every pair of conditions tested (paired t or Wilcoxon tests, Holm adjustment). Calculated by R.',
+    description: 'Compares the same subjects under three or more conditions, from a column table (each column a condition, each row a subject): the one-way repeated-measures ANOVA, with Mauchly\'s test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrections, the mixed-effects model (which keeps subjects with missing values), or the Friedman test, with every pair of conditions tested (paired t or Wilcoxon tests, Holm adjustment). Calculated by R.',
   },
   {
     kind: 'logrank',
@@ -67,9 +72,29 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
     description: 'Compares the survival curves of the groups of a survival table (the time in the first column, 1 for an event and 0 for a censored subject in the column of its group): the log-rank test or the Peto-Peto test, the events and median survival of each group, the hazard ratio of two groups (Cox model) or every pair of groups with a Holm adjustment. Calculated by R (survival).',
   },
   {
+    kind: 'nonlinear',
+    label: 'Nonlinear regression',
+    description: 'Fits a curve to each Y series of an XY table with nls in R: a dose-response curve (four parameters, or three with the Hill slope fixed) with EC50, span and any ECx, a hyperbola (one-site binding, Michaelis-Menten), or exponential decay or growth. Coefficients with their errors and intervals, R squared, and, for two or more series, the F test of whether each parameter (or the whole curve) is the same in all. Calculated by R.',
+  },
+  {
     kind: 'regression',
     label: 'Linear regression',
     description: 'Fits a straight line to each Y series of an XY table with lm in R: the intercept and slope with their errors, t tests and confidence intervals, R squared, and the analysis of variance table. A graph of the table can draw the line with its confidence or prediction band. Calculated by R.',
+  },
+  {
+    kind: 'logistic',
+    label: 'Logistic regression',
+    description: "Fits the probability of an event (Y = 1 rather than 0) to X for each Y series of an XY table with glm in R: the coefficients with Wald tests and profile-likelihood intervals, the odds ratio of one unit of X, the X at 50% probability (and another you choose), the likelihood-ratio test and Tjur's R squared. Calculated by R.",
+  },
+  {
+    kind: 'multiple',
+    label: 'Multiple regression',
+    description: 'Explains one column of a column table (or of an XY table) by several others with lm in R, on the rows where all have a value: each coefficient with its error, t test, confidence interval and variance inflation factor, R squared, adjusted R squared and the F test of the model. Calculated by R.',
+  },
+  {
+    kind: 'auc',
+    label: 'Area under the curve',
+    description: 'Measures the area between each Y series of an XY table and a baseline by the trapezoidal rule, on the mean Y at each X: the net area and the areas above and below the baseline, with a standard error and confidence interval when every X has replicates, and the highest and lowest points. Calculated by R.',
   },
 ];
 
@@ -103,7 +128,7 @@ export const analysisApplies = (kind: TableKind): boolean => kind === 'column' |
  * one-sample test or a test of two or more groups a column table (one sample in each column).
  */
 export const analysisKindApplies = (analysis: AnalysisKind, table: TableKind): boolean =>
-  analysis === 'regression' ? table === 'xy' : analysis === 'logrank' ? table === 'survival' : analysis === 'repeated' || analysis === 'assumptions' ? table === 'column' : analysis === 'twoway' ? table === 'grouped' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'contingency' ? table === 'contingency' : analysis === 'matched' ? table === 'column' || table === 'contingency' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' || table === 'grouped' : analysisApplies(table);
+  analysis === 'regression' || analysis === 'nonlinear' || analysis === 'logistic' || analysis === 'auc' ? table === 'xy' : analysis === 'multiple' ? table === 'column' || table === 'xy' : analysis === 'logrank' ? table === 'survival' : analysis === 'repeated' || analysis === 'assumptions' || analysis === 'outliers' ? table === 'column' : analysis === 'twoway' ? table === 'grouped' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'contingency' ? table === 'contingency' : analysis === 'matched' ? table === 'column' || table === 'contingency' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' || table === 'grouped' : analysisApplies(table);
 
 /** Whether an entry of the menu has an analysis that can be made of a table of this type. */
 export const entryApplies = (entry: AnalysisEntry, table: TableKind): boolean => entry.kinds.some((k) => analysisKindApplies(k, table));

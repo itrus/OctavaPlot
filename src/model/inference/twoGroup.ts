@@ -29,7 +29,7 @@ export const twoGroupTestOf = (analysis: Pick<Analysis, 'twoGroup'>): TwoGroupTe
 /** The name of the test as a heading: "Welch's t test", "Paired t test", "Wilcoxon rank-sum (Mann-Whitney) test"... */
 export function twoGroupHeading(test: Pick<TwoGroupTest, 'procedure' | 'paired' | 'variances'>): string {
   if (test.procedure === 'paired_sign_test') return 'Sign test of the differences of the pairs';
-  if (test.procedure === 'two_sample_t') return test.paired ? 'Paired t test' : test.variances === 'student' ? "Student's t test" : test.variances === 'levene' ? "Welch's or Student's t test (chosen by Levene's test)" : "Welch's t test";
+  if (test.procedure === 'two_sample_t') return test.paired ? 'Paired t test' : test.variances === 'student' ? "Student's t test" : test.variances === 'pooled' ? "Student's t tests with one pooled SD" : test.variances === 'levene' ? "Welch's or Student's t test (chosen by Levene's test)" : "Welch's t test";
   return test.paired ? 'Wilcoxon signed-rank test of the differences' : 'Wilcoxon rank-sum (Mann-Whitney) test';
 }
 
@@ -131,13 +131,16 @@ export function twoGroupComparisons(input: TwoGroupInput, test: Pick<TwoGroupTes
   });
 }
 
+/** The variances sent: one pooled SD is for the t test of independent groups only (otherwise Welch's, the default, which those tests do not use). */
+const twoGroupVariances = (test: TwoGroupTest): TwoGroupTest['variances'] => (test.variances === 'pooled' && (test.paired || test.procedure !== 'two_sample_t') ? 'welch' : test.variances);
+
 /** The request of protocol 1 (null when there is no comparison to make); the server accepts several comparisons, the browser sends one. */
 export function twoGroupRequest(test: TwoGroupTest, level: number, comparisons: TwoGroupComparison[], normality: boolean, lognormality: boolean, estimationSeed: number | null = null) {
   if (comparisons.length === 0) return null;
   return {
     protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { sides: test.sides, level, normality, lognormality, paired: test.paired, variances: test.variances, hedges: test.hedges, ...(estimationSeed !== null ? { estimation: true as const, seed: estimationSeed } : {}), ...(test.adjust === 'holm' ? { adjust: 'holm' as const } : {}) },
+    options: { sides: test.sides, level, normality, lognormality, paired: test.paired, variances: twoGroupVariances(test), hedges: test.hedges, ...(estimationSeed !== null ? { estimation: true as const, seed: estimationSeed } : {}), ...(test.adjust && test.adjust !== 'none' ? { adjust: test.adjust } : {}) },
     input: {
       design: 'two-group',
       comparisons: comparisons.map((c) => ({ id: c.id, a: { id: c.a.id, values: c.a.values }, b: { id: c.b.id, values: c.b.values } })),

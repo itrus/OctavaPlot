@@ -72,6 +72,7 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
       readError={read && !read.ok ? read.error : undefined}
       content={content}
       onOptions={openOptions}
+      onGraph={makeGraph}
       dialog={
         optionsOpen && (
           <RegressionOptionsDialog

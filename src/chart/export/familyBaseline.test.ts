@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import * as nodeCrypto from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ import { layersOf } from '../../model/graph/layers';
  */
 type Setup = { name: string; table: DataTable; type: ChartType; edit: Array<(chartId: string) => (p: Project) => Project> };
 
-const sha = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 24);
+const sha = (s: string): string => nodeCrypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 
 /** The ids of a table are random and the marks are named from them, so they are fixed here to compare one run with another. */
 const frozen = (t: DataTable, id: string): DataTable => ({

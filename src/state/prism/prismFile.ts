@@ -2,7 +2,7 @@
 // Graphs, layouts, analyses and info sheets are counted, not read. The reader refuses what it cannot lay out without guessing and says
 // so in `issues`; it never fills a gap with a guess. The source file is only read, never written.
 //
-// Clean-room: written from files Prism wrote, never from Prism's program. Ported from the GPL-3.0 reader of the Helix importer.
+// Clean-room: written from files Prism wrote, never from Prism's program.
 
 import { openZip, type ZipArchive } from "../../util/unzip";
 import { parseCsv } from "./csv";

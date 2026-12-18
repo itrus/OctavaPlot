@@ -1,3 +1,5 @@
+import { multiGroupSummary } from '../../model/inference/summary/groupsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { estimationNotes, estimationOutput, withEstimation } from '../../model/inference/estimation/estimationText';
 import { seedOf, withRanks, type EstimationData } from '../../model/inference/estimation/estimationReply';
 import { withSoftware } from '../../model/inference/rReply';
@@ -51,7 +53,7 @@ ${estimationRScript(data.groups, reply.options.level, labels, table.name, undefi
     const estimationOut = estimationOutput(est, labels);
     return {
       sheet: multiGroupSheet(reply, labels, left, convention, precision, familyLabels),
-      interpretation: withEstimation(multiGroupInterpretation(reply, labels, multiGroupHeading({ procedure: reply.procedure, variances: reply.options.variances }), precision, familyLabels), est, labels, precision),
+      ...summarised(withEstimation(multiGroupInterpretation(reply, labels, multiGroupHeading({ procedure: reply.procedure, variances: reply.options.variances }), precision, familyLabels), est, labels, precision), multiGroupSummary(reply, labels, left, precision, familyLabels)),
       estimation: data && withRanks(data),
       rInput,
       rOutput: withSoftware([(grouped ? reply.results.map((g) => `# ${familyLabels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n') : (result?.output ?? '')), estimationOut].filter((t) => t !== '').join('\n\n'), reply.provenance, rInput),

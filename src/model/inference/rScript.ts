@@ -8,10 +8,15 @@ import { countGroups, INTERVAL_INFO, type ContingencyRequest } from './contingen
 import type { MatchedRequest } from './matched';
 import { ADJUST_INFO, R_ADJUST } from './pvalues/adjust';
 import type { LogRankRequest } from './survival/logrank';
+import type { NonlinearRequest } from './nonlinear/nonlinear';
 import type { RepeatedRequest } from './repeated/repeated';
 import type { AssumptionsRequest } from './assumptions/assumptions';
 import type { TwoWayRequest } from './twoway/twoway';
 import type { RegressionRequest } from './regression';
+import type { LogisticRequest } from './logistic/logistic';
+import type { MultipleRequest } from './multiple/multiple';
+import type { AucRequest } from './auc/auc';
+import type { OutliersRequest } from './outliers/outliers';
 
 /**
  * The names a script gives its groups: the names of the columns, with a number added to a name that an earlier column has
@@ -123,7 +128,30 @@ export function twoGroupRScript(request: TwoGroupRequest, labels: Record<Id, str
   const call = (fn: string, extra: string) => `${fn}(data, value ~ group, paired = ${bool(paired)}, ${extra})`;
   const variancesLines = options.variances === 'levene'
     ? ['  levene <- levene_test(data, value ~ group)  # centred on the medians; Student\'s test when p > 0.05, Welch\'s otherwise', '  equal <- levene$p > 0.05']
-    : [`  levene <- levene_test(data, value ~ group)  # for information; ${options.variances === 'student' ? "Student's" : "Welch's"} test is used`, `  equal <- ${bool(options.variances === 'student')}`];
+    : [`  levene <- levene_test(data, value ~ group)  # for information; ${options.variances === 'student' || options.variances === 'pooled' ? "Student's" : "Welch's"} test is used`, `  equal <- ${bool(options.variances === 'student' || options.variances === 'pooled')}`];
+  const pooledLines = t && !paired && options.variances === 'pooled' && comps.length >= 2
+    ? [
+        '# One SD pooled over all the comparisons (the categories taken to share one scatter): each t, df, p and interval use it.',
+        'ss <- sum(sapply(comparisons, function(cmp) sum((cmp$a - mean(cmp$a))^2) + sum((cmp$b - mean(cmp$b))^2)))',
+        'df <- sum(sapply(comparisons, function(cmp) length(cmp$a) + length(cmp$b) - 2))',
+        'sd.pooled <- sqrt(ss / df)',
+        'est <- sapply(comparisons, function(cmp) mean(cmp$a) - mean(cmp$b))',
+        'se <- sapply(comparisons, function(cmp) sd.pooled * sqrt(1 / length(cmp$a) + 1 / length(cmp$b)))',
+        'tt <- est / se',
+        options.sides === 'two'
+          ? `pooled <- data.frame(comparison = names(comparisons), estimate = est, se = se, t = tt, df = df, p = 2 * pt(-abs(tt), df), conf.low = est - qt(${rNumber(1 - (1 - options.level) / 2)}, df) * se, conf.high = est + qt(${rNumber(1 - (1 - options.level) / 2)}, df) * se)`
+          : options.sides === 'less'
+            ? `pooled <- data.frame(comparison = names(comparisons), estimate = est, se = se, t = tt, df = df, p = pt(tt, df), conf.low = -Inf, conf.high = est + qt(${rNumber(options.level)}, df) * se)`
+            : `pooled <- data.frame(comparison = names(comparisons), estimate = est, se = se, t = tt, df = df, p = pt(tt, df, lower.tail = FALSE), conf.low = est - qt(${rNumber(options.level)}, df) * se, conf.high = Inf)`,
+        'sd.pooled',
+        'print(pooled, row.names = FALSE)',
+        '',
+      ]
+    : [];
+  const adjust = 'adjust' in options ? options.adjust : undefined;
+  const adjustLines = adjust && comps.length >= 2
+    ? [`# The p-values adjusted over the comparisons (${adjust === 'bh' ? 'Benjamini-Hochberg, the false discovery rate' : `${adjust}, the family-wise error rate`}).`, `${pooledLines.length > 0 ? 'pooled' : 'tests'}$p.adj <- p.adjust(${pooledLines.length > 0 ? 'pooled' : 'tests'}$p, ${rString(adjust === 'bh' ? 'BH' : adjust)})`, `print(${pooledLines.length > 0 ? 'pooled' : 'tests'}[, c("comparison", "p", "p.adj")], row.names = FALSE)`, '']
+    : [];
   const oneLines: string[] = t
     ? paired
       ? [
@@ -185,6 +213,8 @@ export function twoGroupRScript(request: TwoGroupRequest, labels: Record<Id, str
     'tests <- do.call(rbind, Map(function(name, cmp) cbind(comparison = name, one(cmp)), names(comparisons), comparisons))',
     'print(tests)',
     '',
+    ...pooledLines,
+    ...adjustLines,
     ...(options.normality || (options.lognormality && !paired)
       ? [
           shapiroHeader({ normality: options.normality, lognormality: options.lognormality && !paired }, paired ? 'the differences of each comparison' : 'each group'),
@@ -784,10 +814,40 @@ export function logRankRScript(request: LogRankRequest, labels: Record<Id, strin
   const groups = request.input.groups;
   const { names, note } = scriptNames(groups.map((g) => g.id), labels);
   const level = rNumber(request.options.level);
-  const rho = request.options.weights === 'peto' ? 1 : 0;
+  const weights = request.options.weights;
+  const rho = weights === 'peto' ? 1 : 0;
+  const reference = 'reference' in request.options && request.options.reference !== undefined ? names[request.options.reference] : undefined;
   const vec = (values: number[]) => `c(${values.join(', ')})`;
+  const tau = request.options.tau;
+  const title = { logrank: 'log-rank test', peto: 'Peto-Peto test (Fleming-Harrison, rho = 1)', gehan: 'Gehan-Breslow-Wilcoxon test', trend: 'log-rank test for trend' }[weights];
+  // The chi-squared of a test with the event times weighted by the number at risk (the weight of the log-rank test is 1): survdiff has no such weights.
+  const gehan = [
+    'weighted_chisq <- function(time, event, group, k, weight) {',
+    '  Z <- numeric(k); V <- matrix(0, k, k)',
+    '  for (x in sort(unique(time[event == 1]))) {',
+    '    n <- tabulate(group[time >= x], k); dd <- tabulate(group[time == x & event == 1], k)',
+    '    N <- sum(n); D <- sum(dd); w <- weight(N)',
+    '    Z <- Z + w * (dd - n * D / N)',
+    '    if (N > 1) V <- V + w^2 * D * (N - D) / (N - 1) * (diag(n / N, k) - outer(n / N, n / N))',
+    '  }',
+    '  m <- k - 1',
+    '  drop(Z[1:m] %*% solve(V[1:m, 1:m, drop = FALSE], Z[1:m]))',
+    '}',
+  ];
+  const test =
+    weights === 'gehan'
+      ? [...gehan, 'chisq <- weighted_chisq(d$time, d$event, as.integer(d$group), nlevels(d$group), function(N) N)', 'print(c(chisq = chisq, df = nlevels(d$group) - 1, p = pchisq(chisq, nlevels(d$group) - 1, lower.tail = FALSE)))']
+      : weights === 'trend'
+        ? [
+            'sd <- survdiff(Surv(time, event) ~ group, data = d)',
+            'print(sd)',
+            'x <- seq_len(nlevels(d$group))  # the place of each group, in the order of the table',
+            'chisq <- sum(x * (sd$obs - sd$exp))^2 / drop(x %*% sd$var %*% x)',
+            'print(c(chisq = chisq, df = 1, p = pchisq(chisq, 1, lower.tail = FALSE)))',
+          ]
+        : [`print(survdiff(Surv(time, event) ~ group, data = d, rho = ${rho}))`];
   return [
-    `# OctavaPlot: ${rho === 0 ? 'log-rank test' : 'Peto-Peto test (Fleming-Harrington, rho = 1)'} of the groups of ${rString(tableName)}, with the survival package.`,
+    `# OctavaPlot: ${title} of the groups of ${rString(tableName)}, with the survival package.`,
     '# One subject for each time: event = 1, censored = 0.',
     ...note,
     'library(survival)',
@@ -797,28 +857,137 @@ export function logRankRScript(request: LogRankRequest, labels: Record<Id, strin
     ')',
     'd <- do.call(rbind, lapply(names(groups), function(n) cbind(groups[[n]], group = n)))',
     'd$group <- factor(d$group, levels = names(groups))',
+    `# The reference group of the hazard ratios and the restricted mean survival time differences: ${reference === undefined ? 'the first group' : 'the one chosen'}.`,
+    reference === undefined ? 'd2 <- d' : `d2 <- d; d2${'$'}group <- relevel(d${'$'}group, ref = ${rString(reference)})`,
     '',
     '# The test: the events observed in each group against the events expected if the groups had the same hazard.',
-    `print(survdiff(Surv(time, event) ~ group, data = d, rho = ${rho}))`,
+    ...test,
     '',
     '# The median survival of each group, from the Kaplan-Meier curve (log-log interval).',
     `fit <- survfit(Surv(time, event) ~ group, data = d, conf.int = ${level}, conf.type = "log-log")`,
     'print(summary(fit)$table)',
     ...(groups.length === 2
-      ? ['', '# The hazard ratio of the second group over the first: a Cox model with the group as the only covariate (Wald interval).', `print(summary(coxph(Surv(time, event) ~ group, data = d), conf.int = ${level}))`]
+      ? [
+          '',
+          '# The hazard ratio of the other group over the reference group: a Cox model with the group as the only covariate (Wald interval).',
+          `print(summary(coxph(Surv(time, event) ~ group, data = d2), conf.int = ${level}))`,
+          '',
+          '# The log-rank (Mantel-Haenszel) hazard ratio, exp(-(O - E) / V), with an interval from the variance V.',
+          'lr <- survdiff(Surv(time, event) ~ group, data = d2)',
+          `v <- lr${'$'}var[1, 1]; L <- (lr${'$'}obs[1] - lr${'$'}exp[1]) / v; z <- qnorm(1 - (1 - ${level}) / 2)`,
+          'print(c(hr = exp(-L), lower = exp(-L - z / sqrt(v)), upper = exp(-L + z / sqrt(v))))',
+        ]
       : [
           '',
           '# Every pair of groups, with a Holm adjustment.',
+          ...(weights === 'gehan' ? gehan : []),
           'pairs <- combn(names(groups), 2)',
           'raw <- apply(pairs, 2, function(p) {',
           '  sub <- d[d$group %in% p, ]; sub$group <- factor(as.character(sub$group), levels = p)',
-          `  pchisq(survdiff(Surv(time, event) ~ group, data = sub, rho = ${rho})${'$'}chisq, 1, lower.tail = FALSE)`,
+          ...(weights === 'gehan'
+            ? ['  pchisq(weighted_chisq(sub$time, sub$event, as.integer(sub$group), 2, function(N) N), 1, lower.tail = FALSE)']
+            : [`  pchisq(survdiff(Surv(time, event) ~ group, data = sub, rho = ${rho})${'$'}chisq, 1, lower.tail = FALSE)`]),
           '})',
           'print(data.frame(first = pairs[1, ], second = pairs[2, ], p = raw, p.holm = p.adjust(raw, "holm")), row.names = FALSE)',
         ]),
     '',
+    '# The Cox model with the group as a factor (Efron ties): the hazard ratio of each group over the reference group, the tests of the model, and the test of proportional hazards.',
+    'cox <- coxph(Surv(time, event) ~ group, data = d2)',
+    `print(summary(cox, conf.int = ${level}))`,
+    'print(cox.zph(cox))',
+    '',
+    `# The restricted mean survival time: the area under each Kaplan-Meier curve up to tau (${tau === undefined ? 'the shortest of the longest times of the groups' : 'chosen'}).`,
+    tau === undefined ? 'tau <- min(tapply(d$time, d$group, max))' : `tau <- ${rNumber(tau)}`,
+    'print(summary(survfit(Surv(time, event) ~ group, data = d2), rmean = tau)$table)',
+    '',
   ].join('\n');
 }
+
+/** The R script of a nonlinear regression: stats::nls with the starting values the server uses, the coefficients with t intervals, what is derived from them, and the comparison of the series. */
+export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
+  const series = request.input.series;
+  const { names, note } = scriptNames(series.map((g) => g.id), labels);
+  const { model, xScale, level } = request.options;
+  const ecx = 'ecx' in request.options ? request.options.ecx : undefined;
+  const dose = model === 'dr4' || model === 'dr3';
+  const log = xScale === 'log10';
+  const vec = (values: number[]) => `c(${values.join(', ')})`;
+  const lv = rNumber(level);
+  const hill = model === 'dr3' ? '(if (cor(' + (log ? 'x' : 'log(x)') + ', y) >= 0) 1 else -1)' : 'hill';
+  const rhs = {
+    dr4: log ? 'bottom + (top - bottom) / (1 + 10^((logec50 - x) * hill))' : 'bottom + (top - bottom) / (1 + (ec50 / x)^hill)',
+    dr3: log ? `bottom + (top - bottom) / (1 + 10^((logec50 - x) * ${hill}))` : `bottom + (top - bottom) / (1 + (ec50 / x)^${hill})`,
+    hyperbola: 'bmax * x / (kd + x)',
+    expDecay: 'plateau + (y0 - plateau) * exp(-k * x)',
+    expGrowth: 'y0 * exp(k * x)',
+  }[model];
+  const mid = 'x[which.min(abs(y - (min(y) + max(y)) / 2))]';
+  const start = {
+    dr4: `list(bottom = min(y), top = max(y), ${log ? 'logec50' : 'ec50'} = ${mid}, hill = if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1)`,
+    dr3: `list(bottom = min(y), top = max(y), ${log ? 'logec50' : 'ec50'} = ${mid})`,
+    hyperbola: 'list(bmax = max(y) * 1.2, kd = median(x[x > 0]))',
+    expDecay: 'list(y0 = y[which.min(x)], plateau = y[which.max(x)], k = 3 / diff(range(x)))',
+    expGrowth: 'list(y0 = exp(coef(lm(log(y) ~ x))[[1]]), k = coef(lm(log(y) ~ x))[[2]])',
+  }[model];
+  const keep = dose && !log ? 'x > 0' : model === 'hyperbola' ? 'x >= 0' : null;
+  return [
+    `# OctavaPlot: nonlinear regression (${NONLINEAR_EQUATION[model]}) of the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls.`,
+    '# The starting values are taken from the data; the server tries other starts, and the port algorithm with bounds, if this one does not converge.',
+    ...note,
+    '',
+    'series <- list(',
+    ...series.map((g, i) => `  ${rString(names[g.id])} = data.frame(x = ${vec(g.x)}, y = ${vec(g.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    `level <- ${lv}`,
+    '',
+    'fit_one <- function(d) {',
+    ...(keep ? [`  d <- subset(d, ${keep})  // the curve is not defined elsewhere`.replace('//', '#')] : []),
+    '  x <- d$x; y <- d$y',
+    `  nls(y ~ ${rhs}, data = d, start = ${start})`,
+    '}',
+    'fits <- lapply(series, fit_one)',
+    'for (name in names(fits)) {',
+    '  cat("\\n# ", name, "\\n", sep = "")',
+    '  m <- fits[[name]]',
+    '  print(summary(m))',
+    '  est <- coef(m); se <- sqrt(diag(vcov(m))); tq <- qt(1 - (1 - level) / 2, df.residual(m))',
+    '  print(cbind(estimate = est, se = se, lower = est - tq * se, upper = est + tq * se))',
+    '  cat("R squared:", 1 - sum(resid(m)^2) / sum((fitted(m) + resid(m) - mean(fitted(m) + resid(m)))^2), "\\n")',
+    ...(log && dose ? ['  cat("EC50:", 10^est[["logec50"]], " (", 10^(est[["logec50"]] - tq * se[["logec50"]]), " to ", 10^(est[["logec50"]] + tq * se[["logec50"]]), ")\\n")'] : []),
+    ...(ecx !== undefined && dose && model === 'dr4'
+      ? [`  # EC${ecx}: EC50 * (${ecx} / ${100 - ecx})^(1 / HillSlope), on the log scale`, `  cat("EC${ecx}:", ${log ? '10^(est[["logec50"]]' : '10^(log10(est[["ec50"]])'} + log10(${ecx} / ${100 - ecx}) / est[["hill"]]), "\\n")`]
+      : []),
+    '}',
+    ...(series.length >= 2
+      ? [
+          '',
+          '# The extra sum-of-squares F test: each parameter shared among the series (the others separate) against the separate fits.',
+          'd <- do.call(rbind, lapply(seq_along(series), function(i) cbind(' + (keep ? `subset(series[[i]], ${keep})` : 'series[[i]]') + ', g = i)))',
+          'ss_sep <- sum(sapply(fits, function(m) sum(resid(m)^2))); df_sep <- sum(sapply(fits, df.residual))',
+          ...(model === 'dr3' ? [`hill0 <- with(d[d$g == 1, ], if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1)  # the fixed Hill slope, of the first series`] : []),
+          `rhs <- "${rhs.replace(/\(if \(cor\(.*?, y\) >= 0\) 1 else -1\)/, 'hill0')}"`,
+          'all <- names(coef(fits[[1]]))',
+          'start <- lapply(setNames(all, all), function(q) sapply(fits, function(m) coef(m)[[q]]))',
+          'for (p in all) {',
+          '  # p is shared (one value), every other parameter has a value for each series',
+          '  text <- rhs; for (q in setdiff(all, p)) text <- gsub(paste0("\\\\b", q, "\\\\b"), paste0(q, "[g]"), text)',
+          '  st <- start; st[[p]] <- mean(st[[p]])',
+          '  sh <- nls(as.formula(paste("y ~", text)), data = d, start = st)',
+          '  f <- ((sum(resid(sh)^2) - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)',
+          '  cat("Same", p, "in all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
+          '}',
+          '# One curve for all the series: every parameter shared.',
+          'sh <- nls(as.formula(paste("y ~", rhs)), data = d, start = lapply(start, mean))',
+          'f <- ((sum(resid(sh)^2) - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)',
+          'cat("One curve for all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
+        ]
+      : []),
+    '',
+  ].join('\n');
+}
+
+/** The equation of each curve, for the headings of the R scripts. */
+const NONLINEAR_EQUATION = { dr4: 'dose-response, four parameters', dr3: 'dose-response, three parameters', hyperbola: 'hyperbola', expDecay: 'exponential decay', expGrowth: 'exponential growth' } as const;
 
 /** The R script of a repeated-measures analysis: base R only, the same sums of squares and tests as the server. */
 export function repeatedRScript(request: RepeatedRequest, labels: Record<Id, string>, tableName: string): string {
@@ -826,6 +995,7 @@ export function repeatedRScript(request: RepeatedRequest, labels: Record<Id, str
   const { names, note } = scriptNames(conditions.map((c) => c.id), labels);
   const friedman = request.procedure === 'friedman';
   const pairwise = request.options.postHoc === 'pairwise' && conditions.length >= 3;
+  if (request.procedure === 'rm_mixed') return mixedRScript(request, names, note, tableName, pairwise);
   const lines = [
     `# OctavaPlot: ${friedman ? 'Friedman test' : 'repeated-measures ANOVA'} of the ${conditions.length} columns of ${rString(tableName)}, base R.`,
     '# One value for each subject under each condition; subjects with a value missing under any were left out.',
@@ -878,6 +1048,55 @@ export function repeatedRScript(request: RepeatedRequest, labels: Record<Id, str
   }
   lines.push('');
   return lines.join('\n');
+}
+
+/** The R script of the mixed-effects model of repeated measures: lme4 and pbkrtest, the same model, F test and Kenward-Roger contrasts as the server. */
+function mixedRScript(request: RepeatedRequest, names: Record<string, string>, note: string[], tableName: string, pairwise: boolean): string {
+  const conditions = request.input.conditions;
+  const level = rNumber(request.options.level);
+  return [
+    `# OctavaPlot: mixed-effects model of the ${conditions.length} columns of ${rString(tableName)} (repeated measures with missing values), with lme4 and pbkrtest.`,
+    '# One row for each subject with a value; NA is a value the subject misses.',
+    ...note,
+    'library(lme4)',
+    'library(pbkrtest)',
+    '',
+    'Y <- cbind(',
+    ...conditions.map((c, i) => `  ${rString(names[c.id])} = c(${c.values.map((v) => (v === null ? 'NA' : rNumber(v))).join(', ')})${i < conditions.length - 1 ? ',' : ''}`),
+    ')',
+    'has <- !is.na(Y)',
+    'd <- data.frame(y = Y[has], condition = factor(colnames(Y)[col(Y)[has]], levels = colnames(Y)), subject = factor(row(Y)[has]))',
+    '',
+    '# Each value = the mean of its condition + the subject\'s own level (random intercept) + error, fitted by REML.',
+    'm <- lmer(y ~ 0 + condition + (1 | subject), data = d, REML = TRUE)',
+    'print(summary(m), correlation = FALSE)',
+    '',
+    '# The Kenward-Roger F test of the conditions (against the model with one mean).',
+    'print(KRmodcomp(m, lmer(y ~ 1 + (1 | subject), data = d, REML = TRUE)))',
+    '',
+    '# A contrast L of the means with the Kenward-Roger covariance and degrees of freedom.',
+    'beta <- fixef(m); V <- as.matrix(vcovAdj(m)); k <- length(beta)',
+    'kr <- function(L) {',
+    '  est <- sum(L * beta); se <- sqrt(drop(L %*% V %*% L)); df <- get_Lb_ddf(m, matrix(L, 1))',
+    `  h <- qt(1 - (1 - ${level}) / 2, df) * se`,
+    '  c(estimate = est, se = se, df = df, lower = est - h, upper = est + h, t = est / se, p = 2 * pt(-abs(est / se), df))',
+    '}',
+    'means <- t(sapply(seq_len(k), function(j) kr(replace(numeric(k), j, 1))))[, 1:5]',
+    'rownames(means) <- colnames(Y)',
+    'print(means)   # the model mean of each condition',
+    ...(pairwise
+      ? [
+          '',
+          "# Every pair of conditions (second minus first), Kenward-Roger t tests, with a Holm adjustment.",
+          'pairs <- combn(k, 2)',
+          'out <- t(apply(pairs, 2, function(p) kr(replace(numeric(k), c(p[2], p[1]), c(1, -1)))))',
+          'out <- data.frame(first = colnames(Y)[pairs[1, ]], second = colnames(Y)[pairs[2, ]], out)',
+          'out$p.holm <- p.adjust(out$p, "holm")',
+          'print(out, row.names = FALSE)',
+        ]
+      : []),
+    '',
+  ].join('\n');
 }
 
 /** The R script of the assumption checks: base R only, the same tests as the server. */
@@ -1053,6 +1272,200 @@ function twoWayMixedRScript(request: TwoWayRequest & { input: { design: 'mixed' 
             'out$p.holm <- p.adjust(out$p, "holm"); print(out, row.names = FALSE)',
           ]
         : []),
+    '',
+  ].join('\n');
+}
+
+/** The R script of a simple logistic regression: base R only (glm), with the data in it; it prints the numbers the server sends. */
+export function logisticRScript(request: LogisticRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
+  const series = request.input.series;
+  const { names, note } = scriptNames(series.map((s) => s.id), labels);
+  const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
+  const probs = [0.5, ...(request.options.xAt !== undefined && request.options.xAt !== 50 ? [request.options.xAt / 100] : [])];
+  return [
+    `# OctavaPlot: simple logistic regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (glm, binomial family, logit link).`,
+    `# P(Y = 1) = 1 / (1 + exp(-(B0 + B1 X))); every Y is 0 or 1. ${Math.round(request.options.level * 1000) / 10}% profile-likelihood intervals (Wald intervals when the profile fails). A row with the X or the Y value empty or excluded is left out; replicates are pooled.`,
+    ...note,
+    '',
+    'series <- list(',
+    ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    `level <- ${rNumber(request.options.level)}`,
+    `probs <- ${vec(probs)}    # the probabilities whose X is given`,
+    '',
+    'for (name in names(series)) {',
+    '  d <- series[[name]]',
+    '  cat("\\n#", name, "\\n")',
+    '  # A series the server cannot fit is skipped here too.',
+    '  if (nrow(d) == 0 || any(d$y != 0 & d$y != 1)) { cat("no curve: every Y must be 0 or 1\\n"); next }',
+    '  if (length(unique(d$y)) < 2 || length(unique(d$x)) < 2) { cat("no curve: every Y, or every X, is the same\\n"); next }',
+    '  if (max(d$x[d$y == 0]) <= min(d$x[d$y == 1]) || max(d$x[d$y == 1]) <= min(d$x[d$y == 0])) { cat("no curve: an X value separates the 0s from the 1s\\n"); next }',
+    '  fit <- glm(y ~ x, family = binomial, data = d)',
+    '  print(summary(fit))                                     # B0 and B1 with their Wald z tests',
+    '  ci <- tryCatch(suppressMessages(confint(fit, level = level)), error = function(e) NULL)    # profile likelihood',
+    '  if (is.null(ci) || anyNA(ci)) ci <- confint.default(fit, level = level)                    # Wald, when the profile fails',
+    '  print(ci)',
+    '  b <- coef(fit)',
+    '  cat("odds ratio (one unit of X):", exp(b[2]), " CI", exp(ci[2, ]), "\\n")',
+    '  V <- vcov(fit); z <- qnorm(1 - (1 - level) / 2)',
+    '  for (p in probs) {                                      # the X at a probability, with a delta-method interval',
+    '    l <- qlogis(p); est <- (l - b[1]) / b[2]; g <- c(-1 / b[2], -(l - b[1]) / b[2]^2); se <- sqrt(drop(t(g) %*% V %*% g))',
+    '    cat("X at", 100 * p, "%:", est, " CI", est - z * se, est + z * se, "\\n")',
+    '  }',
+    '  print(anova(fit, test = "Chisq"))                       # the likelihood-ratio test of the slope',
+    '  p <- fitted(fit)',
+    '  cat("Tjur\'s R squared:", mean(p[d$y == 1]) - mean(p[d$y == 0]), "\\n")',
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** The R script of a multiple linear regression: base R only (lm), with the variables used in it; it prints the numbers the server sends. */
+export function multipleRScript(request: MultipleRequest, labels: Record<Id, string>, tableName: string): string {
+  const variables = request.input.variables;
+  const { names, note } = scriptNames(variables.map((v) => v.id), labels);
+  const cell = (v: number | null) => (v === null ? 'NA' : rNumber(v));
+  const dependent = names[request.options.dependent];
+  return [
+    `# OctavaPlot: multiple linear regression of ${rString(dependent)} on ${request.options.predictors.map((id) => rString(names[id])).join(', ')} (${rString(tableName)}), base R (lm).`,
+    `# On the rows where every variable has a value (NA: an empty or excluded cell); ${Math.round(request.options.level * 1000) / 10}% confidence intervals.`,
+    ...note,
+    '',
+    'data <- data.frame(',
+    ...variables.map((v) => `  ${rString(names[v.id])} = c(${v.values.map(cell).join(', ')}),`),
+    '  check.names = FALSE',
+    ')',
+    'd <- data[complete.cases(data), , drop = FALSE]          # the complete rows; the first column is explained by the others',
+    'fit <- lm(d[[1]] ~ ., data = d[-1])',
+    'print(summary(fit))                                       # the coefficients with their t tests, R squared, the F test of the model',
+    `print(confint(fit, level = ${rNumber(request.options.level)}))`,
+    '# The variance inflation factor of each predictor: 1 / (1 - R squared of it on the other predictors).',
+    'X <- d[-1]',
+    'vif <- sapply(seq_along(X), function(j) if (ncol(X) == 1) 1 else 1 / (1 - summary(lm(X[[j]] ~ ., data = X[-j]))$r.squared))',
+    'names(vif) <- names(X)',
+    'print(vif)',
+    '',
+  ].join('\n');
+}
+
+/** The R script of the outliers of the columns: base R only, the same Grubbs' test or ROUT as the server, with the data in it. */
+export function outliersRScript(request: OutliersRequest, labels: Record<Id, string>, tableName: string): string {
+  const groups = request.input.groups;
+  const { names, note } = scriptNames(groups.map((g) => g.id), labels);
+  const o = request.options;
+  const grubbs = o.method === 'grubbs';
+  const alpha = 'alpha' in o ? o.alpha : 0.05;
+  const iterate = 'iterate' in o ? o.iterate : true;
+  const q = 'q' in o ? o.q : 1;
+  return [
+    `# OctavaPlot: outliers of the columns of ${rString(tableName)} by ${grubbs ? `Grubbs' test (alpha = ${alpha}${iterate ? ', repeated' : ''})` : `ROUT (Q = ${q}%)`}, base R.`,
+    '# Empty and excluded cells were left out.',
+    ...note,
+    '',
+    'columns <- list(',
+    ...groups.map((g, i) => `  ${rString(names[g.id])} = c(${g.values.map(rNumber).join(', ')})${i < groups.length - 1 ? ',' : ''}`),
+    ')',
+    '',
+    ...(grubbs
+      ? [
+          "# Grubbs' test, two-sided: G = |farthest value - mean| / SD; p = 2n P(T > t) on n - 2 df, capped at 1.",
+          'grubbs_p <- function(G, n) { den <- (n - 1)^2 - n * G^2; if (den <= 0) 0 else min(1, 2 * n * pt(-sqrt(n * (n - 2) * G^2 / den), n - 2)) }',
+          `alpha <- ${rNumber(alpha)}`,
+          'grubbs <- function(x) {',
+          '  keep <- seq_along(x); steps <- NULL',
+          '  repeat {',
+          '    v <- x[keep]; m <- length(v)',
+          '    if (m < 3 || sd(v) == 0) break',
+          '    i <- which.max(abs(v - mean(v))); G <- abs(v[i] - mean(v)) / sd(v)',
+          '    tc <- qt(alpha / (2 * m), m - 2)',
+          '    step <- data.frame(n = m, value = v[i], G = G, critical = (m - 1) / sqrt(m) * sqrt(tc^2 / (m - 2 + tc^2)), p = grubbs_p(G, m))',
+          '    step$outlier <- step$p < alpha',
+          '    steps <- rbind(steps, step)',
+          `    if (!step$outlier) break`,
+          '    keep <- keep[-i]',
+          ...(iterate ? [] : ['    break']),
+          '  }',
+          '  list(steps = steps, kept = x[keep])',
+          '}',
+          'for (name in names(columns)) {',
+          '  res <- grubbs(columns[[name]])',
+          '  cat("\\n#", name, "\\n"); print(res$steps, row.names = FALSE)',
+          '  print(c(n.kept = length(res$kept), mean.kept = mean(res$kept), sd.kept = sd(res$kept)))',
+          '}',
+        ]
+      : [
+          '# ROUT for a column: the robust centre (iteratively reweighted least squares with Lorentzian weights, from the median), then the',
+          '# 30% of the values farthest from it tested with the false discovery rate Q (Benjamini-Hochberg step-up).',
+          `Q <- ${rNumber(q / 100)}`,
+          'rout <- function(x) {',
+          '  n <- length(x)',
+          '  rsdr <- function(mu) quantile(abs(x - mu), 0.6827, names = FALSE) * n / (n - 1)',
+          '  mu <- median(x)',
+          '  for (it in 1:200) {',
+          '    s <- rsdr(mu); if (!is.finite(s) || s <= 0) break',
+          '    w <- 1 / (1 + ((x - mu) / s)^2); nu <- sum(w * x) / sum(w)',
+          '    done <- abs(nu - mu) <= 1e-12 * max(1, abs(mu)); mu <- nu',
+          '    if (done) break',
+          '  }',
+          '  s <- rsdr(mu); r <- abs(x - mu); o <- order(r); out <- integer()',
+          '  tested <- max(1, floor(0.3 * n)); p <- 2 * pt(-r / s, n - 1)',
+          '  for (i in (n - tested + 1):n) if (p[o[i]] < Q * (n - (i - 1)) / n) { out <- o[i:n]; break }',
+          '  list(centre = mu, rsdr = s, outliers = x[sort(out)], kept = x[setdiff(seq_len(n), out)])',
+          '}',
+          'for (name in names(columns)) {',
+          '  x <- columns[[name]]',
+          '  if (length(x) < 3 || sd(x) == 0) next',
+          '  res <- rout(x)',
+          '  cat("\\n#", name, "\\n"); print(c(centre = res$centre, RSDR = res$rsdr))',
+          '  cat("outliers:", if (length(res$outliers)) res$outliers else "none", "\\n")',
+          '  print(c(n.kept = length(res$kept), mean.kept = mean(res$kept), sd.kept = sd(res$kept)))',
+          '}',
+        ]),
+    '',
+  ].join('\n');
+}
+
+/** The R script of the area under the curve: base R only, with the data in it; it prints the numbers the server sends. */
+export function aucRScript(request: AucRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
+  const series = request.input.series;
+  const { names, note } = scriptNames(series.map((s) => s.id), labels);
+  const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
+  return [
+    `# OctavaPlot: area under the curve of each series of ${rString(tableName)} (X: ${rString(xLabel)}), base R: the trapezoidal rule on the mean Y at each X, from the baseline Y = ${rNumber(request.options.baseline)}.`,
+    '# A row with the X or the Y value empty or excluded is left out; the values at one X (replicates, or rows with the same X) are averaged.',
+    ...note,
+    '',
+    'series <- list(',
+    ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    `baseline <- ${rNumber(request.options.baseline)}`,
+    `level <- ${rNumber(request.options.level)}`,
+    '',
+    'for (name in names(series)) {',
+    '  d <- series[[name]]',
+    '  cat("\\n#", name, "\\n")',
+    '  xs <- sort(unique(d$x))',
+    '  if (length(xs) < 2) { cat("no area: fewer than 2 different X values\\n"); next }',
+    '  at <- match(d$x, xs); k <- tabulate(at, length(xs))',
+    '  m <- as.vector(tapply(d$y, at, mean)); v <- as.vector(tapply(d$y, at, function(y) if (length(y) > 1) var(y) else NA))',
+    '  h <- m - baseline; dx <- diff(xs)',
+    '  w <- c(dx, 0) / 2 + c(0, dx) / 2                        # the weight of each mean in the trapezoidal rule',
+    '  area <- sum(w * h)',
+    '  above <- 0; below <- 0                                  # a segment that crosses the baseline is split where it crosses',
+    '  for (i in seq_along(dx)) {',
+    '    a <- h[i]; b <- h[i + 1]',
+    '    if (a >= 0 && b >= 0) above <- above + dx[i] * (a + b) / 2',
+    '    else if (a <= 0 && b <= 0) below <- below + dx[i] * (a + b) / 2',
+    '    else { s <- a / (a - b); one <- dx[i] * s * a / 2; two <- dx[i] * (1 - s) * b / 2',
+    '           if (a > 0) { above <- above + one; below <- below + two } else { below <- below + one; above <- above + two } }',
+    '  }',
+    '  print(data.frame(x = xs, n = k, mean = m, weight = w), row.names = FALSE)',
+    '  cat("net area:", area, " above the baseline:", above, " below:", below, "\\n")',
+    '  if (all(k >= 2)) {                                      # the standard error from those of the means; Satterthwaite\'s degrees of freedom',
+    '    parts <- w^2 * v / k; se <- sqrt(sum(parts)); df <- sum(parts)^2 / sum(parts^2 / (k - 1))',
+    '    cat("SE:", se, " df:", df, " CI:", area + c(-1, 1) * qt(1 - (1 - level) / 2, df) * se, "\\n")',
+    '  }',
+    '}',
     '',
   ].join('\n');
 }

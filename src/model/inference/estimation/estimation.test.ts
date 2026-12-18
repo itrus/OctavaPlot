@@ -76,7 +76,7 @@ describe('the estimation of a test of groups', () => {
     const plot = estimationPlot([{ id: 'g1', label: 'Control', values: [1, 2, 3, 4] }, { id: 'g2', label: 'Drug <1>', values: [5, 6, 7, 8] }], results);
     expect(plot?.svg).toContain('<polygon');
     expect(plot?.svg).toContain('Drug &lt;1&gt;');
-    expect(plot?.svg.match(/<circle/g)?.length).toBe(8 + 1);
+    expect(plot?.svg.match(/<circle/g)?.length).toBe(8 + 1 + 3); // the points, the difference, and three circles of the legend
     expect(estimationPlot([{ id: 'g1', label: 'A', values: [] }, { id: 'g2', label: 'B', values: [] }], results)).toBeNull();
   });
 

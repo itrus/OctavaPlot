@@ -9,6 +9,11 @@ import { CorrelationView } from './CorrelationView';
 import { DescriptiveView } from './DescriptiveView';
 import { MatchedView } from './MatchedView';
 import { LogRankView } from './LogRankView';
+import { NonlinearView } from './NonlinearView';
+import { LogisticView } from './LogisticView';
+import { MultipleView } from './MultipleView';
+import { AucView } from './AucView';
+import { OutliersView } from './OutliersView';
 import { RepeatedView } from './RepeatedView';
 import { AssumptionsView } from './AssumptionsView';
 import { TwoWayView } from './TwoWayView';
@@ -40,6 +45,16 @@ function probeOf(analysis: Analysis, out: ContentOut) {
       return <MatchedView {...props} />;
     case 'logrank':
       return <LogRankView {...props} />;
+    case 'nonlinear':
+      return <NonlinearView {...props} />;
+    case 'logistic':
+      return <LogisticView {...props} />;
+    case 'multiple':
+      return <MultipleView {...props} />;
+    case 'auc':
+      return <AucView {...props} />;
+    case 'outliers':
+      return <OutliersView {...props} />;
     case 'repeated':
       return <RepeatedView {...props} />;
     case 'assumptions':

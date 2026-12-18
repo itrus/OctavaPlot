@@ -58,7 +58,13 @@ export function twoGroupSheet(reply: TwoGroupReply, labels: Labels, left: TwoGro
           row('levF', "Levene's test, F", (g) => n(g.levene?.statistic, precision), (g) => exact(g.levene?.statistic)),
           row('levdf', "Levene's test, df", (g) => (g.levene && g.levene.df.length === 2 ? `${n(g.levene.df[0], precision)}, ${n(g.levene.df[1], precision)}` : '')),
           row('levp', "Levene's test, P value", (g) => (g.levene?.p ? pCell(g.levene.p.value) : ''), (g) => exact(g.levene?.p)),
-          row('used', 't test used', (g) => (g.variances === 'student' ? "Student's (equal variances)" : g.variances === 'welch' ? "Welch's" : '')),
+          row('used', 't test used', (g) => (g.variances === 'student' ? "Student's (equal variances)" : g.variances === 'welch' ? "Welch's" : g.variances === 'pooled' ? "Student's, one SD pooled over the categories" : '')),
+          ...(gs.some((g) => g.pooled)
+            ? [
+                row('pooledSd', 'Pooled SD (all the categories)', (g) => (g.pooled ? fmt(g.pooled.sd, precision) : ''), (g) => (g.pooled ? String(g.pooled.sd) : '')),
+                row('pooledN', 'Categories sharing it', (g) => (g.pooled ? String(g.pooled.comparisons) : '')),
+              ]
+            : []),
         ]
       : []),
     gap('g3'),
@@ -161,7 +167,7 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
 
   const methods: Rich[] = [];
   const groupsWords = 'the first two columns of the table were compared';
-  const tTest = paired ? 'a paired t test' : variances === 'student' ? "Student's t test" : variances === 'levene' ? "Welch's or Student's t test" : "Welch's t test";
+  const tTest = paired ? 'a paired t test' : variances === 'student' ? "Student's t test" : variances === 'pooled' ? "Student's t test with one SD pooled over the categories" : variances === 'levene' ? "Welch's or Student's t test" : "Welch's t test";
   methods.push(
     t
       ? r`The means of two groups were compared by ${b(tTest)}, ${b(sidesWords(sides))}, with ${b(pct(level))} confidence intervals of the ${paired ? 'mean of the differences' : 'difference between the means'} (first group minus second); ${groupsWords}.`
@@ -172,7 +178,9 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
         : r`The locations of two groups were compared by ${b('a Wilcoxon rank-sum (Mann-Whitney) test')}, ${b(sidesWords(sides))}, with the location shift (the Hodges-Lehmann estimator: the median of the differences between a value of the first group and a value of the second) and its ${b(pct(level))} confidence interval; ${groupsWords}.`,
   );
   if (t && !paired) {
-    methods.push([variances === 'student' ? "The variances of the two groups were assumed equal. Levene's test of equal variances (centred on the medians) is reported for information." : variances === 'levene' ? "For each comparison the test was chosen by Levene's test of equal variances (centred on the medians, the Brown-Forsythe form): Student's t test when p > .05, Welch's t test otherwise." : "The test does not assume equal variances. Levene's test of equal variances (centred on the medians) is reported for information."]);
+    const pooled = gs.find((g) => g.pooled)?.pooled;
+    if (variances === 'pooled') methods.push([pooled ? `The categories were taken to share one standard deviation, as the error term of a two-way ANOVA: it was pooled over the ${pooled.comparisons} comparisons tested (SD = ${fmt(pooled.sd, precision)}, df = ${fmt(pooled.df, precision)}), and every t, interval and p-value uses it. Cohen's d and Levene's test are those of each category alone.` : "One SD pooled over the categories needs two comparisons or more: Student's t test of each was used."]);
+    else methods.push([variances === 'student' ? "The variances of the two groups were assumed equal. Levene's test of equal variances (centred on the medians) is reported for information." : variances === 'levene' ? "For each comparison the test was chosen by Levene's test of equal variances (centred on the medians, the Brown-Forsythe form): Student's t test when p > .05, Welch's t test otherwise." : "The test does not assume equal variances. Levene's test of equal variances (centred on the medians) is reported for information."]);
   }
   if (paired) methods.push(['A pair with a value missing or excluded in either column was left out.']);
   methods.push(
@@ -204,7 +212,7 @@ function normalityParts(g: ComparisonResult, name: (id: string) => string, preci
 /** The sentences of the methods about the t test's effect size: Cohen's d or Hedges' g, and how its interval was calculated. */
 function effectMethods(reply: TwoGroupReply, gs: ComparisonResult[]): string {
   const { paired, variances, hedges } = reply.options;
-  const usedStudent = variances === 'student' || (variances === 'levene' && gs.some((g) => g.variances === 'student'));
+  const usedStudent = variances === 'student' || variances === 'pooled' || (variances === 'levene' && gs.some((g) => g.variances === 'student'));
   const how = paired
     ? 'the mean of the differences divided by their standard deviation'
     : variances === 'levene'
@@ -223,7 +231,7 @@ function effectMethods(reply: TwoGroupReply, gs: ComparisonResult[]): string {
 }
 
 /** Levene's test of the variances as a sentence added to the bullet of a t test of independent groups, with the test it chose when that was asked for. */
-function leveneNote(g: ComparisonResult, variances: 'welch' | 'student' | 'levene', precision: number): Rich {
+function leveneNote(g: ComparisonResult, variances: TwoGroupReply['options']['variances'], precision: number): Rich {
   if (!g.levene?.statistic || !g.levene.p) return [];
   const df = g.levene.df.map((x) => fmt(x.value, precision));
   const chosen = variances === 'levene' && g.variances ? ` ${g.variances === 'student' ? "Student's" : "Welch's"} test was used.` : '';

@@ -1,3 +1,5 @@
+import { comparisonSummary, contingencySummary, tableSummary, trendSummary } from '../../model/inference/summary/countsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
@@ -49,7 +51,7 @@ export function ContingencyView({ analysisId, onContent }: { analysisId: string;
       const rInput = script((q) => comparisonRScript(q, labels, table.name, response));
       return {
         sheet: comparisonSheet(reply, labels, response, convention, precision),
-        interpretation: comparisonInterpretation(reply, labels, response, 'Comparison', precision),
+        ...summarised(comparisonInterpretation(reply, labels, response, 'Comparison', precision), comparisonSummary(reply, labels, response, precision)),
         rInput,
         rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? 'R could not compare the two groups. The notes below say why.' : undefined,
@@ -60,7 +62,7 @@ export function ContingencyView({ analysisId, onContent }: { analysisId: string;
       const rInput = script((q) => tableRScript(q, labels, outcomeTitles, table.name));
       return {
         sheet: tableSheet(reply, labels, outcomeTitles, countTable(input), convention, precision),
-        interpretation: tableInterpretation(reply, labels, 'Test of the table', precision, outcomeTitles),
+        ...summarised(tableInterpretation(reply, labels, 'Test of the table', precision, outcomeTitles), tableSummary(reply, labels, outcomeTitles, precision)),
         rInput,
         rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? 'R could not test the table. The notes below say why.' : undefined,
@@ -71,7 +73,7 @@ export function ContingencyView({ analysisId, onContent }: { analysisId: string;
       const rInput = script((q) => trendRScript(q, labels, table.name, response));
       return {
         sheet: trendSheet(reply, labels, response, convention, precision),
-        interpretation: trendInterpretation(reply, labels, response, 'Trend of the response', precision),
+        ...summarised(trendInterpretation(reply, labels, response, 'Trend of the response', precision), trendSummary(reply, labels, response)),
         rInput,
         rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
         banner: reply.status === 'failed' ? 'R could not test the trend. The notes below say why.' : undefined,
@@ -81,7 +83,7 @@ export function ContingencyView({ analysisId, onContent }: { analysisId: string;
     const rInput = script((q) => contingencyRScript(q, labels, table.name, response));
     return {
       sheet: contingencySheet(reply, labels, response, precision),
-      interpretation: contingencyInterpretation(reply, labels, response, 'Response rate', precision),
+      ...summarised(contingencyInterpretation(reply, labels, response, 'Response rate', precision), contingencySummary(reply, labels, response, precision)),
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not calculate any interval. The notes below say why.' : undefined,

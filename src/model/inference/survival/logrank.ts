@@ -22,7 +22,18 @@ export const LOGRANK_INFO: Record<LogRankWeights, { label: string; about: string
     label: 'Peto-Peto test (Fleming-Harrington, rho = 1)',
     about: 'Events early in the follow-up count more than late ones (the weight is the survival estimate): more sensitive to differences early on, like a Wilcoxon test of survival times',
   },
+  gehan: {
+    label: 'Gehan-Breslow-Wilcoxon test',
+    about: 'Each event time is weighted by the number of subjects still at risk, so early events count most: more sensitive to early differences than the log-rank test, but less so when many are censored early',
+  },
+  trend: {
+    label: 'Log-rank test for trend',
+    about: 'Tests whether survival gets steadily better or worse over the groups in the order of the table (3 or more groups, taken as equally spaced, for example doses or stages)',
+  },
 };
+
+/** The test in a sentence. */
+export const LOGRANK_TEST_NAME: Record<LogRankWeights, string> = { logrank: 'Log-rank test', peto: 'Peto-Peto test', gehan: 'Gehan-Breslow-Wilcoxon test', trend: 'Log-rank test for trend' };
 
 /** The settings of a log-rank analysis, with the defaults where it has none (an analysis of another kind has none). */
 export const logRankTestOf = (analysis: Pick<Analysis, 'logRank'>): LogRankTest => ({ ...DEFAULT_LOGRANK_TEST, ...analysis.logRank });
@@ -88,7 +99,13 @@ export function logRankRequest(test: LogRankTest, level: number, input: LogRankI
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'logrank' as const,
-    options: { level, weights: test.weights },
+    options: {
+      level,
+      weights: test.weights,
+      ...(test.rmstTau === undefined ? {} : { tau: test.rmstTau }),
+      // A reference that is no longer a group of the table (the column was removed) is left out: the first group is the reference.
+      ...(test.reference !== undefined && input.groups.some((g) => g.id === test.reference) ? { reference: test.reference } : {}),
+    },
     input: { design: 'survival' as const, groups: input.groups.map((g) => ({ id: g.id, times: g.times, events: g.events })) },
   };
 }

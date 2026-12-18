@@ -1,3 +1,5 @@
+import { correlationSummary } from '../../model/inference/summary/modelsSummary';
+import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
@@ -38,7 +40,7 @@ export function CorrelationView({ analysisId, onContent }: { analysisId: string;
     const rInput = request && table ? correlationRScript(request, labels, table.name, input.xLabel) : '';
     return {
       sheet: correlationSheet(reply, labels, left, convention, precision, input.variables),
-      interpretation: correlationInterpretation(reply, labels, input.xLabel, input.pooled, precision, input.averaged),
+      ...summarised(correlationInterpretation(reply, labels, input.xLabel, input.pooled, precision, input.averaged), correlationSummary(reply, labels, input.xLabel, precision)),
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not correlate any series or pair. The notes below say why.' : undefined,

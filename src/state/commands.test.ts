@@ -4,7 +4,7 @@ import { MAX_ROW_TITLE_CHARS } from '../model/table/rows';
 import { assertTableInvariants, permuteRows } from '../testing/tableChecks';
 import { groupObjectIds, resetGroupStyle } from '../model/graph/style';
 import type { Project } from '../model/types';
-import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, setLogRankTest, setRepeatedTest, setAssumptionsTest, setTwoWayTest, duplicateAnalysis } from './commands';
+import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, setNonlinearTest, setLogisticTest, setMultipleTest, setAucTest, setOutliersTest, setLogRankTest, setRepeatedTest, setAssumptionsTest, setTwoWayTest, duplicateAnalysis } from './commands';
 import { historyReducer, initialHistory, type HistoryState } from './history';
 
 const setup = () => {
@@ -595,6 +595,38 @@ describe('matched binary outcomes', () => {
     expect(addAnalysis('rp', 'xy', 'repeated')(addDataTable('xy', 'xy', { sample: true })(createExampleProject())).analyses).toBeUndefined();
   });
 
+  it('take the settings of a nonlinear regression in one step; the same settings again do not make a step', () => {
+    const xy = addAnalysis('nl', 'xy', 'nonlinear')(addDataTable('xy', 'xy', { sample: true })(createExampleProject()));
+    const first = setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', ecx: 80 }, 0.9)(xy);
+    expect(first.analyses?.[0]).toMatchObject({ kind: 'nonlinear', nonlinear: { model: 'dr4', xScale: 'log10', ecx: 80 }, level: 0.9 });
+    expect(setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', ecx: 80 }, 0.9)(first)).toBe(first);
+    expect(setNonlinearTest('nl', { model: 'dr4', xScale: 'log10' }, 0.9)(first)).not.toBe(first);
+    expect(setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', ecx: 80 }, 1)(first)).toBe(first);
+    expect(addAnalysis('nl', 'sv', 'nonlinear')(addDataTable('sv', 'survival', { sample: true })(createExampleProject())).analyses).toBeUndefined();
+  });
+
+  it('take the settings of a logistic regression, a multiple regression and an area under the curve in one step; the same settings again do not make a step', () => {
+    const xy = addAnalysis('au', 'xy', 'auc')(addAnalysis('lg', 'xy', 'logistic')(addDataTable('xy', 'xy', { sample: true })(createExampleProject())));
+    const lg = setLogisticTest('lg', { xAt: 90 }, 0.9)(xy);
+    expect(lg.analyses?.find((a) => a.id === 'lg')).toMatchObject({ logistic: { xAt: 90 }, level: 0.9 });
+    expect(setLogisticTest('lg', { xAt: 90 }, 0.9)(lg)).toBe(lg);
+    expect(setLogisticTest('lg', {}, 0.9)(lg).analyses?.find((a) => a.id === 'lg')?.logistic).toEqual({});
+    expect(setLogisticTest('lg', { xAt: 0 }, 0.9)(lg)).toBe(lg);
+    const au = setAucTest('au', { baseline: 2 }, 0.95)(xy);
+    expect(au.analyses?.find((a) => a.id === 'au')?.auc).toEqual({ baseline: 2 });
+    expect(setAucTest('au', { baseline: 2 }, 0.95)(au)).toBe(au);
+    expect(setAucTest('au', { baseline: Number.NaN }, 0.95)(au)).toBe(au);
+    expect(setAucTest('lg', { baseline: 2 }, 0.95)(xy)).toBe(xy);
+    const col = addAnalysis('m', 'c', 'multiple')(addDataTable('c', 'column', { sample: true })(createExampleProject()));
+    const m = setMultipleTest('m', { dependent: 'g1', predictors: ['g2'] }, 0.95)(col);
+    expect(m.analyses?.[0].multiple).toEqual({ dependent: 'g1', predictors: ['g2'] });
+    expect(setMultipleTest('m', { dependent: 'g1', predictors: ['g2'] }, 0.95)(m)).toBe(m);
+    expect(setMultipleTest('m', { dependent: 'g1' }, 0.95)(m).analyses?.[0].multiple).toEqual({ dependent: 'g1' });
+    expect(setMultipleTest('m', { dependent: 'g1', predictors: ['g1'] }, 0.95)(m)).toBe(m);
+    expect(addAnalysis('m2', 'xy', 'multiple')(xy).analyses).toHaveLength(3);
+    expect(addAnalysis('m3', 'sv', 'multiple')(addDataTable('sv', 'survival', { sample: true })(createExampleProject())).analyses).toBeUndefined();
+  });
+
   it('take the settings of a log-rank analysis in one step; the same settings again do not make a step', () => {
     const survival = addAnalysis('lr', 'sv', 'logrank')(addDataTable('sv', 'survival', { sample: true })(createExampleProject()));
     const first = setLogRankTest('lr', { weights: 'peto' }, 0.9)(survival);
@@ -602,6 +634,10 @@ describe('matched binary outcomes', () => {
     expect(setLogRankTest('lr', { weights: 'peto' }, 0.9)(first)).toBe(first);
     expect(setLogRankTest('lr', { weights: 'logrank' }, 0.9)(first)).not.toBe(first);
     expect(setLogRankTest('lr', { weights: 'peto' }, 1)(first)).toBe(first);
+    const chosen = setLogRankTest('lr', { weights: 'gehan', reference: 'col-b', rmstTau: 5 }, 0.9)(first);
+    expect(chosen.analyses?.[0]).toMatchObject({ logRank: { weights: 'gehan', reference: 'col-b', rmstTau: 5 } });
+    expect(setLogRankTest('lr', { weights: 'gehan', reference: 'col-b', rmstTau: 5 }, 0.9)(chosen)).toBe(chosen);
+    expect(setLogRankTest('lr', { weights: 'gehan', reference: 'col-c', rmstTau: 5 }, 0.9)(chosen)).not.toBe(chosen);
   });
 
   it('take the settings of their window in one step; the same settings again do not make a step, and other analyses are untouched', () => {
@@ -620,5 +656,17 @@ describe('matched binary outcomes', () => {
     expect(duplicateAnalysis('ma', 'ma2')(state.present).analyses?.[1]).toMatchObject({ id: 'ma2', kind: 'matched', matched: T, level: 0.9 });
     state = historyReducer(state, { type: 'undo' });
     expect(state.present.analyses?.[0].matched).toBeUndefined();
+  });
+
+  it('take the settings of the outliers in one step; the same settings again, or a bad alpha or Q, do not make a step', () => {
+    const col = addAnalysis('o', 'c', 'outliers')(addDataTable('c', 'column', { sample: true })(createExampleProject()));
+    const test = { method: 'grubbs', alpha: 0.01, iterate: false, q: 1 } as const;
+    const o = setOutliersTest('o', test, 0.95)(col);
+    expect(o.analyses?.[0].outliers).toEqual(test);
+    expect(setOutliersTest('o', test, 0.95)(o)).toBe(o);
+    expect(setOutliersTest('o', { ...test, alpha: 0 }, 0.95)(o)).toBe(o);
+    expect(setOutliersTest('o', { ...test, q: 60 }, 0.95)(o)).toBe(o);
+    expect(setOutliersTest('o', { ...test, method: 'rout' }, 0.95)(o).analyses?.[0].outliers?.method).toBe('rout');
+    expect(addAnalysis('o', 'x', 'outliers')(addDataTable('x', 'xy', { sample: true })(createExampleProject())).analyses).toBeUndefined();
   });
 });
