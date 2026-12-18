@@ -112,5 +112,5 @@ function readResult(g: unknown, i: number): LmResult {
 
 /** The reply as typed values, or what about its shape this version cannot read. */
 export const readRegressionReply = (reply: unknown) =>
-  readTestReply(reply, ['lm'] as const, (o): { level: number } => ({ level: need(num(o.level), 'options.level') }), readResult);
+  readTestReply(reply, ['lm'] as const, (o): { level: number; origin?: true } => ({ level: need(num(o.level), 'options.level'), ...(o.origin === true ? { origin: true as const } : {}) }), readResult);
 export type RegressionReply = Extract<ReturnType<typeof readRegressionReply>, { ok: true }>['reply'];

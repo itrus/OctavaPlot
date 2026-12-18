@@ -193,7 +193,10 @@ PROTOCOL <- 1L
 # of each column (procedure outliers, input.design "columns" as assumptions; options.method "grubbs" (options.alpha, options.iterate) or "rout" (options.q, a percent)): Grubbs' test,
 # once or repeated, with each step; ROUT with the robust centre and RSDR; each result lists its outliers by position in the values sent, and the values kept. The tests of two groups
 # take variances "pooled" (independent groups, the t test): Student's t of each comparison on one SD pooled over all the comparisons tested (result field pooled: sd, df, comparisons).
-CONTRACT_VERSION <- 33L
+# 34 (18 Dec 2026): the linear regression may be forced through the origin (options.origin true, default false: lm(y ~ 0 + x)): one coefficient, the slope, with the residual degrees of freedom
+# n - 1, R squared and adjusted R squared about 0 (as R gives them for a model without an intercept), and the fitted line drawn from the origin: curve.from and curve.to then hold the range of the
+# data together with 0, and the grid of the curve covers it. At least 2 points; every x equal to 0 has no slope (constant_x). The reply echoes options.origin only when it is true.
+CONTRACT_VERSION <- 34L
 LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon", "paired_sign_test")
@@ -1012,9 +1015,11 @@ run_repeated <- function(r, started) {
   entry <- list(id = "repeated", n = n)
   if (r$procedure == "rm_anova") {
     gm <- mean(Y)
-    ss_c <- n * sum((colMeans(Y) - gm)^2); ss_s <- k * sum((rowMeans(Y) - gm)^2); ss_e <- sum((Y - gm)^2) - ss_c - ss_s
+    ss_c <- n * sum((colMeans(Y) - gm)^2); ss_s <- k * sum((rowMeans(Y) - gm)^2)
+    # The error is summed from the residuals themselves (subtracting the other two from the total loses it to rounding when it is small), and is judged against the size of the values, not against a fixed number: a change of unit does not change F.
+    ss_e <- sum((Y - outer(rowMeans(Y), colMeans(Y), "+") + gm)^2)
     df1 <- k - 1L; df2 <- (n - 1L) * (k - 1L)
-    test <- if (!(ss_e > 1e-12 * max(1, ss_c + ss_s))) list(unavailable = "the values leave no error variation (every subject changes by the same amount, or nothing changes), so F is not defined") else {
+    test <- if (!(ss_e > 1e-20 * sum(Y^2))) list(unavailable = "the values leave no error variation (every subject changes by the same amount, or nothing changes), so F is not defined") else {
       f <- (ss_c / df1) / (ss_e / df2)
       list(name = "One-way repeated-measures ANOVA", method = "sums of squares of conditions, subjects and error",
            statistic = list(name = "F", value = num(f), df = list(num(df1), num(df2))), p = num(stats::pf(f, df1, df2, lower.tail = FALSE)), calculation = "F distribution")
@@ -1107,7 +1112,7 @@ run_rm_mixed <- function(r, started) {
   warnings <- fit$warnings
   vc <- as.data.frame(lme4::VarCorr(m))
   sd_s <- vc$sdcor[vc$grp == "subject"]; sd_e <- vc$sdcor[vc$grp == "Residual"]
-  if (!(sd_e > 1e-10 * max(1, abs(lme4::fixef(m))))) return(fail("the values leave no variation within the subjects (every subject changes by the same amount, or nothing changes), so F is not defined"))
+  if (!(sd_e > 1e-10 * max(abs(d$y)))) return(fail("the values leave no variation within the subjects (every subject changes by the same amount, or nothing changes), so F is not defined"))
   singular <- lme4::isSingular(m)
   entry$model <- list(sdSubjects = num(sd_s), sdResidual = num(sd_e), singular = singular, reml = num(stats::deviance(m, REML = TRUE)))
   red <- suppressMessages(lme4::lmer(y ~ 1 + (1 | subject), data = d, REML = TRUE))
@@ -1331,7 +1336,7 @@ run_mixed <- function(r, started) {
   fs <- stats::lm(s ~ grp); an <- stats::anova(fs)
   ss_col <- an["grp", "Sum Sq"]; ss_sub <- an["Residuals", "Sum Sq"]
   df_row <- k - 1L; df_col <- g - 1L; df_int <- (g - 1L) * (k - 1L); df_res <- dfE * (k - 1L)
-  if (!(ss_res > 1e-12 * max(1, ss_sub)) || !(ss_sub > 1e-12 * max(1, ss_col))) return(fail("the values leave no error variation, so F is not defined"))
+  if (!(ss_res > 1e-20 * sum(Y^2)) || !(ss_sub > 1e-20 * sum(Y^2))) return(fail("the values leave no error variation, so F is not defined"))
   ms_sub <- ss_sub / dfE; ms_res <- ss_res / df_res
   total <- ss_col + ss_row + ss_int + ss_sub + ss_res
   term <- function(name, ss, df, ms_err, df_err, ss_err) {
@@ -1692,6 +1697,21 @@ ESTIMATION_RESAMPLES <- 5000L
 ESTIMATION_SEED <- 2012L   # the default; a request may have options.seed (a whole number from 1 to 2147483647)
 ESTIMATION_GRID <- 128L
 
+# The means of B resamples of x, made a batch at a time: the draws are those of one sample(x, n * B, replace = TRUE) (the same numbers in the same
+# order for the same seed), but the matrix of resamples is never larger than about a million values, where 5,000 resamples of 10,000 values would be 400 MB.
+boot_means <- function(x, B, batch_values = 1e6) {
+  n <- length(x)
+  per <- max(1L, as.integer(batch_values %/% n))
+  out <- numeric(B)
+  done <- 0L
+  while (done < B) {
+    b <- min(per, B - done)
+    out[done + seq_len(b)] <- colMeans(matrix(sample(x, n * b, replace = TRUE), nrow = n))
+    done <- done + b
+  }
+  out
+}
+
 # `control` is NULL for one sample: the difference is then the mean minus `mu` (the test value).
 bca_mean_difference <- function(control, treated, level, mu = 0, seed_value = ESTIMATION_SEED) {
   one <- is.null(control)
@@ -1705,7 +1725,7 @@ bca_mean_difference <- function(control, treated, level, mu = 0, seed_value = ES
     assign(".Random.seed", seed, envir = globalenv())
   })
   set.seed(seed_value)
-  boot <- colMeans(matrix(sample(treated, n2 * B, replace = TRUE), nrow = n2)) - (if (one) mu else colMeans(matrix(sample(control, n1 * B, replace = TRUE), nrow = n1)))
+  boot <- boot_means(treated, B) - (if (one) mu else boot_means(control, B))
   share <- mean(boot < estimate)
   if (share <= 0 || share >= 1) stop("the bootstrap distribution lies wholly on one side of the estimate, so its bias correction is not defined")
   z0 <- stats::qnorm(share)
@@ -1818,13 +1838,18 @@ correlation_series <- function(id, x, y, method, sides, level) {
 # ---- Linear regression of y on x (stats::lm), for one series: the coefficients with their t tests and intervals, the analysis of
 # variance table, R squared and the residual standard error, and the fitted line with the confidence and prediction limits on a grid
 # of x that runs over the data and half of its range beyond each end (the graph draws what it needs of it).
-lm_series <- function(id, x, y, level) {
+lm_series <- function(id, x, y, level, origin = FALSE) {
   n <- length(x)
   base <- list(id = id, n = n)
-  if (n < 3L) return(c(base, list(unavailable = "a line needs at least 3 points", unavailableCode = "too_few_points")))
-  if (all(x == x[1])) return(c(base, list(unavailable = "every x value is the same", unavailableCode = "constant_x")))
+  if (origin) {
+    if (n < 2L) return(c(base, list(unavailable = "a line through the origin needs at least 2 points", unavailableCode = "too_few_points")))
+    if (all(x == 0)) return(c(base, list(unavailable = "every x value is 0, so a line through the origin has no slope", unavailableCode = "constant_x")))
+  } else {
+    if (n < 3L) return(c(base, list(unavailable = "a line needs at least 3 points", unavailableCode = "too_few_points")))
+    if (all(x == x[1])) return(c(base, list(unavailable = "every x value is the same", unavailableCode = "constant_x")))
+  }
   data <- data.frame(x = x, y = y)
-  fit <- catching(lm(y ~ x, data = data))
+  fit <- catching(if (origin) lm(y ~ 0 + x, data = data) else lm(y ~ x, data = data))
   if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
   m <- fit$value
   s <- summary(m)
@@ -1835,18 +1860,21 @@ lm_series <- function(id, x, y, level) {
   anova_row <- function(i, name) list(source = name, df = as.integer(av[i, "Df"]), sumSq = num(av[i, "Sum Sq"]), meanSq = num(av[i, "Mean Sq"]),
                                       statistic = num(av[i, "F value"]), p = num(av[i, "Pr(>F)"]))
   span <- diff(range(x))
-  grid <- seq(min(x) - span / 2, max(x) + span / 2, length.out = LM_GRID)
+  # Through the origin the line is drawn from 0: the range of the data is taken together with 0.
+  from <- if (origin) min(x, 0) else min(x)
+  to <- if (origin) max(x, 0) else max(x)
+  grid <- seq(from - span / 2, to + span / 2, length.out = LM_GRID)
   nd <- data.frame(x = grid)
   conf <- stats::predict(m, nd, interval = "confidence", level = level)
   pred <- suppressWarnings(stats::predict(m, nd, interval = "prediction", level = level))
   column <- function(v) lapply(unname(v), num)
   out <- list(
     df = as.integer(m$df.residual),
-    coefficients = list(coefficient(1L, "Intercept"), coefficient(2L, "Slope")),
+    coefficients = if (origin) list(coefficient(1L, "Slope")) else list(coefficient(1L, "Intercept"), coefficient(2L, "Slope")),
     anova = list(anova_row(1L, "x"), anova_row(2L, "Residuals")),
     rSquared = num(s$r.squared), adjustedRSquared = num(s$adj.r.squared), sigma = num(s$sigma),
     curve = list(x = column(grid), fit = column(conf[, "fit"]), confLower = column(conf[, "lwr"]), confUpper = column(conf[, "upr"]),
-                 predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(min(x)), to = num(max(x))),
+                 predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(from), to = num(to)),
     warnings = fit$warnings,
     output = paste(c(paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n")), collapse = "\n\n")
   )
@@ -1854,12 +1882,12 @@ lm_series <- function(id, x, y, level) {
 }
 
 run_lm <- function(r, started) {
-  results <- lapply(r$ids, function(id) lm_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level))
+  results <- lapply(r$ids, function(id) lm_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$origin))
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
   list(
     status = if (all(done)) "ok" else if (any(done)) "partial" else "failed",
     procedure = "lm",
-    options = list(level = r$level),
+    options = c(list(level = r$level), if (r$origin) list(origin = TRUE)),
     results = results,
     adjustment = NULL,
     errors = list(),
@@ -2675,7 +2703,9 @@ read_request <- function(b) {
       ids <- c(ids, id)
       pairs[[id]] <- list(x = x, y = y)
     }
-    return(list(procedure = "lm", level = as.numeric(level), ids = ids, pairs = pairs))
+    origin <- o$origin %||% FALSE
+    if (!is.logical(origin) || length(origin) != 1L || is.na(origin)) return(problem("options.origin", "origin must be true or false"))
+    return(list(procedure = "lm", level = as.numeric(level), origin = origin, ids = ids, pairs = pairs))
   }
   if (identical(b$procedure, "nonlinear")) {
     model <- o$model

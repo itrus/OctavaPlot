@@ -105,8 +105,41 @@ export interface FileRenderers {
   pixels: (dpi: number) => { width: number; height: number };
 }
 
+/**
+ * The renderers with the last file kept: the size line of the export page makes the file to measure it, and the Export button would make it
+ * again, so the file made last is given again while nothing it was made from has changed. These renderers are made again whenever the graph,
+ * the page, the format-independent inputs or the project change (the callers memoise them), which drops what was kept; so does a failure.
+ * Only one file is kept (the one made last): a PNG at a high resolution is large. A file made while a font was still loading is not kept,
+ * since it may have the font that stood in for it.
+ */
+export function reusingRenders(files: FileRenderers): FileRenderers {
+  const fontsNow = (): string | null => (typeof document === 'undefined' || !document.fonts ? '' : document.fonts.status === 'loaded' ? String(document.fonts.size) : null);
+  let kept: { what: string; fonts: string; made: Promise<unknown> } | null = null;
+  const reuse = <T,>(what: string, make: () => Promise<T>): Promise<T> => {
+    const fonts = fontsNow();
+    if (kept && fonts !== null && kept.what === what && kept.fonts === fonts) return kept.made as Promise<T>;
+    const made = make();
+    // A file made while fonts are loading, or that failed, is not kept.
+    if (fonts === null) kept = null;
+    else {
+      const mine = { what, fonts, made };
+      kept = mine;
+      made.catch(() => {
+        if (kept === mine) kept = null;
+      });
+    }
+    return made;
+  };
+  return {
+    svg: () => reuse('svg', files.svg),
+    pdf: () => reuse('pdf', files.pdf),
+    png: (dpi) => reuse(`png ${dpi}`, () => files.png(dpi)),
+    pixels: files.pixels,
+  };
+}
+
 /** The files of a graph. The export code is loaded on first use, not at startup. */
-export const graphFiles = (chart: Chart, table: DataTable, curve: FitSettings | undefined): FileRenderers => ({
+export const graphFiles = (chart: Chart, table: DataTable, curve: FitSettings | undefined): FileRenderers => reusingRenders({
   svg: async () => (await import('../../chart/export/export')).chartToSvgString(chart, table, curve, { metadata: true }),
   pdf: async () => (await import('../../chart/export/export')).chartToPdf(chart, table, curve),
   png: async (dpi) => (await import('../../chart/export/export')).chartToPngBlob(chart, table, curve, dpi),

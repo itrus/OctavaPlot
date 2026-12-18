@@ -1,52 +1,58 @@
 import { Fragment, useState } from 'react';
 import { useRoving } from '../inspector/common/roving';
-import { ANALYSIS_ENTRIES, ANALYSIS_TYPES, analysisKindApplies, analysisTypeInfo, entryApplies } from '../../model/project/analysis';
+import { ANALYSIS_ENTRIES, analysisKindApplies, analysisTypeInfo, entryApplies } from '../../model/project/analysis';
 import { tableTypeInfo } from '../../model/graph/chartTypes';
 import type { AnalysisKind, DataTable, Id, TableKind } from '../../model/types';
-import { ANALYSIS_ICONS, GROUP_TEST_ICONS } from '../components/icons';
+import { ANALYSIS_ICONS, KIND_ICONS } from '../components/icons';
 import { Modal } from './DialogShell';
 
 /**
  * A new analysis: which analysis, and of which table. The analyses that do not suit the table the window was opened from (`contextKind`)
- * are not listed at all; only tables of a kind the analysis applies to are offered. The three tests of groups are one entry, "Tests of
- * groups", which asks which of them (one sample, two groups, three or more groups).
+ * are not listed at all; only tables of a kind the analysis applies to are offered. Analyses that belong together (the tests of groups, the
+ * regressions ...) are one entry, a family, which asks which of them next; none is chosen for the user unless the menu already chose it
+ * (`initialKind`).
  */
-export function NewAnalysisDialog({ tables, initialTableId, contextKind, initialEntry, onCreate, onClose }: { tables: DataTable[]; initialTableId: Id; contextKind?: TableKind; initialEntry?: string; onCreate: (tableId: Id, kind: AnalysisKind) => void; onClose: () => void }) {
+export function NewAnalysisDialog({ tables, initialTableId, contextKind, initialEntry, initialKind, onCreate, onClose }: { tables: DataTable[]; initialTableId: Id; contextKind?: TableKind; initialEntry?: string; initialKind?: AnalysisKind; onCreate: (tableId: Id, kind: AnalysisKind) => void; onClose: () => void }) {
   const entries = ANALYSIS_ENTRIES.filter((e) => contextKind === undefined || entryApplies(e, contextKind));
-  // A linear regression is offered first for an XY table; otherwise descriptive statistics (a contingency analysis for a contingency table).
+  // The regressions are offered first for an XY table; otherwise descriptive statistics (the analyses of counts for a contingency table).
   const initialTable = tables.find((t) => t.id === initialTableId);
-  const first = initialTable?.kind === 'xy' ? 'regression' : initialTable?.kind === 'contingency' ? 'contingency' : initialTable?.kind === 'survival' ? 'logrank' : 'descriptive';
+  const first = initialTable?.kind === 'xy' ? 'regressions' : initialTable?.kind === 'contingency' ? 'proportions' : initialTable?.kind === 'survival' ? 'logrank' : 'descriptive';
   const [chosenEntry, setEntry] = useState<string>(initialEntry ?? first);
   const entry = entries.find((e) => e.id === chosenEntry) ?? entries.find((e) => e.id === first) ?? entries[0];
-  // Of the tests of groups none is chosen for the user: the analysis is made when one is picked (kind stays null until then).
-  const [groupKind, setGroupKind] = useState<AnalysisKind | null>(null);
-  const kind: AnalysisKind | null = entry.kinds.length > 1 ? (groupKind !== null && entry.kinds.includes(groupKind) ? groupKind : null) : entry.kinds[0];
-  // The tables that suit the chosen analysis; while the test of groups is not chosen, those that suit any of them.
-  const applicable = tables.filter((t) => (kind === null ? entry.kinds : [kind]).some((k) => analysisKindApplies(k, t.kind)));
+  // Under a family none is chosen for the user (the menu may have chosen): the analysis is made when one is picked (kind stays null until then).
+  const [groupKind, setGroupKind] = useState<AnalysisKind | null>(initialKind ?? null);
+  const family = entry.kinds.length > 1;
+  // The members of the family that suit the table the window was opened from.
+  const members = family ? entry.kinds.filter((k) => contextKind === undefined || analysisKindApplies(k, contextKind)) : entry.kinds;
+  const kind: AnalysisKind | null = family ? (groupKind !== null && members.includes(groupKind) ? groupKind : null) : entry.kinds[0];
+  // The tables that suit the chosen analysis; while none is chosen under a family, those that suit any of them.
+  const applicable = tables.filter((t) => (kind === null ? members : [kind]).some((k) => analysisKindApplies(k, t.kind)));
   const [chosen, setTableId] = useState<Id>(applicable.find((t) => t.id === initialTableId)?.id ?? applicable[0]?.id ?? '');
   // Changing the kind may leave the chosen table out (a curve fit needs an XY table): the first that suits is taken.
   const tableId = applicable.some((t) => t.id === chosen) ? chosen : (applicable[0]?.id ?? '');
-  const info = analysisTypeInfo(kind ?? entry.kinds[0]);
-  const shownKind: AnalysisKind = kind ?? entry.kinds[0];
+  const info = analysisTypeInfo(kind ?? members[0] ?? entry.kinds[0]);
+  const shownKind: AnalysisKind = kind ?? members[0] ?? entry.kinds[0];
   const roving = useRoving(entries.map(() => true), entries.findIndex((e) => e.id === entry.id), (i) => setEntry(entries[i].id), 'both');
-  const subKinds = entry.kinds.length > 1 ? entry.kinds.map((k) => ANALYSIS_TYPES.find((a) => a.kind === k)).filter((a) => a !== undefined) : [];
+  const subKinds = family ? members.map(analysisTypeInfo) : [];
   const subRoving = useRoving(subKinds.map(() => true), Math.max(0, subKinds.findIndex((a) => a.kind === kind)), (i) => setGroupKind(subKinds[i].kind), 'both');
   return (
     <Modal title="New analysis" confirmLabel="Create analysis" onConfirm={() => tableId && kind && onCreate(tableId, kind)} onClose={onClose} confirmDisabled={!tableId || kind === null}>
       <div className="choice-grid choice-list" role="radiogroup" aria-label="Analysis" {...roving.groupProps}>
         {entries.map((a, i) => (
           <Fragment key={a.id}>
-            <button className={`choice-card${entry.id === a.id ? ' selected' : ''}`} role="radio" aria-checked={entry.id === a.id} {...roving.itemProps(i)} onClick={() => setEntry(a.id)}>
-              <strong>{ANALYSIS_ICONS[a.id] && <span className="choice-icon">{ANALYSIS_ICONS[a.id]()}</span>}{a.label}</strong>
+            <button className={`choice-card with-icon${entry.id === a.id ? ' selected' : ''}`} role="radio" aria-checked={entry.id === a.id} {...roving.itemProps(i)} onClick={() => setEntry(a.id)}>
+              {ANALYSIS_ICONS[a.id] && <span className="choice-icon">{ANALYSIS_ICONS[a.id]()}</span>}
+              <strong>{a.label}</strong>
               <span className="muted">{a.description}</span>
             </button>
             {entry.id === a.id && subKinds.length > 0 && (
-              <div className="choice-sub" role="group" aria-label={`${entry.label}: which test`}>
-                <p className="muted small">Which test?</p>
+              <div className="choice-sub" role="group" aria-label={`${entry.label}: ${entry.ask}`}>
+                <p className="muted small">{entry.ask}</p>
                 <div className="choice-grid choice-list" role="radiogroup" aria-label={`${entry.label}: which`} {...subRoving.groupProps}>
                   {subKinds.map((s, j) => (
-                    <button key={s.kind} className={`choice-card${kind === s.kind ? ' selected' : ''}`} role="radio" aria-checked={kind === s.kind} {...subRoving.itemProps(j)} onClick={() => setGroupKind(s.kind)}>
-                      <strong>{GROUP_TEST_ICONS[s.kind] && <span className="choice-icon">{GROUP_TEST_ICONS[s.kind]()}</span>}{s.label}</strong>
+                    <button key={s.kind} className={`choice-card with-icon${kind === s.kind ? ' selected' : ''}`} role="radio" aria-checked={kind === s.kind} {...subRoving.itemProps(j)} onClick={() => setGroupKind(s.kind)}>
+                      {KIND_ICONS[s.kind] && <span className="choice-icon">{KIND_ICONS[s.kind]()}</span>}
+                      <strong>{s.label}</strong>
                       <span className="muted">{s.description}</span>
                     </button>
                   ))}

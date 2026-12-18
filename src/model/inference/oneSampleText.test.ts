@@ -101,11 +101,11 @@ describe('interpretation', () => {
   it('words a one-sided test, and a Wilcoxon test with its estimate and its calculation', () => {
     const less = interpretation(read(T_LESS_REPLY), LABELS);
     expect(plain(less.methods)).toMatch(/^The mean of the column was compared with the test value of 1 using a one-sided \(alternative: the mean is below 1\) one-sample t test, with 90% confidence intervals\./);
-    expect(plain(less.results[0].items[0])).toContain('the mean was not less than the test value of 1 (M = 0.75, SD = 1.789, 90% CI [-∞, 1.532])');
+    expect(plain(less.results[0].items[0])).toContain('the mean was not statistically significantly less than the test value of 1 (M = 0.75, SD = 1.789, 90% CI [-∞, 1.532])');
     const w = interpretation(read(W_REPLY), LABELS);
     expect(plain(w.methods)).toMatch(/^The location of each column was compared with the test value of 0 using a one-sided \(alternative: the location is above 0\) Wilcoxon signed-rank test, with the pseudo-median \(the Hodges-Lehmann estimator\) and its 95% confidence interval;/);
     expect(w.results[0].items.map(plain)).toEqual([
-      'Drug 1 (n = 10; 1 value equal to 0, ranked with the others, adding nothing to V (Pratt)): the location was not greater than the test value of 0 (pseudo-median = 0.7, 95% CI [-0.25, ∞]), V = 36, p = .201 (exact, conditional on the ranks), r = 0.333. Shapiro-Wilk test: normality W = 0.926, p = .408.',
+      'Drug 1 (n = 10; 1 value equal to 0, ranked with the others, adding nothing to V (Pratt)): the location was not statistically significantly greater than the test value of 0 (pseudo-median = 0.7, 95% CI [-0.25, ∞]), V = 36, p = .201 (exact, conditional on the ranks), r = 0.333. Shapiro-Wilk test: normality W = 0.926, p = .408.',
       'Drug 2 (n = 10): the location was greater than the test value of 0 (pseudo-median = 2.25, 95% CI [0.95, ∞]), V = 53.5, p = .003 (exact, conditional on the ranks), r = 0.945. Shapiro-Wilk test: normality W = 0.919, p = .351.',
     ]);
     expect(plain(w.methods)).toContain('The p-values were not adjusted for the 2 columns tested.');
@@ -158,5 +158,15 @@ describe('asterisks and the normality tests as options', () => {
     expect(resultText(text)).not.toContain('Shapiro-Wilk');
     expect(plain(text.methods)).not.toContain('Shapiro-Wilk');
     expect(resultText(interpretation(read(T_REPLY), LABELS))).not.toContain('lognormality');
+  });
+});
+
+describe('a level typed to more than one decimal', () => {
+  it('is written as typed in the report and the script (99.99% is not 100%)', async () => {
+    const { pct } = await import('./report');
+    expect(pct(0.9999)).toBe('99.99%');
+    expect(pct(0.95)).toBe('95%');
+    expect(pct(0.975)).toBe('97.5%');
+    expect(pct(0.999)).toBe('99.9%');
   });
 });

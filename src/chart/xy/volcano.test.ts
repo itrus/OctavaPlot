@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createExampleProject } from '../../model/defaults';
 import { galleryItems } from '../../model/graph/chartGallery';
+import { NO_FIT_SETTINGS } from '../../model/options/fitOptions';
 import { pLine, volcanoClass, volcanoY } from '../../model/options/volcanoOptions';
 import type { Project } from '../../model/types';
 import { addChart, addDataTable, patchVolcano, replaceTableData } from '../../state/commands';
@@ -106,5 +107,57 @@ describe('volcano plot', () => {
     expect(volcanoY({ yInput: 'p' }, 0.01)).toBeCloseTo(2, 12);
     expect(volcanoY({ yInput: 'p' }, 0)).toBeNull();
     expect(volcanoY({ yInput: 'p' }, NaN)).toBeNull();
+  });
+});
+
+describe('error bars and individual values of a volcano plot', () => {
+  const withErrors = (rows: Array<[number, number, number]>, input: 'p' | 'neglog10' = 'p'): Project => {
+    let p = addDataTable('t', 'xy', { sample: true, layout: { kind: 'xerror' } })(createExampleProject());
+    p = replaceTableData('t', { names: ['log2FC', 'p', 'error', 'X error'], titles: null, values: rows.map((r) => [r[0], r[1], r[2], null]) })(p);
+    p = addChart('c', 't', undefined, 'xyVolcano')(p);
+    return input === 'p' ? p : patchVolcano('c', { yInput: input })(p);
+  };
+  /** The vertical stem of the first error bar: where its two ends are on the page. */
+  const stemEnds = (m: ReturnType<typeof model>): [number, number] => {
+    const r = /^M[-\d.]+,([-\d.]+)V([-\d.]+)/.exec(m.series[0].errorPath);
+    return [Number(r?.[1]), Number(r?.[2])];
+  };
+
+  it('moves the ends of an error bar to -log10 p, the lower p at the top, as the point is', () => {
+    const m = model(withErrors([[2, 0.01, 0.002]]));
+    expect(m.series[0].points[0].y).toBeCloseTo(2, 9);
+    const [top, bottom] = stemEnds(m);
+    expect(top).toBeCloseTo(m.yScale(-Math.log10(0.008)), 1);
+    expect(bottom).toBeCloseTo(m.yScale(-Math.log10(0.012)), 1);
+    expect(top).toBeLessThan(bottom); // up the page is smaller
+  });
+
+  it('leaves the ends alone when the Y column is already -log10 p', () => {
+    const m = model(withErrors([[2, 3, 0.5]], 'neglog10'));
+    const [top, bottom] = stemEnds(m);
+    expect(top).toBeCloseTo(m.yScale(3.5), 1);
+    expect(bottom).toBeCloseTo(m.yScale(2.5), 1);
+  });
+
+  it('draws no bar whose end is not a p-value, and says so', () => {
+    const m = model(withErrors([[2, 0.01, 0.02]]));
+    expect(m.series[0].errorPath).toBe('');
+    expect(m.warnings.join(' ')).toMatch(/1 error bar has an end that is not a p-value/);
+  });
+});
+
+describe('a fitted line on a plot that moves the values', () => {
+  it('is not drawn on a volcano plot, and the plot says why', () => {
+    const p = setup();
+    const m = buildXyModel(chartOf(p), tableOf(p), { ...NO_FIT_SETTINGS, chosen: true });
+    expect(m.series[0].fit).toBeUndefined();
+    expect(m.warnings.join(' ')).toMatch(/fitted line is not drawn on a volcano plot/);
+  });
+  it('is not drawn on offset traces either', () => {
+    let p = addDataTable('t', 'xy', { sample: true })(createExampleProject());
+    p = addChart('c', 't', undefined, 'xyOffset')(p);
+    const m = buildXyModel(chartOf(p), tableOf(p), { ...NO_FIT_SETTINGS, chosen: true });
+    expect(m.series.every((x) => x.fit === undefined)).toBe(true);
+    expect(m.warnings.join(' ')).toMatch(/fitted line is not drawn on offset traces/);
   });
 });

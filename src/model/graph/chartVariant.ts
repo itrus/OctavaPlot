@@ -30,7 +30,11 @@ export interface ChartVariant {
    * (0 for differences; 1 for ratios, on a log axis), and no legend. The estimates and limits are the owner's: nothing is pooled or calculated.
    */
   forest?: 'difference' | 'ratio';
-  fit?: { band?: ChartFit['band'] };
+  /**
+   * An XY chart made with a regression of its table drawn on it: a line (the linear regression, the default) or a curve (the nonlinear one). The
+   * regression is the one the table has already, so that the graph draws what was fitted; only a table without one gets a new regression.
+   */
+  fit?: { band?: ChartFit['band']; kind?: 'regression' | 'nonlinear' };
 }
 
 const isXy = (chart: Chart) => chart.type === 'xyScatter' || chart.type === 'xyLine' || chart.type === 'xyLineSymbols';

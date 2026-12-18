@@ -5,7 +5,7 @@ export const ADD_COLUMN_LABEL: Record<TableKind, string> = {
   column: 'Add group',
   xy: 'Add Y series',
   grouped: 'Add group',
-  contingency: 'Add outcome',
+  contingency: 'Add group',
   survival: 'Add group',
 };
 

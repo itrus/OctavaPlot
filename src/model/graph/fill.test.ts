@@ -16,7 +16,6 @@ import { resolveStyle } from './style';
 import { patchStyle, resetStyle, setChartType } from '../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../state/serialize';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = Record<string, any>;
 
 const style = (patch: Partial<ChartStyle> = {}): ChartStyle => ({ ...DEFAULT_STYLE, ...patch });

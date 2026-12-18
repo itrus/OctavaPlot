@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { postStatsRun } from '../diagnostics/statsServer';
+import { sharedRun } from '../diagnostics/sharedRun';
 
 /**
  * The replies of R in this session, by the text of the request: asking again for the same request (the view opened
@@ -13,6 +13,22 @@ const remember = (key: string, reply: unknown) => {
   replies.set(key, reply);
   if (replies.size > MAX_REPLIES) replies.delete(replies.keys().next().value as string);
 };
+
+/**
+ * The text of a request, made once for each request object: a hook pair (useStoredRun, which files the reply, and useRRun, which asks for it)
+ * would otherwise write the same large request out twice at every render.
+ */
+const keys = new WeakMap<object, string>();
+export function requestKey(request: unknown): string | null {
+  if (request === null || request === undefined) return null;
+  if (typeof request !== 'object') return JSON.stringify(request);
+  let key = keys.get(request);
+  if (key === undefined) {
+    key = JSON.stringify(request);
+    keys.set(request, key);
+  }
+  return key;
+}
 
 /** A short pause before sending, so that several quick changes send one request. */
 const DELAY_MS = 250;
@@ -28,12 +44,13 @@ export type RRunState =
  * request before, to keep on screen meanwhile), done, or failed with the reason. `retry` asks again after a failure.
  */
 export function useRRun(request: unknown, stored?: { key: string; reply: unknown }): RRunState & { retry: () => void; recalculate: () => void; shown: unknown } {
-  const key = request === null ? null : JSON.stringify(request);
+  const key = requestKey(request);
   // The stored result is taken in once: what the view then asks again for (Recalculate) is not put back.
   const taken = useRef<unknown>(undefined);
   if (stored && taken.current !== stored) {
     taken.current = stored;
-    if (!replies.has(stored.key)) remember(stored.key, stored.reply);
+    // The file's own reply wins over one this session has for the same request (another file opened before, with another version of R): what the file records is what it shows.
+    remember(stored.key, stored.reply);
   }
   // The state belongs to the request it was made for: when the request changes, the first render already shows the right
   // thing (idle, the reply remembered, or running), not the reply of the request before.
@@ -48,10 +65,14 @@ export function useRRun(request: unknown, stored?: { key: string; reply: unknown
   useEffect(() => {
     if (key === null || replies.has(key)) return;
     setHeld({ key, run: { status: 'running', previous: last.current } });
-    const controller = new AbortController();
+    let cancelled = false;
+    let leave: (() => void) | undefined;
     const timer = setTimeout(() => {
-      void postStatsRun(JSON.parse(key) as unknown, controller.signal).then((answer) => {
-        if (controller.signal.aborted) return;
+      // The same request may already be on its way for another view (a graph and its export page, a layout probe): it is joined, not sent again.
+      const joined = sharedRun(key);
+      leave = joined.leave;
+      void joined.answer.then((answer) => {
+        if (cancelled) return;
         if (answer.ok) {
           remember(key, answer.reply);
           setHeld({ key, run: { status: 'done', reply: answer.reply } });
@@ -59,8 +80,9 @@ export function useRRun(request: unknown, stored?: { key: string; reply: unknown
       });
     }, DELAY_MS);
     return () => {
+      cancelled = true;
       clearTimeout(timer);
-      controller.abort();
+      leave?.();
     };
   }, [key, round]);
 

@@ -100,6 +100,9 @@ input[type='color'] { width: 38px; height: 22px; padding: 0 1px; border: 1px sol
 .menu-item { display: flex; align-items: center; gap: 8px; text-align: left; border: 0; background: transparent; padding: 4px 8px; border-radius: 3px; }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--accent-soft); }
 .menu-mark { width: 16px; flex: none; display: inline-flex; justify-content: center; align-items: center; }
+/* The icons of the analyses are larger: they are how the families and the analyses are told apart at a glance. */
+.menu-mark.menu-mark-large { width: 24px; }
+.menu-mark-large svg { width: 22px; height: 22px; stroke-width: 1.25; }
 .menu-label { flex: 1; }
 .menu-shortcut { color: var(--muted); margin-left: 24px; }
 .menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
@@ -160,7 +163,6 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 }
 .toolbar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
 .toolbar-info { margin-left: auto; color: var(--muted); font-size: 11.5px; }
-.inline-label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 
 /* ------------------------------------------------------------ data table */
 .table-view, .graph-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -233,15 +235,6 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .result-options { flex: none; margin-bottom: 4px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 .result-text { margin: 14px; max-width: 900px; }
 .test-code.result-text { max-width: none; }
-/* The summary over the sheet of results: what was analysed, the conclusion in plain words, the conditions (a mark, then the sentence). */
-.result-summary { margin: 10px 14px 12px; padding: 10px 14px; max-width: 900px; background: #fff; border: 1px solid var(--border-soft); border-left: 3px solid var(--accent); border-radius: 3px; font-size: 13px; line-height: 1.5; user-select: text; }
-.result-summary p { margin: 0 0 6px; }
-.result-analysed { color: var(--muted); }
-.result-checks { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.result-checks li { display: flex; gap: 8px; align-items: baseline; }
-.check-mark { flex: none; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; color: #fff; }
-.check-ok .check-mark { background: #2e7d32; }
-.check-warn .check-mark { background: #9a5b00; }
 .test-notes { margin: 8px 14px 0; padding-left: 18px; max-width: 900px; color: var(--muted); font-size: 12px; }
 /* The Interpretation tab: results, methods and references in a reading size. */
 .interpretation { max-width: 860px; }
@@ -902,6 +895,11 @@ button.browser-badge:hover:not(:disabled) { background: color-mix(in srgb, curre
 .result-recalculate { flex: none; margin-bottom: 4px; white-space: nowrap; }
 .result-graph { flex: none; margin-bottom: 4px; white-space: nowrap; }
 
-.choice-icon { display: inline-flex; vertical-align: -3px; margin-right: 6px; }
+/* A card with an icon: the icon at the left, spanning the label and the description. */
+.choice-card.with-icon { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: center; }
+.choice-card.with-icon .choice-icon { grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: center; }
+.choice-card.with-icon .choice-icon svg { width: 32px; height: 32px; stroke-width: 1.1; margin: 0; }
 .choice-sub { margin: 0 0 6px 22px; }
 .choice-sub .choice-card { padding-top: 6px; padding-bottom: 6px; }
+.choice-sub .choice-card.with-icon { grid-template-columns: 26px minmax(0, 1fr); }
+.choice-sub .choice-card.with-icon .choice-icon svg { width: 26px; height: 26px; }

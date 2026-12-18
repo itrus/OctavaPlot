@@ -75,7 +75,7 @@ export function notesOf(g: GroupResult): string[] {
 
 /** How the centre compared with the test value, in words: significant or not (the adjusted p-value when there is one). */
 const relationWords = (sides: 'two' | 'less' | 'greater', significant: boolean) =>
-  sides === 'two' ? (significant ? 'different from' : 'not statistically significantly different from') : sides === 'less' ? (significant ? 'less than' : 'not less than') : significant ? 'greater than' : 'not greater than';
+  sides === 'two' ? (significant ? 'different from' : 'not statistically significantly different from') : sides === 'less' ? (significant ? 'less than' : 'not statistically significantly less than') : significant ? 'greater than' : 'not statistically significantly greater than';
 
 /**
  * The interpretation of a one-sample test. Results: a heading and an item for each column, in the style of a report

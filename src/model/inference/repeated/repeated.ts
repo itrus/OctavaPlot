@@ -77,7 +77,8 @@ export function repeatedInput(table: DataTable, procedure: RepeatedProcedure = '
   }
   const kept: number[] = [];
   for (let i = 0; i < rows; i += 1) if (used.every((c) => (c.cells[i] ?? null) !== null)) kept.push(i);
-  const incomplete = started.filter((s, i) => s && !kept.includes(i)).length;
+  const complete = new Set(kept);   // a set: `kept.includes` for every row made this scan quadratic
+  const incomplete = started.filter((s, i) => s && !complete.has(i)).length;
   if (incomplete > 0) notes.push(`${incomplete} ${incomplete === 1 ? 'subject' : 'subjects'} with an empty or excluded value under some condition ${incomplete === 1 ? 'was' : 'were'} left out.`);
   if (kept.length < 2) return refused('At least 2 subjects need a value under every condition.', notes);
   return { conditions: used.map((c) => ({ id: c.id, label: c.label, values: kept.map((i) => c.cells[i] as number) })), subjects: kept.length, notes, refusal: null };

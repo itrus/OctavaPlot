@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { typedNumber } from '../../util/typedNumber';
 
 /** A confidence level as typed in percent ("95", "97,5", "99.9 %"): a fraction above 0 and below 1, or null. */
 export const parseLevel = (text: string): number | null => {
-  const v = Number(text.trim().replace(',', '.').replace(/\s*%$/, ''));
-  const level = Math.round(v * 1e6) / 1e8;
-  return text.trim() !== '' && Number.isFinite(v) && level > 0 && level < 1 ? level : null;
+  const v = typedNumber(text.replace(/\s*%$/, ''));
+  const level = v === null ? NaN : Math.round(v * 1e6) / 1e8;
+  return level > 0 && level < 1 ? level : null;
 };
 
 /** The level of an analysis in percent, as typed: 0.95 → "95". */

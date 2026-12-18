@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createColumnTable, createSurvivalTable, createXyTable } from '../defaults';
-import { resolveFit } from '../options/fitOptions';
+import { createChart, createColumnTable, createSurvivalTable, createXyTable } from '../defaults';
+import { chartsWithoutFit, resolveFit } from '../options/fitOptions';
 import type { Analysis, DataTable, Project, ReplicateLayout } from '../types';
 import { recordedReply } from '../../testing/lmFit';
 import { regressionInput, regressionKey, regressionRequest } from './regression';
@@ -127,5 +127,23 @@ describe('resolveFit', () => {
     expect(resolveFit({ ...chartFit, analysisId: null }, project(analysis()), T.id).chosen).toBe(false);
     expect(resolveFit(chartFit, project(analysis()), 'other').chosen).toBe(false);
     expect(resolveFit(chartFit, project({ ...analysis(), kind: 'descriptive' }), T.id).chosen).toBe(false);
+  });
+});
+
+describe('chartsWithoutFit', () => {
+  const analysis = (result?: Analysis['result']): Analysis => ({ id: 'a', name: 'A', kind: 'regression', dataTableId: T.id, level: 0.95, ...(result ? { result } : {}) });
+  const chart = { ...createChart(T.id, undefined, 'xyScatter'), fit: { analysisId: 'a', band: 'confidence' as const, extend: false, showParameters: false } };
+  const project = (a: Analysis, t: DataTable = T): Pick<Project, 'analyses' | 'dataTables'> => ({ analyses: [a], dataTables: [t] });
+  it('lists a graph whose line has no result that answers the data as they are, and not one that has it', () => {
+    const key = regressionKey(T, 0.95)!;
+    expect(chartsWithoutFit(project(analysis({ key, reply: recordedReply(T) })), [chart])).toEqual([]);
+    expect(chartsWithoutFit(project(analysis()), [chart])).toEqual([chart]);
+    // The data are edited after R answered: the stored reply is for the old values.
+    const edited = table([[1, 2, 3, 4, 5], [2, 4, 6, 8, 99], []]);
+    expect(chartsWithoutFit(project(analysis({ key, reply: recordedReply(T) }), { ...edited, id: T.id }), [chart])).toEqual([chart]);
+  });
+  it('does not list a graph with no line chosen, or one of a kind that draws none', () => {
+    expect(chartsWithoutFit(project(analysis()), [{ ...chart, fit: { ...chart.fit, analysisId: null } }])).toEqual([]);
+    expect(chartsWithoutFit(project(analysis()), [{ ...chart, type: 'xyOffset' }, { ...chart, type: 'xyVolcano' }])).toEqual([]);
   });
 });

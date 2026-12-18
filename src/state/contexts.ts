@@ -16,6 +16,8 @@ interface AppApi {
   /** Files a change that is no undo step (the result of R for an analysis). */
   attach: (command: Command) => void;
   undo: () => void;
+  /** Takes back an analysis that was just made and never given its settings (the Options window was cancelled): only that, never another edit. */
+  cancelNewAnalysis: (id: string) => void;
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -75,7 +77,7 @@ function appContext<T>(name: string) {
 
 export const [ProjectContext, useProject] = appContext<Pick<AppApi, 'project' | 'replaceProject' | 'newProject' | 'hasUnsavedChanges' | 'markSaved'>>('useProject');
 export const [CommandsContext, useCommands] = appContext<Pick<AppApi, 'run' | 'attach' | 'setStatus'>>('useCommands');
-export const [HistoryContext, useHistory] = appContext<Pick<AppApi, 'undo' | 'redo' | 'canUndo' | 'canRedo'>>('useHistory');
+export const [HistoryContext, useHistory] = appContext<Pick<AppApi, 'undo' | 'redo' | 'cancelNewAnalysis' | 'canUndo' | 'canRedo'>>('useHistory');
 export const [SelectionContext, useSelection] = appContext<Pick<AppApi, 'selection' | 'setSelection'>>('useSelection');
 export const [NavigationContext, useNavigation] = appContext<Pick<AppApi, 'view' | 'setView' | 'inspectorNav' | 'navigateInspector'>>('useNavigation');
 export const [StatusContext, useStatus] = appContext<Pick<AppApi, 'status'>>('useStatus');

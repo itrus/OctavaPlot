@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { regressionInput, regressionRequest } from '../../model/inference/regression';
+import { regressionInput, regressionRequest, regressionTestOf } from '../../model/inference/regression';
 import { analysesOf } from '../../model/project/analysis';
 import { useProject } from '../../state/AppContext';
 import { useStoredRun } from './useStoredRun';
@@ -15,7 +15,8 @@ export function useRegressionRun(analysisId: string | null | undefined, onTableI
   const analysis = found && (onTableId === undefined || found.dataTableId === onTableId) ? found : undefined;
   const table = analysis ? project.dataTables.find((t) => t.id === analysis.dataTableId) : undefined;
   const input = useMemo(() => (table ? regressionInput(table) : null), [table]);
-  const request = useMemo(() => (input && analysis ? regressionRequest(analysis.level, input) : null), [input, analysis?.level]);
+  const origin = analysis ? regressionTestOf(analysis).origin : false;
+  const request = useMemo(() => (input && analysis ? regressionRequest(analysis.level, input, { origin }) : null), [input, analysis?.level, origin]);
   const run = useStoredRun(analysis, request);
   return { analysis, table, input, request, run };
 }

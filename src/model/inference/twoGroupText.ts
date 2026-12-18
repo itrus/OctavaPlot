@@ -121,7 +121,7 @@ export function twoGroupNotes(g: ComparisonResult): string[] {
 const relationWords = (sides: TestSides, significant: boolean, plural: string, singular: string) =>
   sides === 'two'
     ? significant ? `the ${plural} differed` : `the ${plural} did not differ statistically significantly`
-    : `the ${singular} of the first group was ${significant ? '' : 'not '}${sides === 'less' ? 'less' : 'greater'} than that of the second`;
+    : `the ${singular} of the first group was ${significant ? '' : 'not statistically significantly '}${sides === 'less' ? 'less' : 'greater'} than that of the second`;
 
 const sidesWords = (sides: TestSides) => sidesPhrase(sides, 'the first group', 'the second');
 

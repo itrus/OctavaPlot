@@ -1,6 +1,7 @@
 import type { Analysis, DataTable, LogisticTest } from '../../types';
 import { regressionInput, type RegressionInput } from '../regression';
 import { STATS_PROTOCOL } from '../rReply';
+import { typedOptional } from '../../../util/typedNumber';
 
 /**
  * The input of a simple logistic regression of an XY table, and the request sent to R (protocol 1, procedure "logistic"): the pairs are those of
@@ -32,9 +33,4 @@ export function logisticRequest(test: LogisticTest, level: number, input: Regres
 export type LogisticRequest = NonNullable<ReturnType<typeof logisticRequest>>;
 
 /** A percent above 0 and below 100 as typed ("90", "97,5"): undefined when empty, null when it is not one. Used by the windows of the logistic and nonlinear regressions. */
-export function parsePercent(text: string): number | undefined | null {
-  const t = text.trim().replace(',', '.');
-  if (t === '') return undefined;
-  const v = Number(t);
-  return Number.isFinite(v) && v > 0 && v < 100 ? v : null;
-}
+export const parsePercent = (text: string): number | undefined | null => typedOptional(text, (v) => v > 0 && v < 100);

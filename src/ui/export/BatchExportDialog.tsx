@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { planBatch, type BatchFormat, type BatchPlan } from '../../chart/export/batchExport';
+import { chartsWithoutFit } from '../../model/options/fitOptions';
 import type { Id, Project } from '../../model/types';
 import { usePreferences } from '../../state/AppContext';
 import { Field, SubHeading } from '../inspector/common/controls';
@@ -34,6 +35,8 @@ export function BatchExportDialog({ project, ids, state, onExport, onClose }: Pr
   const format: BatchFormat = settings.exportFormat;
   const plan = useMemo(() => planBatch(project, ids, format, settings.timestampExports, undefined, settings.exportDpi), [project, ids, format, settings.timestampExports, settings.exportDpi]);
   const busy = isBusy(state);
+  // A graph that asks for a fitted line the project has no current result for is written without it: said here, not left out in silence.
+  const unfitted = useMemo(() => chartsWithoutFit(project, project.charts.filter((c) => ids.includes(c.id))), [project, ids]);
   const reason = plan.tooBig.length > 0 ? `More than the browser can make: ${plan.tooBig.join('; ')}. Make those graphs smaller, or choose SVG.` : plan.items.length === 0 ? 'There is no graph to export.' : null;
 
   return (
@@ -64,6 +67,7 @@ export function BatchExportDialog({ project, ids, state, onExport, onClose }: Pr
         ))}
       </ul>
       {plan.skipped.length > 0 && <div className="warnings" role="alert">⚠ Left out, because their data table is missing: {plan.skipped.join(', ')}.</div>}
+      {unfitted.length > 0 && <div className="warnings" role="alert">⚠ The fitted line of {unfitted.map((c) => c.name).join(', ')} will not be in the file: R has no result for the data as they are now. Open {unfitted.length === 1 ? 'that graph' : 'those graphs'}, wait for the line, then export.</div>}
       {reason && <div className="warnings" role="alert">⚠ {reason}</div>}
       {state.phase === 'failed' && state.error && <div className="warnings" role="alert">⚠ {state.error}</div>}
       <div className="muted small" role="status">{busy ? exportStatusText(state) : ''}</div>

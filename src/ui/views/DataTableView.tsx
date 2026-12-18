@@ -1,5 +1,5 @@
 import { memo, useCallback, type CSSProperties, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { isCommitEnter } from '../components/appShortcuts';
+import { isCommitEnter, shortcutOf } from '../components/appShortcuts';
 import type { DataTable, DecimalSeparator, TableKind } from '../../model/types';
 import { useCommands, useNavigation, usePreferences, useProject, useTableViewport } from '../../state/AppContext';
 import { rowTitleAt, sanitizeRowTitle } from '../../model/table/rows';
@@ -207,7 +207,7 @@ const KIND_TEXT: Record<TableKind, { label: string; noun: string; leadName: stri
   column: { label: 'Column table', noun: 'groups', leadName: 'Group name', columnName: 'Group name', hint: '', tags: null },
   xy: { label: 'XY table', noun: 'Y series', leadName: 'X column name', columnName: 'Series name', hint: 'First column = X (numbers), every other column is a Y series. ', tags: { lead: ['X', 'The X values'], rest: ['Y', 'A Y series'] } },
   grouped: { label: 'Grouped table', noun: 'groups', leadName: 'Group name', columnName: 'Group name', hint: 'Each row is a category: type its name in the Row title column. Each group of columns is a series. ', tags: null },
-  contingency: { label: 'Contingency table', noun: 'outcomes', leadName: 'Outcome name', columnName: 'Outcome name', hint: 'Each row is a category (its name in the Row title column); each column is a whole, such as one pie; the cells are counts. ', tags: null },
+  contingency: { label: 'Contingency table', noun: 'groups', leadName: 'Group name', columnName: 'Group name', hint: 'Each row is an outcome (its name in the Row title column, for example Cured); each column is a group of subjects (the whole, such as one pie); the cells are counts. ', tags: null },
   survival: { label: 'Survival table', noun: 'groups', leadName: 'Time column name', columnName: 'Group name', hint: 'One row per subject: the time in the first column, then 1 (event) or 0 (censored) in the column of the subject\'s group. ', tags: { lead: ['T', 'The time of each subject'], rest: ['G', 'A group: 1 = event, 0 = censored'] } },
 };
 
@@ -334,7 +334,7 @@ export function DataTableView({ table }: { table: DataTable }) {
   const focusGrid = () => scrollerRef.current?.focus({ preventScroll: true });
 
   // ---- editing
-  const finishEdit = (mode: 'enter' | 'tab' | 'shift-tab' | 'shift-enter' | 'blur') => {
+  const finishEdit = (mode: 'enter' | 'tab' | 'shift-tab' | 'shift-enter' | 'blur' | 'shortcut') => {
     const ed = editRef.current;
     if (!ed) return;
     if (ed.col < 0) {
@@ -384,7 +384,8 @@ export function DataTableView({ table }: { table: DataTable }) {
         run('Edit cell', setCells(table.id, [{ row: ed.row, col: ed.col, value: parsed.value }]));
       }
     }
-    if (mode !== 'blur') {
+    if (mode === 'shortcut') focusGrid(); // an app shortcut (Save…) commits the cell and stays on it
+    else if (mode !== 'blur') {
       focusGrid();
       if (mode === 'enter') moveTo(ed.row + 1, ed.col, false);
       else if (mode === 'shift-enter') moveTo(ed.row - 1, ed.col, false);
@@ -399,9 +400,22 @@ export function DataTableView({ table }: { table: DataTable }) {
   };
 
   const onEditKeyImpl = (e: KeyboardEvent<HTMLInputElement>) => {
-    e.stopPropagation();
     // Enter or Tab while an IME composition is open belongs to the IME.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      e.stopPropagation();
+      return;
+    }
+    // Ctrl/Cmd+S (and the other app shortcuts that work in a text field) must see the typed value: commit the cell first, then let the key
+    // through. A value that is not valid stays in the editor with its message, and nothing is saved from under it.
+    if (shortcutOf(e.nativeEvent, true)) {
+      finishEdit('shortcut');
+      if (editRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
+    e.stopPropagation();
     if (e.key === 'Enter') {
       e.preventDefault();
       finishEdit(e.shiftKey ? 'shift-enter' : 'enter');

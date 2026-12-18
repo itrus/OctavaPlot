@@ -79,17 +79,21 @@ function encodeTable(t: DataTable, referenced: ReadonlySet<string>, inline: Inli
   return { ...head, ...(rows.length > 0 ? { rows } : {}), groups };
 }
 
-/** The text of each table as written, kept for as long as the table object is the same one: an autosave then encodes only what changed. */
-const tableTexts = new WeakMap<DataTable, { text: string; asked: Asked }>();
+/**
+ * The text of each table as last written, kept while the table is the same object: an autosave then encodes only what changed. Only the latest text of each
+ * table (by its ID) is kept, and a table that is no longer in the project is let go: a text for every version in the undo history (up to 200 steps)
+ * held about 40 MB after 30 edits of a table of 10,000 rows by four columns. Going back with Undo encodes that version again.
+ */
+const tableTexts = new Map<string, { table: DataTable; text: string; asked: Asked }>();
 
 /** The text of one table (indented as a top-level value), from the cache when the answers of the referenced set are the same. */
 function tableText(t: DataTable, referenced: ReadonlySet<string>): string {
-  const known = tableTexts.get(t);
-  if (known && known.asked.every(([id, used]) => referenced.has(id) === used)) return known.text;
+  const known = tableTexts.get(t.id);
+  if (known && known.table === t && known.asked.every(([id, used]) => referenced.has(id) === used)) return known.text;
   const inline = new InlineEntries();
   const asked: Asked = [];
   const text = inline.restore(JSON.stringify(encodeTable(t, referenced, inline, asked), null, 2));
-  tableTexts.set(t, { text, asked });
+  tableTexts.set(t.id, { table: t, text, asked });
   return text;
 }
 
@@ -101,6 +105,9 @@ export function writeProject(project: Project, envelope: { format: string; versi
   // Each table stands in the pretty printer as a placeholder text, replaced by its own text at the indent where the placeholder stands.
   const mark = `@table${Math.random().toString(36).slice(2, 12)}:`;
   const text = JSON.stringify({ ...envelope, project: { ...project, dataTables: dataTables.map((_, i) => `${mark}${i}`) } }, null, 2);
+  // The texts of tables that are gone (another project was opened, a table deleted) are not kept.
+  const present = new Set(dataTables.map((t) => t.id));
+  for (const id of tableTexts.keys()) if (!present.has(id)) tableTexts.delete(id);
   const pattern = new RegExp(`^( *)"${mark}(\\d+)"`, 'gm');
   return text.replace(pattern, (_m, indent: string, i: string) => {
     const lines = tableText(dataTables[Number(i)], referenced).split('\n');
@@ -288,3 +295,6 @@ export const str = (v: unknown, path: string): string => (typeof v === 'string' 
 const num = (v: unknown, path: string): number => (typeof v === 'number' && Number.isFinite(v) ? v : fail(path, 'must be a finite number'));
 export const arr = (v: unknown, path: string): unknown[] => (Array.isArray(v) ? v : fail(path, 'must be an array'));
 export const obj = (v: unknown, path: string): Obj => (isObj(v) ? v : fail(path, 'must be an object'));
+
+/** How many table texts are kept (for the tests of the cache). */
+export const tableTextCacheSize = (): number => tableTexts.size;

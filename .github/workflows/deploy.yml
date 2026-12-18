@@ -35,6 +35,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Checked once: both builds below are of this source and do not check the types again.
+      - name: Type check
+        run: npm run typecheck
+
       - name: Test
         run: npm test
 
@@ -48,7 +52,7 @@ jobs:
           chmod 644 ~/.ssh/known_hosts
 
       - name: Build for VPS
-        run: npm run build -- --base=/
+        run: npm run bundle -- --base=/
 
       - name: Upload dist/ to VPS
         run: |
@@ -59,8 +63,25 @@ jobs:
           rsync -avz -e "ssh -i ~/.ssh/id_ed25519 -p ${{ secrets.VPS_PORT }}" scripts/plumber2.R "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/octava-stats/"
           ssh -i ~/.ssh/id_ed25519 -p "${{ secrets.VPS_PORT }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "sudo systemctl restart octava-stats"
 
+      # The R service is asked after its restart: ready (/health), and a small calculation answered. The address is the repository variable
+      # R_CHECK_URL (the public address of the R API, without a trailing slash, for example https://example.org/api/stats); without it the check is skipped.
+      - name: Check the R API after the restart
+        if: ${{ vars.R_CHECK_URL != '' }}
+        env:
+          R_CHECK_URL: ${{ vars.R_CHECK_URL }}
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS "$R_CHECK_URL/health" && break
+            sleep 2
+          done
+          curl -fsS "$R_CHECK_URL/health"
+          answer=$(curl -fsS -X POST -H 'content-type: application/json' --data '{"protocol":1,"procedure":"one_sample_t","options":{"mu":0,"sides":"two","level":0.95,"adjust":"none","normality":false,"lognormality":false},"input":{"design":"one-sample","groups":[{"id":"a","values":[0.7,-1.6,-0.2,-1.2,-0.1,3.4,3.7,0.8,0,2]}]}}' "$R_CHECK_URL/v1/run")
+          echo "$answer" | head -c 300
+          # t = 1.3257 for these values (the sleep data of R): a different answer means the server calculates something else than the tests were written for.
+          echo "$answer" | grep -q '"value":1.3257'
+
       - name: Build for GitHub Pages
-        run: npm run build -- --base=/OctavaPlot/
+        run: npm run bundle -- --base=/OctavaPlot/
 
       - uses: actions/configure-pages@v6
 

@@ -1,5 +1,6 @@
 import type { CorrelationMethod, Id, PAdjust, TestSides } from '../types';
 import { ESTIMATION_SEED_DEFAULT } from './estimation/estimationReply';
+import { levelPercent } from './report';
 import { PROCEDURE_INFO, SIDES_INFO, type OneSampleRequest } from './oneSample';
 import { twoGroupHeading, type TwoGroupRequest } from './twoGroup';
 import { multiGroupHeading, type MultiGroupRequest } from './multiGroup';
@@ -58,10 +59,11 @@ export function oneSampleRScript(request: OneSampleRequest, labels: Record<Id, s
   const info = PROCEDURE_INFO[procedure];
   const alternative = rString(SIDES_INFO[options.sides].r);
   const groups = request.input.groups;
-  const pct = Math.round(options.level * 1000) / 10;
+  const pct = levelPercent(options.level);
   const t = procedure === 'one_sample_t';
+  const sign = procedure === 'sign_test';
   const lines = [
-    `# OctavaPlot: ${t ? 'one-sample t test' : 'Wilcoxon signed-rank test'} of each column of ${rString(tableName)}, with rstatix.`,
+    `# OctavaPlot: ${t ? 'one-sample t test' : sign ? 'sign test' : 'Wilcoxon signed-rank test'} of each column of ${rString(tableName)}, with rstatix.`,
     `# Test value ${options.mu}; ${SIDES_INFO[options.sides].label.toLowerCase()}; ${pct}% confidence; ${options.adjust !== 'none' ? `p-values adjusted by ${ADJUST_INFO[options.adjust].short}'s method` : 'p-values not adjusted'}.`,
     '# Empty and excluded cells are left out.',
     ...note,
@@ -75,12 +77,14 @@ export function oneSampleRScript(request: OneSampleRequest, labels: Record<Id, s
     '',
     t
       ? `# The t test of each column (with at least 2 values), with Cohen's d = (mean - mu) / SD and its magnitude.`
-      : '# The Wilcoxon test of each column, with the pseudo-median (Hodges-Lehmann) and its interval.',
+      : sign
+        ? '# The sign test of each column (an exact binomial test of how many values are above and below the test value, those equal to it left out), with the median and its interval.'
+        : '# The Wilcoxon test of each column, with the pseudo-median (Hodges-Lehmann) and its interval.',
     `tests <- data |> dplyr::filter(${t ? 'dplyr::n() >= 2' : `any(value != ${rNumber(options.mu)})`}, .by = column) |> dplyr::group_by(column) |>`,
     `  ${info.rstatix}(value ~ 1, mu = ${rNumber(options.mu)}, alternative = ${alternative}, conf.level = ${rNumber(options.level)}, detailed = TRUE${t ? ', effect.size = TRUE' : ''})`,
     ...(options.adjust !== 'none' ? [`tests <- adjust_pvalue(tests, method = "${R_ADJUST[options.adjust]}")  # ${ADJUST_INFO[options.adjust].short}'s adjustment over the columns tested`] : []),
     'print(as.data.frame(tests))',
-    ...(t
+    ...(t || sign
       ? []
       : [
           '',
@@ -120,7 +124,7 @@ export function twoGroupRScript(request: TwoGroupRequest, labels: Record<Id, str
   const t = procedure === 'two_sample_t';
   const paired = options.paired;
   const alternative = rString(SIDES_INFO[options.sides].r);
-  const pct = Math.round(options.level * 1000) / 10;
+  const pct = levelPercent(options.level);
   const name = (id: string) => names[id] ?? id;
   const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
   const comps = request.input.comparisons;
@@ -168,6 +172,12 @@ export function twoGroupRScript(request: TwoGroupRequest, labels: Record<Id, str
           `  j <- ${options.hedges ? '1 - 3 / (4 * (length(cmp$a) + length(cmp$b) - 2) - 1)' : '1'}`,
           '  ci <- d_interval(effect$effsize / j, if (equal) "student" else "welch", length(cmp$a), length(cmp$b), ' + rNumber(options.level) + ') * j',
           '  cbind(as.data.frame(test), levene.F = levene$statistic, levene.p = levene$p, effsize = effect$effsize, effsize.conf.low = ci[1], effsize.conf.high = ci[2], magnitude = effect$magnitude)',
+        ]
+    : procedure === 'paired_sign_test'
+      ? [
+          // The server's call: the two groups of the stacked data are the pairs, in order (sign_test has no paired argument).
+          `  test <- sign_test(data, value ~ group, alternative = ${alternative}, conf.level = ${rNumber(options.level)}, detailed = TRUE)`,
+          '  as.data.frame(test)',
         ]
     : [
         `  test <- ${call('wilcox_test', `alternative = ${alternative}, conf.level = ${rNumber(options.level)}, detailed = TRUE`)}`,
@@ -258,7 +268,7 @@ export function multiGroupRScript(request: MultiGroupRequest, labels: Record<Id,
 function multiGroupFamilyScript(request: MultiGroupRequest, groups: ReadonlyArray<{ id: Id; values: number[] }>, labels: Record<Id, string>, tableName: string): string {
   const { names, note } = scriptNames(groups.map((g) => g.id), labels);
   const { procedure, options } = request;
-  const pct = Math.round(options.level * 1000) / 10;
+  const pct = levelPercent(options.level);
   const anova = procedure === 'anova';
   const variances = options.variances ?? 'classic';
   const welch = anova && variances === 'welch';
@@ -324,7 +334,7 @@ export function correlationRScript(request: CorrelationRequest, labels: Record<I
   const method = options.method;
   const alternative = rString(SIDES_INFO[options.sides].r);
   const level = rNumber(options.level);
-  const pct = Math.round(options.level * 1000) / 10;
+  const pct = levelPercent(options.level);
   const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
   const lines = [
     `# OctavaPlot: ${correlationHeading(method)} of ${rString(xLabel)} with each series of ${rString(tableName)}, with rstatix.`,
@@ -374,7 +384,7 @@ function correlationMatrixRScript(variables: Array<{ id: string; values: Array<n
   const method = options.method;
   const alternative = rString(SIDES_INFO[options.sides].r);
   const level = rNumber(options.level);
-  const pct = Math.round(options.level * 1000) / 10;
+  const pct = levelPercent(options.level);
   const cell = (v: number | null) => (v === null ? 'NA' : rNumber(v));
   const lines = [
     `# OctavaPlot: ${correlationHeading(method as CorrelationMethod)} matrix of the ${variables.length} variables of ${rString(tableName)}, with rstatix.`,
@@ -426,7 +436,7 @@ export function contingencyRScript(request: ContingencyRequest, labels: Record<I
   const { names, note } = scriptNames(groups.map((g) => g.id), labels);
   const { level } = request.options;
   const interval = request.options.interval ?? 'clopper_pearson';
-  const pct = Math.round(level * 1000) / 10;
+  const pct = levelPercent(level);
   const lvl = rNumber(level);
   const call: Record<typeof interval, string> = {
     clopper_pearson: `binom.test(x, n, conf.level = ${lvl})`,
@@ -477,7 +487,7 @@ export function comparisonRScript(request: ContingencyRequest, labels: Record<Id
   const [a, b] = countGroups(request);
   const { names, note } = scriptNames([a.id, b.id], labels);
   const level = rNumber(request.options.level);
-  const pct = Math.round(request.options.level * 1000) / 10;
+  const pct = levelPercent(request.options.level);
   const chisq = request.options.test === 'chisq';
   const lines = [
     `# OctavaPlot: ${rString(names[a.id])} against ${rString(names[b.id])} in ${rString(tableName)} as a 2 x 2 table, base R.`,
@@ -673,29 +683,32 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
   const series = request.input.series;
   const { names, note } = scriptNames(series.map((s) => s.id), labels);
   const level = rNumber(request.options.level);
-  const pct = Math.round(request.options.level * 1000) / 10;
+  const pct = levelPercent(request.options.level);
   const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
+  const origin = 'origin' in request.options && request.options.origin === true;
   return [
-    `# OctavaPlot: linear regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm).`,
-    `# Y = Intercept + Slope * X, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).`,
+    `# OctavaPlot: linear regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm${origin ? ', through the origin' : ''}).`,
+    `# ${origin ? 'Y = Slope * X (the intercept is 0)' : 'Y = Intercept + Slope * X'}, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).`,
     ...note,
     '',
     'series <- list(',
     ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
     ')',
     '',
-    '# A series the server cannot fit is skipped here too: fewer than 3 points, or every x the same.',
-    'usable <- function(d) nrow(d) >= 3 && length(unique(d$x)) > 1',
+    origin
+      ? '# A series the server cannot fit is skipped here too: fewer than 2 points, or every x equal to 0.'
+      : '# A series the server cannot fit is skipped here too: fewer than 3 points, or every x the same.',
+    origin ? 'usable <- function(d) nrow(d) >= 2 && any(d$x != 0)' : 'usable <- function(d) nrow(d) >= 3 && length(unique(d$x)) > 1',
     '',
     'for (name in names(series)) {',
     '  d <- series[[name]]',
     '  cat("\\n#", name, "\\n")',
-    '  if (!usable(d)) { cat("no line: fewer than 3 points, or every x the same\\n"); next }',
-    '  fit <- lm(y ~ x, data = d)',
+    origin ? '  if (!usable(d)) { cat("no line: fewer than 2 points, or every x equal to 0\\n"); next }' : '  if (!usable(d)) { cat("no line: fewer than 3 points, or every x the same\\n"); next }',
+    origin ? '  fit <- lm(y ~ 0 + x, data = d)' : '  fit <- lm(y ~ x, data = d)',
     '  print(summary(fit))                         # the coefficients with their t tests, R squared, the residual standard error',
     `  print(confint(fit, level = ${level}))         # the confidence intervals of the coefficients`,
     '  print(anova(fit))                           # the analysis of variance table (F tests the slope)',
-    '  grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 101))',
+    origin ? '  grid <- data.frame(x = seq(min(d$x, 0), max(d$x, 0), length.out = 101))   # the line is drawn from the origin' : '  grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 101))',
     `  band <- predict(fit, grid, interval = "confidence", level = ${level})    # where the line itself lies`,
     `  new <- predict(fit, grid, interval = "prediction", level = ${level})     # where new values lie`,
     '  print(head(cbind(grid, band, new), 3))',
@@ -722,10 +735,16 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     'x <- second - first',
     `level <- ${levelText}`,
     'B <- 5000',
+    '# The means of B resamples, a batch at a time (the same draws as one large sample() call, without a matrix of every value of every resample).',
+    'boot_means <- function(x, B, batch_values = 1e6) {',
+    '  n <- length(x); per <- max(1L, as.integer(batch_values %/% n)); out <- numeric(B); done <- 0L',
+    '  while (done < B) { b <- min(per, B - done); out[done + seq_len(b)] <- colMeans(matrix(sample(x, n * b, replace = TRUE), nrow = n)); done <- done + b }',
+    '  out',
+    '}',
     'n <- length(x)',
     'estimate <- mean(x)',
     `set.seed(${seed})`,
-    'boot <- colMeans(matrix(sample(x, n * B, replace = TRUE), nrow = n))',
+    'boot <- boot_means(x, B)',
     'z0 <- qnorm(mean(boot < estimate))                         # the bias correction',
     'jack <- (sum(x) - x) / (n - 1)                             # the mean without each pair (jackknife)',
     'dev <- mean(jack) - jack',
@@ -748,12 +767,18 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     ...(ranked ? ['groups <- lapply(groups, function(x) sign(x - mu) * rank(abs(x - mu)))   # the signed ranks', 'mu <- 0'] : []),
     `level <- ${levelText}`,
     'B <- 5000',
+    '# The means of B resamples, a batch at a time (the same draws as one large sample() call, without a matrix of every value of every resample).',
+    'boot_means <- function(x, B, batch_values = 1e6) {',
+    '  n <- length(x); per <- max(1L, as.integer(batch_values %/% n)); out <- numeric(B); done <- 0L',
+    '  while (done < B) { b <- min(per, B - done); out[done + seq_len(b)] <- colMeans(matrix(sample(x, n * b, replace = TRUE), nrow = n)); done <- done + b }',
+    '  out',
+    '}',
     '',
     'bca <- function(x) {',
     '  n <- length(x)',
     '  estimate <- mean(x) - mu',
     `  set.seed(${seed})`,
-    '  boot <- colMeans(matrix(sample(x, n * B, replace = TRUE), nrow = n)) - mu',
+    '  boot <- boot_means(x, B) - mu',
     '  z0 <- qnorm(mean(boot < estimate))                         # the bias correction',
     '  jack <- (sum(x) - x) / (n - 1) - mu                         # the mean without each value (jackknife)',
     '  dev <- mean(jack) - jack',
@@ -783,12 +808,18 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     'control <- groups[[1]]',
     `level <- ${levelText}`,
     'B <- 5000',
+    '# The means of B resamples, a batch at a time (the same draws as one large sample() call, without a matrix of every value of every resample).',
+    'boot_means <- function(x, B, batch_values = 1e6) {',
+    '  n <- length(x); per <- max(1L, as.integer(batch_values %/% n)); out <- numeric(B); done <- 0L',
+    '  while (done < B) { b <- min(per, B - done); out[done + seq_len(b)] <- colMeans(matrix(sample(x, n * b, replace = TRUE), nrow = n)); done <- done + b }',
+    '  out',
+    '}',
     '',
     'bca <- function(control, treated) {',
     '  n1 <- length(control); n2 <- length(treated)',
     '  estimate <- mean(treated) - mean(control)',
     `  set.seed(${seed})`,
-    '  boot <- colMeans(matrix(sample(treated, n2 * B, replace = TRUE), nrow = n2)) - colMeans(matrix(sample(control, n1 * B, replace = TRUE), nrow = n1))',
+    '  boot <- boot_means(treated, B) - boot_means(control, B)',
     '  z0 <- qnorm(mean(boot < estimate))                         # the bias correction',
     '  loo <- function(x) (sum(x) - x) / (length(x) - 1)           # the mean without each value (jackknife)',
     '  jack <- c(mean(treated) - loo(control), loo(treated) - mean(control))',
@@ -1019,7 +1050,7 @@ export function repeatedRScript(request: RepeatedRequest, labels: Record<Id, str
     lines.push(
       '# The sums of squares of the conditions, the subjects and the error.',
       'gm <- mean(Y)',
-      'ss_c <- n * sum((colMeans(Y) - gm)^2); ss_s <- k * sum((rowMeans(Y) - gm)^2); ss_e <- sum((Y - gm)^2) - ss_c - ss_s',
+      'ss_c <- n * sum((colMeans(Y) - gm)^2); ss_s <- k * sum((rowMeans(Y) - gm)^2); ss_e <- sum((Y - outer(rowMeans(Y), colMeans(Y), "+") + gm)^2)',
       'df1 <- k - 1; df2 <- (n - 1) * (k - 1)',
       'f <- (ss_c / df1) / (ss_e / df2)',
       'print(c(F = f, df1 = df1, df2 = df2, p = pf(f, df1, df2, lower.tail = FALSE)))',
@@ -1284,7 +1315,7 @@ export function logisticRScript(request: LogisticRequest, labels: Record<Id, str
   const probs = [0.5, ...(request.options.xAt !== undefined && request.options.xAt !== 50 ? [request.options.xAt / 100] : [])];
   return [
     `# OctavaPlot: simple logistic regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (glm, binomial family, logit link).`,
-    `# P(Y = 1) = 1 / (1 + exp(-(B0 + B1 X))); every Y is 0 or 1. ${Math.round(request.options.level * 1000) / 10}% profile-likelihood intervals (Wald intervals when the profile fails). A row with the X or the Y value empty or excluded is left out; replicates are pooled.`,
+    `# P(Y = 1) = 1 / (1 + exp(-(B0 + B1 X))); every Y is 0 or 1. ${levelPercent(request.options.level)}% profile-likelihood intervals (Wald intervals when the profile fails). A row with the X or the Y value empty or excluded is left out; replicates are pooled.`,
     ...note,
     '',
     'series <- list(',
@@ -1328,7 +1359,7 @@ export function multipleRScript(request: MultipleRequest, labels: Record<Id, str
   const dependent = names[request.options.dependent];
   return [
     `# OctavaPlot: multiple linear regression of ${rString(dependent)} on ${request.options.predictors.map((id) => rString(names[id])).join(', ')} (${rString(tableName)}), base R (lm).`,
-    `# On the rows where every variable has a value (NA: an empty or excluded cell); ${Math.round(request.options.level * 1000) / 10}% confidence intervals.`,
+    `# On the rows where every variable has a value (NA: an empty or excluded cell); ${levelPercent(request.options.level)}% confidence intervals.`,
     ...note,
     '',
     'data <- data.frame(',

@@ -1,4 +1,4 @@
-import type { Command } from './commands';
+import { removeAnalysis, type Command } from './commands';
 import { ProjectContext, CommandsContext, HistoryContext, SelectionContext, NavigationContext, StatusContext, RecoveryContext, PreferencesContext, GraphViewportContext, TableViewportContext, LayoutViewportContext, ResultsViewportContext } from './contexts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { createEmptyProject, createExampleProject } from '../model/defaults';
@@ -10,7 +10,7 @@ import { affectsRecovery, flushDecision, isConflict, isGone, protectionOf, recov
 import { currentSignature, newEditorId, writeRecovery } from './recovery/recoveryStore';
 import { backupAutosave, loadAutosave, readAutosave } from './serialize';
 import { statusAfter, type StatusMemo } from './statusLine';
-import { loadSettings, newChartStart, saveSettings, sanitizeSettings, type Settings } from './settings';
+import { loadSettings, newChartStart, saveSettings, sanitizeSettings, SETTINGS_KEY, type Settings } from './settings';
 import { forgetPlaces, type InspectorTarget } from './inspectorNav';
 
 export { useProject, useCommands, useHistory, useSelection, useNavigation, useStatus, useRecovery, usePreferences, useGraphViewport, useTableViewport, useResultsViewport, useLayoutViewport } from './contexts';
@@ -23,8 +23,9 @@ const initialProject = (): { project: Project; recovered: boolean; message: stri
   // Kept apart even when it cannot be read (a file of a newer version, a damaged one): the first edit would otherwise overwrite the only copy.
   // With Autosave off nothing is read back from the browser: a copy left from before is older than what was saved as a file.
   const autosaveOn = loadSettings().autosave;
-  const held = (autosaveOn ? backupAutosave() : 'none') === 'held';
+  // Read once: the same result tells whether the copy is kept apart as readable or as unreadable, and restores the project.
   const read = autosaveOn ? readAutosave() : ({ kind: 'none' } as const);
+  const held = (autosaveOn ? backupAutosave(read) : 'none') === 'held';
   if (read.kind === 'restored') {
     const n = read.notes.length;
     const reset = n === 0 ? '' : ` ${n} stored value${n === 1 ? ' was' : 's were'} reset to defaults: ${read.notes[0]}${n > 1 ? ` (and ${n - 1} more)` : ''}`;
@@ -59,12 +60,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [inspectorNav, setInspectorNav] = useState<{ target: InspectorTarget | null; n: number }>({ target: null, n: 0 });
   const navigateInspector = useCallback((target: InspectorTarget) => setInspectorNav((s) => ({ target, n: s.n + 1 })), []);
   const [settings, setSettings] = useState<Settings>(loadSettings);
+  // The latest settings, to build the next from: they are stored at once (not in an updater that React may run later), so that another tab reading them
+  // after this tab deleted something that the setting governs (the recovery copy) finds the setting already changed.
+  const latestSettings = useRef(settings);
+  latestSettings.current = settings;
   const updateSettings = useCallback((patch: Partial<Settings>) => {
-    setSettings((s) => {
-      const next = sanitizeSettings({ ...s, ...patch });
-      saveSettings(next);
-      return next;
-    });
+    const next = sanitizeSettings({ ...latestSettings.current, ...patch });
+    latestSettings.current = next;
+    saveSettings(next);
+    setSettings(next);
   }, []);
 
   // Edits merge into one undo step only on the same object: the key carries the page and the selection it was made on.
@@ -77,6 +81,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const attach = useCallback((command: Command) => dispatch({ type: 'attach', command }), []);
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);
+  const cancelNewAnalysis = useCallback((id: string) => dispatch({ type: 'cancel-new', id, remove: removeAnalysis(id), now: Date.now() }), []);
   const redo = useCallback(() => dispatch({ type: 'redo' }), []);
   // The project as last opened, created or saved to a file (autosave to the browser does not count).
   // A project restored from the browser recovery copy is not saved as a file yet: New and Open warn before they discard it.
@@ -154,6 +159,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const writeNow = useCallback(
     (force = false): boolean => {
       const p = presentRef.current;
+      // The stored setting is the one that counts: another tab may have switched Autosave off (and deleted the copy) since this tab last rendered.
+      if (!loadSettings().autosave) return false;
       if (!force && flushDecision({ autosave: settingsRef.current.autosave, pending: p !== saved.current, conflict: conflictRef.current }) !== 'write') return false;
       if (heldRef.current) {
         setAutosaveOk(false);
@@ -216,7 +223,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     };
     const onStorage = (e: StorageEvent) => {
-      if ((e.storageArea && e.storageArea !== localStorage) || !affectsRecovery(e.key)) return;
+      if (e.storageArea && e.storageArea !== localStorage) return;
+      // Settings changed in another tab (Autosave switched off there): this tab follows, so that it does not write the copy again.
+      if (e.key === SETTINGS_KEY) {
+        setSettings(loadSettings());
+        return;
+      }
+      if (!affectsRecovery(e.key)) return;
       const now = currentSignature();
       if (isGone(now)) {
         // Deleted (in another tab, or by clearing the site data): the copy no longer holds this project, and writing again overwrites nothing.
@@ -271,7 +284,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const canRedo = history.future.length > 0;
   const projectApi = useMemo(() => ({ project, replaceProject, newProject, hasUnsavedChanges, markSaved }), [project, replaceProject, newProject, hasUnsavedChanges, markSaved]);
   const commandsApi = useMemo(() => ({ run, attach, setStatus }), [run, attach, setStatus]);
-  const historyApi = useMemo(() => ({ undo, redo, canUndo, canRedo }), [undo, redo, canUndo, canRedo]);
+  const historyApi = useMemo(() => ({ undo, redo, cancelNewAnalysis, canUndo, canRedo }), [undo, redo, cancelNewAnalysis, canUndo, canRedo]);
   const selectionApi = useMemo(() => ({ selection, setSelection }), [selection, setSelection]);
   const navigationApi = useMemo(() => ({ view, setView, inspectorNav, navigateInspector }), [view, setView, inspectorNav, navigateInspector]);
   const statusApi = useMemo(() => ({ status }), [status]);

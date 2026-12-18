@@ -11,8 +11,23 @@ export const PROJECT_MIME = 'application/json';
 /** Largest project file that is read; a larger one is refused before its contents are loaded. */
 export const MAX_PROJECT_BYTES = 64 * 1024 * 1024;
 
-/** The text to write to a project file. */
-export const projectToFileText = (project: Project): string => stringifyProject(project);
+/** Refuses a file text that the reader would refuse: a project that saves must open again. */
+export function assertFitsFile(text: string, limit: number = MAX_PROJECT_BYTES): void {
+  // At most 3 bytes per UTF-16 unit: a text this short cannot be over the limit, so it is not copied to be measured.
+  if (text.length * 3 <= limit) return;
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > limit) {
+    const mb = (n: number) => Math.round(n / 1048576);
+    throw new Error(`the project is ${mb(bytes)} MB as a file and could not be opened again (the limit is ${mb(limit)} MB). Delete or shorten some tables, or keep fewer values, and save again.`);
+  }
+}
+
+/** The text to write to a project file; refused when it is larger than the reader accepts. */
+export const projectToFileText = (project: Project): string => {
+  const text = stringifyProject(project);
+  assertFitsFile(text);
+  return text;
+};
 
 const hasProjectExtension = (name: string): boolean => name.toLowerCase().endsWith(PROJECT_EXTENSION);
 

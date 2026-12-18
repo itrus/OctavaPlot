@@ -45,7 +45,11 @@ export const n = (x: RNum | undefined, digits = PRECISION_DEFAULT) => (x ? fmt(x
 export const exact = (x: RNum | undefined) => (x && Number.isFinite(x.value) ? String(x.value) : x ? fmt(x.value) : '');
 export const span = (i: RInterval | undefined, digits = PRECISION_DEFAULT) => (i ? `${fmt(i[0].value, digits)} to ${fmt(i[1].value, digits)}` : '');
 export const spanExact = (i: RInterval | undefined) => (i ? `${exact(i[0])} to ${exact(i[1])}` : '');
-export const pct = (level: number) => `${Math.round(level * 1000) / 10}%`;
+/** A confidence level in percent, as precise as it was typed (99.99 stays 99.99; rounding to one decimal made it 100). */
+export const levelPercent = (level: number): number => Number((level * 100).toPrecision(12));
+export const pct = (level: number) => `${levelPercent(level)}%`;
+/** A proportion of a count in percent, to one decimal (66.7%): a rate, not a level typed by the user. */
+export const ratePct = (x: number) => `${Math.round(x * 1000) / 10}%`;
 
 /** A P value for the sheet: 4 decimals, or "< 0.0001". */
 export const pCell = (p: number): string => (Number.isNaN(p) ? 'NA' : p < 0.0001 ? '< 0.0001' : p.toFixed(4));

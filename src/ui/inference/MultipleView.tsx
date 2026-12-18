@@ -3,7 +3,7 @@ import { withSoftware } from '../../model/inference/rReply';
 import type { CorrelationVariable } from '../../model/inference/correlation';
 import { multipleChoice, multipleInput, multipleLabels, multipleRequest, multipleTestOf } from '../../model/inference/multiple/multiple';
 import { readMultipleReply } from '../../model/inference/multiple/multipleReply';
-import { multipleFootnote, multipleInterpretation, multipleNotes, multipleSheet } from '../../model/inference/multiple/multipleText';
+import { multipleInterpretation, multipleNotes, multipleSheet } from '../../model/inference/multiple/multipleText';
 import { multipleRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { Id, MultipleTest } from '../../model/types';
@@ -13,6 +13,7 @@ import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { OptionTabs } from './OptionTabs';
 import { RAnalysisView, type RContent } from './RAnalysisView';
+import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useStoredRun } from './useStoredRun';
@@ -52,15 +53,14 @@ export function MultipleView({ analysisId, onContent }: { analysisId: string; on
         ...(gone > 0 ? [{ id: 'gone', label: 'Predictors', text: `${gone} ${gone === 1 ? 'predictor chosen in Options is' : 'predictors chosen in Options are'} no longer in the table, or ${gone === 1 ? 'has' : 'have'} no values, and ${gone === 1 ? 'was' : 'were'} left out.` }] : []),
         ...reply.results.flatMap((g) => multipleNotes(g, labels)),
       ],
-      footnote: multipleFootnote,
     };
   }, [read, labels, convention, precision, request, table, input, gone]);
 
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
-  if (!analysis) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this analysis is gone.</div>;
+  if (!analysis) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" />;
   const openOptions = () => setOptionsOpen(true);
   const chosen = configured && input.refusal === null ? multipleChoice(test, input) : null;
   const problem = chosen && 'problem' in chosen ? chosen.problem : null;

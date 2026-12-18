@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
 import { newId } from '../../model/ids';
+import { regressionTestOf } from '../../model/inference/regression';
 import { readRegressionReply } from '../../model/inference/regressionReply';
-import { regressionFootnote, regressionInterpretation, regressionNotes, regressionSheet } from '../../model/inference/regressionText';
+import { regressionInterpretation, regressionNotes, regressionSheet } from '../../model/inference/regressionText';
 import { regressionRScript } from '../../model/inference/rScript';
 import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
 import { useCommands, useNavigation, usePreferences } from '../../state/AppContext';
-import { addChart, composeCommands, patchAnalysis, patchLook } from '../../state/commands';
+import { addChart, composeCommands, patchAnalysis, patchLook, setRegressionTest } from '../../state/commands';
 import { newChartStart } from '../../state/settings';
 import { useCommand } from '../components/appCommands';
 import { RegressionOptionsDialog } from './RegressionOptionsDialog';
 import { RAnalysisView, type RContent } from './RAnalysisView';
+import { GoneNotice } from './GoneNotice';
 import { useRegressionRun } from './useRegressionRun';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
@@ -43,7 +45,6 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => regressionNotes(g, labels, input)),
       ],
-      footnote: regressionFootnote,
     };
   }, [read, labels, convention, precision, request, table, input]);
 
@@ -57,11 +58,11 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
   };
   // A probe (see ResultProbes) does not answer the menu's commands.
   useCommand('make-graph', () => { if (!onContent) makeGraph(); });
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
 
-  if (!analysis) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this analysis is gone, or is not an XY table.</div>;
+  if (!analysis) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" xy />;
   const openOptions = () => setOptionsOpen(true);
 
   return (
@@ -77,10 +78,11 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
         optionsOpen && (
           <RegressionOptionsDialog
             level={analysis.level}
+            origin={regressionTestOf(analysis).origin}
             tableName={table.name}
             display={{ normality: normalityOf(analysis), lognormality: lognormalityOf(analysis), stars: convention, precision }}
-            onApply={(level, display) => {
-              run('Regression options', composeCommands(patchAnalysis(analysis.id, { level }), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
+            onApply={(level, origin, display) => {
+              run('Regression options', composeCommands(setRegressionTest(analysis.id, { origin }, level), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
               setOptionsOpen(false);
             }}
             onClose={() => setOptionsOpen(false)}

@@ -262,7 +262,8 @@ const SKETCHES: Record<string, () => ReactElement> = {
   'xy.bubble': () => (<><Axes /><circle cx="24" cy="36" r="3" fill={sketchColour(0)} fillOpacity={0.6} stroke="none" /><circle cx="42" cy="26" r="6" fill={sketchColour(1)} fillOpacity={0.6} stroke="none" /><circle cx="62" cy="18" r="9" fill={sketchColour(2)} fillOpacity={0.6} stroke="none" /></>),
   'xy.volcano': () => (<><Axes /><path d="M26 6V46M58 6V46M10 30H78" stroke="#9e9e9e" strokeDasharray="2 2" strokeWidth={0.8} /><circle cx="38" cy="38" r="1.8" fill="#9e9e9e" stroke="none" /><circle cx="46" cy="40" r="1.8" fill="#9e9e9e" stroke="none" /><circle cx="42" cy="34" r="1.8" fill="#9e9e9e" stroke="none" /><circle cx="18" cy="20" r="2.4" fill="#1f77b4" stroke="none" /><circle cx="22" cy="12" r="2.4" fill="#1f77b4" stroke="none" /><circle cx="66" cy="18" r="2.4" fill="#d62728" stroke="none" /><circle cx="72" cy="10" r="2.4" fill="#d62728" stroke="none" /></>),
   'xy.offset': () => (<><Axes /><g style={{ color: sketchColour(0) }}><Lines d="M12 40L22 36L30 41L40 37L52 40L66 36" w={1.2} /></g><g style={{ color: sketchColour(1) }}><Lines d="M12 30L22 26L30 31L40 27L52 30L66 26" w={1.2} /></g><g style={{ color: sketchColour(2) }}><Lines d="M12 20L22 16L30 21L40 17L52 20L66 16" w={1.2} /></g><path d="M72 40v6M70 46h4" stroke={SKETCH_AXIS} /></>),
-  'curve.fit': () => (<><Axes /><Dot x={18} y={40} /><Dot x={30} y={32} /><Dot x={40} y={34} /><Dot x={52} y={22} /><Dot x={66} y={16} /><g style={{ color: sketchColour(1) }}><path d="M14 42C32 36 48 24 70 14" strokeWidth={1.8} /><path d="M14 38C32 32 50 18 70 8M14 46C32 40 46 30 70 20" strokeOpacity={0.5} strokeDasharray="2 2" /></g></>),
+  'curve.nonlinear': () => (<><Axes /><Dot x={16} y={42} /><Dot x={26} y={40} /><Dot x={38} y={30} /><Dot x={48} y={18} /><Dot x={60} y={13} /><Dot x={72} y={12} /><g style={{ color: sketchColour(1) }}><path d="M12 42C34 42 34 12 76 12" strokeWidth={1.8} /><path d="M12 38C32 38 34 8 76 8M12 46C36 46 36 16 76 16" strokeOpacity={0.5} strokeDasharray="2 2" /></g></>),
+  'curve.fit': () => (<><Axes /><Dot x={18} y={40} /><Dot x={30} y={32} /><Dot x={40} y={34} /><Dot x={52} y={22} /><Dot x={66} y={16} /><g style={{ color: sketchColour(1) }}><path d="M14 42L70 14" strokeWidth={1.8} /><path d="M14 36L70 6M14 48L70 22" strokeOpacity={0.5} strokeDasharray="2 2" /></g></>),
   'cat.aligned': () => (<><Axes /><Dot x={26} y={34} /><Dot x={26} y={30} /><Dot x={26} y={36} /><Dot x={26} y={26} /><Dot x={58} y={20} k={1} /><Dot x={58} y={14} k={1} /><Dot x={58} y={24} k={1} /><Dot x={58} y={17} k={1} /></>),
   box: () => (<><Axes /><BoxV x={28} top={14} q1={24} q3={34} bottom={42} /><BoxV x={58} top={10} q1={18} q3={28} bottom={36} k={1} /></>),
   floating: () => (<><Axes /><g style={{ color: sketchColour(0) }}><rect x="22" y="22" width="12" height="18" fill="currentColor" fillOpacity={0.5} /><path d="M22 30h12" strokeWidth={2} /></g><g style={{ color: sketchColour(1) }}><rect x="52" y="12" width="12" height="20" fill="currentColor" fillOpacity={0.5} /><path d="M52 22h12" strokeWidth={2} /></g></>),
@@ -301,17 +302,12 @@ const SKETCHES: Record<string, () => ReactElement> = {
   'cum.se': () => (<><Axes /><Lines d="M10 42H26V34H38V26H52V18H66V12" w={1.8} /><path d="M26 29v10M38 21v10M52 13v10M66 7v10" /></>),
 };
 
-/** The thumbnail of a gallery graph: the drawing of an available chart type, or a sketch of a planned preset. */
 /** Points with a fitted S-shaped curve and its band: a graph that draws a nonlinear regression (the Type tab of a graph). */
 export function CurveFitSketch(): ReactNode {
-  return (
-    <svg {...SVG}>
-      <Axes /><Dot x={16} y={42} /><Dot x={26} y={40} /><Dot x={38} y={30} /><Dot x={48} y={18} /><Dot x={60} y={13} /><Dot x={72} y={12} />
-      <g style={{ color: sketchColour(1) }}><path d="M12 42C34 42 34 12 76 12" strokeWidth={1.8} /><path d="M12 38C32 38 34 8 76 8M12 46C36 46 36 16 76 16" strokeOpacity={0.5} strokeDasharray="2 2" /></g>
-    </svg>
-  );
+  return <svg {...SVG}>{SKETCHES['curve.nonlinear']()}</svg>;
 }
 
+/** The thumbnail of a gallery graph: the drawing of an available chart type, or a sketch of a planned preset. */
 export function GallerySketch({ item }: { item: GalleryItem }): ReactNode {
   // A horizontal graph has a sketch of its own; the chart type's sketch is the vertical one.
   if (item.type && !SKETCHES[item.id]) return <ChartSketch type={item.type} />;

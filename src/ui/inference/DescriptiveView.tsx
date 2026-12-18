@@ -9,6 +9,7 @@ import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from 
 import { Modal } from '../dialogs/DialogShell';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
+import { GoneNotice } from './GoneNotice';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 
@@ -64,10 +65,10 @@ export function DescriptiveView({ analysisId, onContent }: { analysisId: string;
   }, [read, request, labels, convention, geometric, precision]);
 
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
-  if (!analysis) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this analysis is gone.</div>;
+  if (!analysis) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" />;
 
   return (
     <RAnalysisView

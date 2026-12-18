@@ -3,7 +3,6 @@ import { createChart, createExampleProject, createXyTable } from '../model/defau
 import type { Project } from '../model/types';
 import { parseProjectWithNotes, stringifyProject } from './serialize';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = Record<string, any>;
 
 /** A project with an XY table (3 replicates), an analysis of each kind and a layout, as the text of a file. */

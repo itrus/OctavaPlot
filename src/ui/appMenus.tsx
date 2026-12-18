@@ -1,5 +1,5 @@
-import { ANALYSIS_ENTRIES, entryApplies } from '../model/project/analysis';
-import { AddColumnIcon, DeleteIcon, ExcludeIcon, ExportIcon, GRAPH_PAGE_ICONS, ImportIcon, IncludeIcon, InfoIcon, LAYOUT_PAGE_ICONS, NewProjectIcon, OpenProjectIcon, ResetIcon, SaveProjectIcon, SettingsIcon, TableTypeIcon, ANALYSIS_ICONS } from './components/icons';
+import { ANALYSIS_ENTRIES, analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
+import { AddColumnIcon, DeleteIcon, ExcludeIcon, ExportIcon, GRAPH_PAGE_ICONS, ImportIcon, IncludeIcon, InfoIcon, LAYOUT_PAGE_ICONS, NewProjectIcon, OpenProjectIcon, ResetIcon, SaveProjectIcon, SettingsIcon, TableTypeIcon, ANALYSIS_ICONS, KIND_ICONS } from './components/icons';
 import type { MenuEntry, MenuSpec } from './components/MenuBar';
 import { fireCommand } from './components/appCommands';
 import type { ShortcutAction } from './components/appShortcuts';
@@ -9,7 +9,7 @@ import { inspectorShapeOf, PAGES as INSPECTOR_PAGES } from './inspector/common/n
 import type { InspectorTarget } from '../state/inspectorNav';
 import { resetAllDataSets, type Command } from '../state/commands';
 import { HIGHLIGHTS } from '../model/project/highlight';
-import type { Analysis, Chart, DataTable, HighlightColor, TableKind } from '../model/types';
+import type { Analysis, AnalysisKind, Chart, DataTable, HighlightColor, TableKind } from '../model/types';
 
 /**
  * What the menu bar and the shortcuts need to know and to do: what is on screen (a table, a graph, a layout, results, or a folder) and how the
@@ -242,10 +242,28 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
       label: 'Analyze',
       entries: [
         // Each analysis: made at once of the table on screen (or of the table of the graph or result on screen) when it applies to it; otherwise the New analysis window opens with it chosen.
+        // Analyses that belong together (the regressions, the tests of groups ...) are one entry with the choice in a submenu.
         // An analysis that does not suit the table on screen is grey; with no table on screen (a folder, a layout) all are available.
-        ...ANALYSIS_ENTRIES.map((a) => {
-          const unsuited = c.tableKind !== undefined && !entryApplies(a, c.tableKind);
-          return item(a.label, () => { c.setNavOpen(true); fireCommand('new-analysis', a.id); }, { title: unsuited ? `${a.label} does not apply to this kind of table` : a.description, disabled: unsuited, ...(ANALYSIS_ICONS[a.id] ? { icon: ANALYSIS_ICONS[a.id]() } : {}) });
+        ...ANALYSIS_ENTRIES.map((a): MenuEntry => {
+          const suits = (kind: AnalysisKind) => c.tableKind === undefined || analysisKindApplies(kind, c.tableKind);
+          const make = (kind: AnalysisKind) => () => { c.setNavOpen(true); fireCommand('new-analysis', kind); };
+          const icon = ANALYSIS_ICONS[a.id] ? { icon: ANALYSIS_ICONS[a.id](), largeIcon: true } : {};
+          if (a.kinds.length === 1) {
+            const unsuited = !suits(a.kinds[0]);
+            return item(a.label, make(a.kinds[0]), { title: unsuited ? `${a.label} does not apply to this kind of table` : a.description, disabled: unsuited, ...icon });
+          }
+          const unsuited = !a.kinds.some(suits);
+          return {
+            kind: 'submenu',
+            label: a.label,
+            title: unsuited ? `${a.label} does not apply to this kind of table` : a.description,
+            disabled: unsuited,
+            ...icon,
+            entries: a.kinds.map((k) => {
+              const info = analysisTypeInfo(k);
+              return item(info.label, make(k), { title: suits(k) ? info.description : `${info.label} does not apply to this kind of table`, disabled: !suits(k), ...(KIND_ICONS[k] ? { icon: KIND_ICONS[k](), largeIcon: true } : {}) });
+            }),
+          };
         }),
         sep,
         item('New analysis…', () => { c.setNavOpen(true); fireCommand('new-analysis'); }, { title: 'Choose the analysis and the table' }),

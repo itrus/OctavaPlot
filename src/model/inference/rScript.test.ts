@@ -32,6 +32,25 @@ describe('oneSampleRScript', () => {
   });
 });
 
+describe('the scripts of the sign tests', () => {
+  it('runs the sign test of one sample as the server does, named and without the rank-biserial r of the Wilcoxon test', () => {
+    const request = oneSampleRequest({ ...DEFAULT_ONE_SAMPLE_TEST, procedure: 'sign_test' }, 0.95, input('A'), false, false);
+    const script = oneSampleRScript(request, { g1: 'A' }, 'T');
+    expect(script).toContain('sign_test(value ~ 1, mu = 0, alternative = "two.sided", conf.level = 0.95, detailed = TRUE)');
+    expect(script).toContain('sign test of each column');
+    expect(script).not.toMatch(/Wilcoxon|wilcox_test|rank_biserial/);
+  });
+  it('runs the sign test of pairs with sign_test, not wilcox_test, and no rank output', () => {
+    const comparison = { id: 'g1~g2', a: { id: 'g1', label: 'Drug 1', values: SLEEP_1, missing: 0, excluded: 0 }, b: { id: 'g2', label: 'Drug 2', values: SLEEP_2, missing: 0, excluded: 0 }, pairsLeftOut: 0 };
+    const labels = { g1: 'Drug 1', g2: 'Drug 2' };
+    const request = twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, procedure: 'paired_sign_test', paired: true }, 0.95, [comparison], false, false)!;
+    const script = twoGroupRScript(request, labels, 'Sleep');
+    expect(script).toContain('sign_test(data, value ~ group, alternative = "two.sided", conf.level = 0.95, detailed = TRUE)');
+    expect(script).not.toMatch(/wilcox_test|rank\.biserial|Wilcoxon/);
+    expect(script).toContain('Sign test of the differences of the pairs');
+  });
+});
+
 describe('twoGroupRScript', () => {
   const comparison = { id: 'g1~g2', a: { id: 'g1', label: 'Drug 1', values: SLEEP_1, missing: 0, excluded: 0 }, b: { id: 'g2', label: 'Drug 2', values: SLEEP_2, missing: 0, excluded: 0 }, pairsLeftOut: 0 };
   const labels = { g1: 'Drug 1', g2: 'Drug 2' };

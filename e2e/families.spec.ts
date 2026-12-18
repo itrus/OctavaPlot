@@ -50,6 +50,8 @@ for (const kind of KINDS) {
   test(`every graph of the ${kind} gallery draws`, async ({ page }) => {
     const entries = entriesOf(kind);
     test.setTimeout(30_000 + entries.length * 6_000);
+    // The graphs with a fitted line ask R for it; what R answers is not what is tested here, and no R may be running (CI has none).
+    await page.route('**/api/stats/**', (route) => route.fulfill({ json: { status: 'failed', results: [] } }));
     await openApp(page);
     const errors = await pageErrors(page, async () => {
       await openProject(page, projectOf(kind));

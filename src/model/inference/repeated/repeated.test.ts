@@ -124,6 +124,8 @@ describe('repeatedRScript', () => {
   it('the ANOVA: sums of squares, Mauchly, the epsilons and paired t tests', () => {
     const script = repeatedRScript(req('rm_anova', 'pairwise'), { c1: 'Week 0' }, 'Visits');
     expect(script).toContain('ss_c <- n * sum((colMeans(Y) - gm)^2)');
+    // The error is summed from the residuals, not taken as the total less the other two (which loses it to rounding when it is small).
+    expect(script).toContain('ss_e <- sum((Y - outer(rowMeans(Y), colMeans(Y), "+") + gm)^2)');
     expect(script).toContain('mauchly.test(lm(Y ~ 1), X = ~1)');
     expect(script).toContain('GG_epsilon');
     expect(script).toContain('t.test(Y[, p[2]], Y[, p[1]], paired = TRUE)$p.value');
@@ -207,5 +209,20 @@ describe('the mixed-effects model', () => {
     expect(script).toContain('lmer(y ~ 0 + condition + (1 | subject), data = d, REML = TRUE)');
     expect(script).toContain('KRmodcomp(');
     expect(script).toContain('out$p.holm <- p.adjust(out$p, "holm")');
+  });
+});
+
+describe('the subjects of a long table', () => {
+  it('are found in one pass: 40 000 subjects, some incomplete, counted right and without a quadratic scan', () => {
+    const n = 40000;
+    const a = Array.from({ length: n }, (_, i) => i + 1);
+    const b = Array.from({ length: n }, (_, i) => (i % 1000 === 0 ? null : i + 2));
+    const start = performance.now();
+    const input = repeatedInput(table([a, b]));
+    const ms = performance.now() - start;
+    expect(input.subjects).toBe(n - 40);
+    expect(input.notes.join(' ')).toContain('40 subjects');
+    // It took about 1.8 s when every row was searched for in the list of those kept; a generous bound so that a slow machine does not fail it.
+    expect(ms).toBeLessThan(1000);
   });
 });

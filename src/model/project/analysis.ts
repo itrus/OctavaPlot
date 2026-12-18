@@ -98,27 +98,73 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
   },
 ];
 
-/** The kinds that the one entry "Tests of groups" stands for: one sample against a value, two groups, three or more groups. */
-const GROUP_KINDS: readonly AnalysisKind[] = ['onesample', 'twogroup', 'multigroup'];
+export const isAnalysisKind = (v: unknown): v is AnalysisKind => ANALYSIS_TYPES.some((a) => a.kind === v);
 
-/** An entry of the Analyze menu and of the New analysis window: one analysis, or a choice among several kinds (asked in the window). */
+export const analysisTypeInfo = (kind: AnalysisKind): AnalysisTypeInfo => ANALYSIS_TYPES.find((a) => a.kind === kind) ?? ANALYSIS_TYPES[0];
+
+/** An entry of the Analyze menu and of the New analysis window: one analysis, or a family of several (a submenu in the menu, a choice under it in the window). */
 export interface AnalysisEntry {
-  /** The kind, for an entry of one kind; "groups" for the tests of groups. */
+  /** The kind, for an entry of one kind; the name of the family (not a kind) for a family. */
   id: string;
   label: string;
   description: string;
+  /** What the window asks under a family ("Which test?"). */
+  ask: string;
   kinds: readonly AnalysisKind[];
 }
 
-/** The entries in the order of the menu: the three tests of groups are one entry, the other analyses one each. */
-export const ANALYSIS_ENTRIES: readonly AnalysisEntry[] = ANALYSIS_TYPES.flatMap((a, i): AnalysisEntry[] => {
-  if (!GROUP_KINDS.includes(a.kind)) return [{ id: a.kind, label: a.label, description: a.description, kinds: [a.kind] }];
-  // The first of the group kinds stands for all three.
-  if (ANALYSIS_TYPES.findIndex((x) => GROUP_KINDS.includes(x.kind)) !== i) return [];
-  return [{ id: 'groups', label: 'Tests of groups', description: 'One sample against a value, two groups, or three or more groups: the t test, the Wilcoxon and Mann-Whitney tests, one-way ANOVA and Kruskal-Wallis with post-tests, of a column table or a grouped table with values or replicates. You choose which one next. Calculated by R.', kinds: GROUP_KINDS }];
-});
+/** The families: analyses that belong together, so that the menu does not list them all at once. Each is one entry; an analysis in none stands alone. */
+const FAMILIES: readonly AnalysisEntry[] = [
+  {
+    id: 'checks',
+    label: 'Data checks',
+    ask: 'Which check?',
+    description: 'The assumptions of the tests (normality, equal variances) and the outliers of each column. You choose which next. Calculated by R.',
+    kinds: ['assumptions', 'outliers'],
+  },
+  {
+    id: 'groups',
+    label: 'Tests of groups',
+    ask: 'Which test?',
+    description: 'One sample against a value, two groups, three or more groups, two factors, or repeated measures: t tests, Wilcoxon, ANOVA, Kruskal-Wallis and Friedman, with post-tests. You choose which next. Calculated by R.',
+    kinds: ['onesample', 'twogroup', 'multigroup', 'twoway', 'repeated'],
+  },
+  {
+    id: 'regressions',
+    label: 'Regression',
+    ask: 'Which regression?',
+    description: 'A line, a curve, the probability of an event, or one column explained by several others. You choose which next. Calculated by R.',
+    kinds: ['regression', 'nonlinear', 'logistic', 'multiple'],
+  },
+  {
+    id: 'proportions',
+    label: 'Counts and proportions',
+    ask: 'Which analysis?',
+    description: 'The response rate and comparison of the groups of a contingency table, or the same subjects under two or more conditions. You choose which next. Calculated by R.',
+    kinds: ['contingency', 'matched'],
+  },
+];
 
-export const analysisTypeInfo = (kind: AnalysisKind): AnalysisTypeInfo => ANALYSIS_TYPES.find((a) => a.kind === kind) ?? ANALYSIS_TYPES[0];
+/**
+ * The entries in the order of the menu (eight instead of eighteen): the analyses that belong together are one entry each, a family, whose members
+ * come under it; the others stand alone. Every analysis is reachable through exactly one entry.
+ */
+export const ANALYSIS_ENTRIES: readonly AnalysisEntry[] = (() => {
+  const single = (kind: AnalysisKind): AnalysisEntry => {
+    const info = analysisTypeInfo(kind);
+    return { id: kind, label: info.label, description: info.description, ask: '', kinds: [kind] };
+  };
+  const family = (id: string): AnalysisEntry => {
+    const found = FAMILIES.find((f) => f.id === id);
+    if (!found) throw new Error(`No family of analyses named ${id}`);
+    return found;
+  };
+  return [single('descriptive'), family('checks'), family('groups'), single('correlation'), family('regressions'), family('proportions'), single('logrank'), single('auc')];
+})();
+
+/** The entry that an analysis is reached through: its own, or its family's. */
+export const entryOfKind = (kind: AnalysisKind): AnalysisEntry => ANALYSIS_ENTRIES.find((e) => e.kinds.includes(kind)) ?? ANALYSIS_ENTRIES[0];
+
 
 /** Table types a column analysis applies to: those whose columns hold measured values. Counts and 1/0 flags are not. */
 export const analysisApplies = (kind: TableKind): boolean => kind === 'column' || kind === 'xy' || kind === 'grouped';

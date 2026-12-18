@@ -143,7 +143,7 @@ describe('twoGroupInterpretation', () => {
       'Drug 1 (M = 0.75, SD = 1.789) vs. Drug 2 (M = 2.33, SD = 2.002), n = 10 and 10: the locations did not differ statistically significantly (location shift = -1.35, 95% CI [-3.6, 0.1]), W = 25.5, p = .066 (normal approximation with continuity correction), r = -0.49.',
     );
     const paired = plain(interpret(read(TG_W_PAIRED_REPLY)).results[0].items[0]);
-    expect(paired).toContain('n = 10 pairs; 1 difference equal to 0, ranked with the others, adding nothing to V (Pratt): the location of the first group was not greater than that of the second (pseudo-median of the differences = -1.3, 95% CI [-2.1, ∞]), V = 0');
+    expect(paired).toContain('n = 10 pairs; 1 difference equal to 0, ranked with the others, adding nothing to V (Pratt): the location of the first group was not statistically significantly greater than that of the second (pseudo-median of the differences = -1.3, 95% CI [-2.1, ∞]), V = 0');
   });
 
   it('has the methods: the test and its options in bold, the variances, Cohen\'s d, the adjustment, the Shapiro-Wilk diagnostic and the software cited', () => {

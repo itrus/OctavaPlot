@@ -4,6 +4,9 @@ import { MAX_ROW_TITLE_CHARS } from '../model/table/rows';
 import { assertTableInvariants, permuteRows } from '../testing/tableChecks';
 import { groupObjectIds, resetGroupStyle } from '../model/graph/style';
 import type { Project } from '../model/types';
+import { createEmptyProject } from '../model/defaults';
+import type { Command } from './commands';
+import { freeLayout, removeFreePanel, setLayoutResult } from './commands';
 import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, setNonlinearTest, setLogisticTest, setMultipleTest, setAucTest, setOutliersTest, setLogRankTest, setRepeatedTest, setAssumptionsTest, setTwoWayTest, duplicateAnalysis } from './commands';
 import { historyReducer, initialHistory, type HistoryState } from './history';
 
@@ -668,5 +671,40 @@ describe('matched binary outcomes', () => {
     expect(setOutliersTest('o', { ...test, q: 60 }, 0.95)(o)).toBe(o);
     expect(setOutliersTest('o', { ...test, method: 'rout' }, 0.95)(o).analyses?.[0].outliers?.method).toBe('rout');
     expect(addAnalysis('o', 'x', 'outliers')(addDataTable('x', 'xy', { sample: true })(createExampleProject())).analyses).toBeUndefined();
+  });
+});
+
+describe('the settings of the tests of groups, turned off and on again', () => {
+  it('the estimation plot, which the window leaves out when it is on, comes back on after it was off (and Undo and Redo follow)', () => {
+    const base = createEmptyProject();
+    const tableId = base.dataTables[0].id;
+    const cases = [
+      ['onesample', setOneSampleTest, { procedure: 'one_sample_t', mu: 0, sides: 'two', adjust: 'none' }, 'test'],
+      ['twogroup', setTwoGroupTest, { procedure: 'two_sample_t', paired: false, variances: 'welch', hedges: false, sides: 'two', adjust: 'none' }, 'twoGroup'],
+      ['multigroup', setMultiGroupTest, { procedure: 'one_way_anova', variances: 'classic', postHoc: 'tukey' }, 'multiGroup'],
+    ] as const;
+    for (const [kind, set, preset, field] of cases) {
+      const made = addAnalysis('a', tableId, kind)(base);
+      const off = (set as (id: string, t: object, l: number) => Command)('a', { ...preset, estimation: false }, 0.95)(made);
+      const on = (set as (id: string, t: object, l: number) => Command)('a', { ...preset }, 0.95)(off);
+      const settings = (p: typeof base) => (p.analyses?.[0] as unknown as Record<string, { estimation?: boolean }>)[field];
+      expect(settings(off).estimation).toBe(false);
+      expect(settings(on).estimation).not.toBe(false);
+      // The same settings again are still no edit.
+      expect((set as (id: string, t: object, l: number) => Command)('a', { ...preset }, 0.95)(on)).toBe(on);
+    }
+  });
+});
+
+describe('removing a free panel that holds a result', () => {
+  it('takes the result out of the layout with it', () => {
+    const base = createEmptyProject();
+    const withAnalysis = addAnalysis('a', base.dataTables[0].id, 'descriptive')(base);
+    const placed = setLayoutResult('l', 1, 'r', 'a', 'table', 'Summary')(addLayout('l', { arrangement: { kind: 'grid', cols: 2, rows: 1 } })(withAnalysis));
+    const free = freeLayout('l')(placed);
+    expect(free.layouts?.[0].results).toHaveLength(1);
+    const removed = removeFreePanel('l', 1)(free).layouts![0];
+    expect(removed.panels).toHaveLength(1);
+    expect(removed.results ?? []).toHaveLength(0);
   });
 });

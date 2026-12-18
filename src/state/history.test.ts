@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createExampleProject } from '../model/defaults';
 import { historyReducer, initialHistory, scopeCoalesceKey } from './history';
-import { patchChart } from './commands';
+import { addAnalysis, patchChart, removeAnalysis, setOneSampleTest } from './commands';
 
 describe('undo transactions', () => {
   it('does not merge title edits on different charts made within the coalescing window', () => {
@@ -128,5 +128,30 @@ describe('opening another project', () => {
     expect(h.past).toHaveLength(0);
     expect(h.future).toHaveLength(0);
     expect(historyReducer(h, { type: 'undo' })).toBe(h);
+  });
+});
+
+describe('cancelling a new analysis', () => {
+  const table = (p: ReturnType<typeof createExampleProject>) => p.dataTables[0];
+  const made = () => {
+    const p = createExampleProject();
+    return { p, h: historyReducer(initialHistory(p), { type: 'commit', label: 'New analysis', command: addAnalysis('an', table(p).id, 'onesample'), now: 0 }) };
+  };
+  it('undoes the creation when it is the last step', () => {
+    const { p, h } = made();
+    const out = historyReducer(h, { type: 'cancel-new', id: 'an', remove: removeAnalysis('an'), now: 1 });
+    expect(out.present.analyses ?? []).toHaveLength(p.analyses?.length ?? 0);
+  });
+  it('undoes no other edit: after options were applied and undone and a cell was typed, only the analysis is removed', () => {
+    const { p, h } = made();
+    const t = table(p);
+    let x = historyReducer(h, { type: 'commit', label: 'Test options', command: setOneSampleTest('an', { procedure: 'one_sample_t', mu: 1, sides: 'two', adjust: 'none' }, 0.95), now: 2 });
+    x = historyReducer(x, { type: 'undo' });
+    x = historyReducer(x, { type: 'commit', label: 'Edit cell', command: setCells(t.id, [{ row: 0, col: 0, value: 17 }]), now: 3 });
+    const cell = (s: typeof x) => s.present.dataTables[0].groups[0].observations[0]?.value;
+    expect(cell(x)).toBe(17);
+    const out = historyReducer(x, { type: 'cancel-new', id: 'an', remove: removeAnalysis('an'), now: 4 });
+    expect(out.present.analyses?.some((a) => a.id === 'an') ?? false).toBe(false);
+    expect(cell(out)).toBe(17);
   });
 });

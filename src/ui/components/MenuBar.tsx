@@ -3,8 +3,8 @@ import { useDismiss } from './hooks';
 
 /** One row of a menu: an action, a switch (`checked` given), a row that opens a list of actions at its side (a submenu), or a line between groups. */
 export type MenuEntry =
-  | { kind?: 'item'; hidden?: boolean; label: string; shortcut?: string; title?: string; disabled?: boolean; checked?: boolean; icon?: ReactNode; onSelect: () => void }
-  | { kind: 'submenu'; hidden?: boolean; label: string; title?: string; disabled?: boolean; icon?: ReactNode; entries: MenuEntry[] }
+  | { kind?: 'item'; hidden?: boolean; label: string; shortcut?: string; title?: string; disabled?: boolean; checked?: boolean; icon?: ReactNode; largeIcon?: boolean; onSelect: () => void }
+  | { kind: 'submenu'; hidden?: boolean; label: string; title?: string; disabled?: boolean; icon?: ReactNode; largeIcon?: boolean; entries: MenuEntry[] }
   | { kind: 'separator' };
 
 export interface MenuSpec {
@@ -183,7 +183,7 @@ export function MenuBar({ menus, children }: { menus: MenuSpec[]; children?: Rea
                 onClick={(ev) => openSub(k, ev.currentTarget, false)}
                 onMouseEnter={(ev) => openSub(k, ev.currentTarget, false)}
               >
-                <span className="menu-mark" aria-hidden="true">{e.icon ?? ''}</span>
+                <span className={`menu-mark${e.largeIcon ? ' menu-mark-large' : ''}`} aria-hidden="true">{e.icon ?? ''}</span>
                 <span className="menu-label">{e.label}</span>
                 <span className="menu-shortcut" aria-hidden="true">▸</span>
               </button>
@@ -202,7 +202,7 @@ export function MenuBar({ menus, children }: { menus: MenuSpec[]; children?: Rea
                   e.onSelect();
                 }}
               >
-                <span className="menu-mark" aria-hidden="true">{e.checked ? '✓' : (e.icon ?? '')}</span>
+                <span className={`menu-mark${e.largeIcon ? ' menu-mark-large' : ''}`} aria-hidden="true">{e.checked ? '✓' : (e.icon ?? '')}</span>
                 <span className="menu-label">{e.label}</span>
                 {e.shortcut && <span className="menu-shortcut">{e.shortcut}</span>}
               </button>
@@ -229,7 +229,7 @@ export function MenuBar({ menus, children }: { menus: MenuSpec[]; children?: Rea
                   e.onSelect();
                 }}
               >
-                <span className="menu-mark" aria-hidden="true">{e.icon ?? (e.checked ? '✓' : '')}</span>
+                <span className={`menu-mark${e.largeIcon ? ' menu-mark-large' : ''}`} aria-hidden="true">{e.icon ?? (e.checked ? '✓' : '')}</span>
                 <span className="menu-label">{e.label}</span>
                 {e.icon && e.checked && <span className="menu-tick" aria-hidden="true">✓</span>}
               </button>

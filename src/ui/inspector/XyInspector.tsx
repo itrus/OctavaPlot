@@ -70,7 +70,7 @@ export function XyInspector({ chart, table }: { chart: Chart; table: DataTable }
   // A series of the selection that is gone (deleted) leaves the selection.
   useEffect(() => {
     if (selection.kind === 'groups' && several.length !== selection.groupIds.length) setSelection(selectionOfGroups(several));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The dependency list leaves out what does not change what is calculated, on purpose.
   }, [several.length, selection.kind]);
   const first = selected ?? series.find((g) => g.id === several[0]);
   const sampleIndex = first ? series.indexOf(first) : 0;

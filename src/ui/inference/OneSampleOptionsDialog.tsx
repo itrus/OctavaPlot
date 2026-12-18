@@ -8,12 +8,7 @@ import { OptionTabs } from './OptionTabs';
 import { parseSeed, SeedField } from './SeedField';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
-
-/** A test value as typed: a finite number (a comma is read as a decimal point), or null. */
-const parseValue = (text: string): number | null => {
-  const v = Number(text.trim().replace(',', '.'));
-  return text.trim() !== '' && Number.isFinite(v) ? v : null;
-};
+import { typedNumber } from '../../util/typedNumber';
 
 /**
  * The options of a one-sample test: the test, the test value, the sides, the confidence level and the adjustment of the p-values.
@@ -42,7 +37,7 @@ export function OneSampleOptionsDialog({ test, level, display, tableName, groupe
   const [shown, setShown] = useState(display);
   const [seedText, setSeedText] = useState(String(seed));
   const chosenSeed = parseSeed(seedText);
-  const mu = parseValue(muText);
+  const mu = typedNumber(muText);
   const apply = () => mu !== null && chosenLevel !== null && chosenSeed !== null && onApply({ procedure, mu, sides, adjust, ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
   return (
     <Modal title="One-sample test" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={mu === null || chosenLevel === null || chosenSeed === null}>

@@ -7,10 +7,9 @@ import { createEmptyProject, createExampleProject } from '../model/defaults';
 import { canonicalObservationId, canonicalRowId } from '../model/table/rows';
 import type { TableKind, Project } from '../model/types';
 import { addAnnotation, addChart, addDataTable, addReferenceLine, patchStyle, setProjectName, setRowTitles } from './commands';
-import { MAX_PROJECT_BYTES, openedStatus, PROJECT_EXTENSION, projectToFileText, readProjectFile, refusedStatus, type ProjectSource, openDecision } from './projectFile';
+import { assertFitsFile, MAX_PROJECT_BYTES, openedStatus, PROJECT_EXTENSION, projectToFileText, readProjectFile, refusedStatus, type ProjectSource, openDecision } from './projectFile';
 import { parseProjectWithNotes } from './serialize';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = Record<string, any>;
 
 const encoder = new TextEncoder();
@@ -213,4 +212,14 @@ describe('Open after the file is read', () => {
   it('asks again after an edit', () => expect(openDecision({ token: 2, latest: 2, base: a, present: {} })).toBe('ask'));
   it('drops an Open that a later one overtook', () => expect(openDecision({ token: 1, latest: 2, base: a, present: a })).toBe('drop'));
   it('drops it even when the project changed too', () => expect(openDecision({ token: 1, latest: 2, base: a, present: {} })).toBe('drop'));
+});
+
+describe('a project that is saved can be opened again', () => {
+  it('refuses a file text above the limit of the reader, measured in UTF-8 bytes (a multi-byte character counts for its bytes)', () => {
+    expect(() => assertFitsFile('a'.repeat(100), 100)).not.toThrow();
+    expect(() => assertFitsFile('a'.repeat(101), 100)).toThrow(/could not be opened again/);
+    // 34 characters of 3 bytes each are 102 bytes: over 100, though under 100 characters.
+    expect(() => assertFitsFile('€'.repeat(34), 100)).toThrow(/could not be opened again/);
+    expect(() => assertFitsFile('€'.repeat(33), 100)).not.toThrow();
+  });
 });

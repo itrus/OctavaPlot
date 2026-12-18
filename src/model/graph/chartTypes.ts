@@ -32,7 +32,7 @@ const TABLE_TYPES: readonly TableTypeInfo[] = [
   {
     kind: 'contingency',
     label: 'Contingency table',
-    layout: 'Each row is a group of subjects (Treated, Control); each column is an outcome (Cured, Not cured); the cells are counts.',
+    layout: 'Each row is an outcome (Cured, Not cured); each column is a group of subjects (Treated, Control); the cells are counts.',
   },
   {
     kind: 'survival',

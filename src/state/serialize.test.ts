@@ -6,7 +6,6 @@ import type { Project } from '../model/types';
 import { AUTOSAVE_KEY, loadAutosave, parseProject, parseProjectWithNotes, stringifyProject } from './serialize';
 import { addDataTable } from './commands';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = Record<string, any>;
 
 const layer0 = (p: Project) => p.charts[0].layers[0];

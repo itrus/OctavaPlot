@@ -67,9 +67,6 @@ export function logisticNotes(g: LogisticResult, labels: Labels): ResultNote[] {
   return out;
 }
 
-export const logisticFootnote =
-  'Each series is fitted on its own by maximum likelihood (glm in R, binomial family, logit link): the probability that Y is 1 is 1 / (1 + e^-(B0 + B1 X)). The P values of the coefficients are Wald z tests; the likelihood-ratio test compares the model with one that has no slope. The intervals of the coefficients and of the odds ratio are profile-likelihood intervals (Wald intervals when R could not make them, said in the notes); the X at a probability has a delta-method interval. Tjur\'s R squared is the mean fitted probability of the 1s minus that of the 0s.';
-
 /** The Interpretation: a paragraph for each series, then the methods. */
 export function logisticInterpretation(reply: LogisticReply, labels: Labels, heading: string, input: Pick<RegressionInput, 'xLabel' | 'pooled'>, precision = PRECISION_DEFAULT): Interpretation {
   const F = (v: number) => fmt(v, precision);

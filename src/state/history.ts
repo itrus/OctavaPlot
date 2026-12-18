@@ -23,6 +23,8 @@ type HistoryAction =
   | { type: 'commit'; label: string; command: Command; coalesceKey?: string; now: number }
   | { type: 'undo' }
   | { type: 'redo' }
+  /** Takes back an analysis that was just made and left without settings: its own creation is undone when that is the last step, otherwise it is removed (`remove`) as a step of its own, so that no other edit is undone. */
+  | { type: 'cancel-new'; id: string; remove: Command; now: number }
   | { type: 'replace'; project: Project }
   /** A change of the project that is no step of its own: a result of R filed with its analysis. Undo and Redo go over it. */
   | { type: 'attach'; command: Command };
@@ -73,6 +75,13 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
         coalesce: null,
         lastAction: `Undid: ${snap.label}`,
       };
+    }
+    case 'cancel-new': {
+      const snap = state.past[state.past.length - 1];
+      const has = (p: Project) => p.analyses?.some((a) => a.id === action.id) ?? false;
+      if (!has(state.present)) return state;
+      if (snap && !has(snap.project)) return historyReducer(state, { type: 'undo' });
+      return historyReducer(state, { type: 'commit', label: 'Cancel new analysis', command: action.remove, now: action.now });
     }
     case 'redo': {
       const snap = state.future[0];

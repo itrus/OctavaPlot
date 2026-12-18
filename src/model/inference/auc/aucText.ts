@@ -51,9 +51,6 @@ export function aucNotes(g: AucResult, labels: Labels): ResultNote[] {
   return out;
 }
 
-export const aucFootnote =
-  'The area is measured by the trapezoidal rule between the mean Y of neighbouring X values (the points sorted by X; the values at one X, replicates or rows with the same X, averaged), from the baseline Y: area below it counts as negative, and a segment that crosses it is split where it crosses. With two or more values at every X, the standard error of the net area comes from the standard errors of the means (the area is a weighted sum of them), with a t interval on Satterthwaite\'s degrees of freedom.';
-
 /** The Interpretation: a line for each series, then the methods. */
 export function aucInterpretation(reply: AucReply, labels: Labels, heading: string, input: Pick<RegressionInput, 'xLabel'>, precision = PRECISION_DEFAULT): Interpretation {
   const F = (v: number) => fmt(v, precision);

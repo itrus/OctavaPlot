@@ -23,9 +23,9 @@ export function useRestyle(chart: Chart): (scope: StyleScope, patch: Partial<Cha
 export function useScopedEdits(chart: Chart, layer: ChartLayer, scope: StyleScope, scopeIds: readonly Id[], inScope: ReadonlyArray<Pick<Group, 'id' | 'paletteIndex'>>) {
   const { run } = useCommands();
   const inScopeKey = inScope.map((g) => g.id).join();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // The dependency list leaves out what does not change what is calculated, on purpose.
   const mixedStyle = useMemo(() => mixedStyleKeys(chart, layer, inScope), [chart, layer, inScopeKey]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // The dependency list leaves out what does not change what is calculated, on purpose.
   const mixedSummary = useMemo(() => mixedSummaryKeys(layer, inScope.map((g) => g.id)), [layer, inScopeKey]);
   /** A setting these data sets have their own value for: the dot beside it is the way back to the graph's value; "mixed" when they differ. */
   const ov = (key: keyof ChartStyle): Overridden => {

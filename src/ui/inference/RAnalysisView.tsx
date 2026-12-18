@@ -12,7 +12,6 @@ import { estimationPlot } from '../../chart/export/estimationPlot';
 import { EstimationPlotPanel } from './EstimationPlotPanel';
 import { InterpretationPanel, ResultTabBar, RText, type ResultTab } from './ResultTabs';
 import type { RRunState } from './useRRun';
-import type { ResultSummary } from '../../model/inference/summary/summary';
 
 const EMPTY_SHEET: Sheet = { corner: '', columns: [], rows: [] };
 
@@ -37,7 +36,6 @@ export interface RContent {
   /** The number-at-risk table of a survival analysis: a tab of its own after Results. */
   risk?: Sheet;
   /** What was analysed, the conclusion in plain words and the checks of the conditions, over the sheet of the Results tab. */
-  summary?: ResultSummary | null;
 }
 
 interface Props {
@@ -81,14 +79,19 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   const shown = tab === 'risk' ? content?.risk : content?.sheet;
   const selection = useSheetSelection(shown ?? EMPTY_SHEET, setStatus);
 
+  // While R calculates, the results on screen are those of the request before (dimmed): they are not copied or exported beside the new data.
+  const pending = run.status === 'running';
+  const wait = () => setStatus('R is still calculating this result: try again in a moment.');
   const exportCsv = () => {
     if (!content) return;
+    if (pending) return wait();
     downloadBlob(new Blob([sheetText(shown ?? content.sheet, ',') + '\r\n'], { type: 'text/csv;charset=utf-8' }), exportFileName(name, 'csv', settings.timestampExports));
     setStatus(`Exported ${name} as CSV.`);
   };
   // What the tab chosen shows, for Copy (and Edit → Copy results).
   const copy = async () => {
     if (!content) return;
+    if (pending) return wait();
     const [text, done] =
       tab === 'plot' ? [estimationPlot(content.estimation?.groups ?? [], content.estimation?.results ?? [], '', content.estimation?.reference, content.estimation?.ranked)?.svg ?? '', 'The plot was copied to the clipboard as SVG text.']
       : tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
@@ -123,7 +126,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
 
   return (
     <div className="analysis-view" onKeyDown={onViewKey}>
-      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
+      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null && !pending} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
       <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={onScrollerKey} onCopy={tab === 'results' || tab === 'risk' ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (
           blocked
@@ -142,7 +145,6 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
                 {tab === 'results' && (
                   <>
                     {content.banner && <div className="field-error test-message">{content.banner}</div>}
-                    {content.summary && <SummaryBox summary={content.summary} />}
                     <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={content.sheet} selection={selection} /></div>
                     {content.notes && content.notes.length > 0 && (
                       <ul className="test-notes" aria-label="Notes">
@@ -168,27 +170,5 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
       </div>
       {dialog}
     </div>
-  );
-}
-
-/** The summary over the sheet: what was analysed, the conclusion of each result, and the conditions, each marked as holding or not (a check never blocks the test). */
-function SummaryBox({ summary }: { summary: ResultSummary }) {
-  return (
-    <section className="result-summary" aria-label="Summary">
-      <p className="result-analysed"><strong>Analysed:</strong> {summary.analysed}</p>
-      {summary.conclusions.map((c, i) => (
-        <p key={i} className="result-conclusion">{c.label && <strong>{c.label}: </strong>}{c.text}</p>
-      ))}
-      {summary.checks.length > 0 && (
-        <ul className="result-checks" aria-label="Conditions">
-          {summary.checks.map((c, i) => (
-            <li key={i} className={c.ok ? 'check-ok' : 'check-warn'}>
-              <span className="check-mark" aria-hidden="true">{c.ok ? '✓' : '!'}</span>
-              <span><strong>{c.label}</strong>{c.ok ? '' : ' (may not hold)'}: {c.text}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

@@ -209,6 +209,21 @@ function dataColumns(header: string[], offset: number): CsvColumn[] {
   return cols;
 }
 
+/**
+ * A column named "<Group> factor" is the factor of the group before it only when it holds one text (a factor is one text for a column). One with
+ * different values is a data column that happens to have that name, and is kept as one: its values are not dropped.
+ */
+function demoteVaryingFactors(cols: CsvColumn[], body: string[][]): CsvColumn[] {
+  return cols.flatMap((c) => {
+    const at = c.factor;
+    if (at === undefined) return [c];
+    const texts = new Set(body.map((rec) => (rec[at] ?? '').trim()).filter((t) => t !== ''));
+    if (texts.size <= 1) return [c];
+    const { factor: _factor, ...rest } = c;
+    return [rest, { at }];
+  });
+}
+
 /** Whether the first column holds row titles: automatic goes by the header "Row title". */
 export type FirstColumn = 'auto' | 'titles' | 'values';
 
@@ -241,7 +256,7 @@ function readCsv(text: string, separator: DecimalSeparator, delimiter: CsvDelimi
   }
   const hasTitles = firstColumn === 'auto' ? header[0]?.trim().toLowerCase() === ROW_TITLE_HEADER.toLowerCase() : firstColumn === 'titles';
   const offset = hasTitles ? 1 : 0;
-  const cols = dataColumns(header, offset);
+  const cols = demoteVaryingFactors(dataColumns(header, offset), records.slice(1));
   const width = cols.length;
   const lineWidth = header.length - offset;
   if (width < 1) return { error: 'The file has no data columns.' };

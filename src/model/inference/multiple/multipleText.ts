@@ -85,9 +85,6 @@ export function multipleNotes(g: MultipleResult, labels: Labels): ResultNote[] {
   return out;
 }
 
-export const multipleFootnote =
-  'One variable is explained by the predictors chosen, by least squares (lm in R), on the rows where all of them have a value: Y = B0 + B1 X1 + B2 X2 + .... Each coefficient is the change of Y for one unit of its predictor with the other predictors held fixed; its P value is a t test against 0. The F test asks whether the predictors together explain any of Y. The variance inflation factor (VIF) of a predictor is 1 / (1 - R squared of it on the other predictors).';
-
 /** The Interpretation: the fit, a line for each predictor, then the methods. */
 export function multipleInterpretation(reply: MultipleReply, labels: Labels, heading: string, input: Pick<MultipleInput, 'averaged'>, precision = PRECISION_DEFAULT): Interpretation {
   const F = (v: number) => fmt(v, precision);

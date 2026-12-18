@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createExampleProject } from '../model/defaults';
 import { canonicalObservationId } from '../model/table/rows';
 import type { Project } from '../model/types';
-import { addChart, addDataTable, addRows, patchStyle } from './commands';
+import { addChart, addDataTable, addRows, patchStyle, setCells } from './commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from './serialize';
+import { tableTextCacheSize } from './tableCodec';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = Record<string, any>;
 
 const tableJson = (p: Project): Any => (JSON.parse(stringifyProject(p)) as Any).project.dataTables[0];
@@ -161,5 +161,31 @@ describe('the size of all tables in a file', () => {
     const wide = { ...t, rowCount: 100000, groups: Array.from({ length: 150 }, (_, i) => ({ ...t.groups[0], id: `g${i}`, observations: [] })) };
     env.project.dataTables = [wide, { ...wide, id: 'b' }, { ...wide, id: 'c' }];
     expect(() => parseProject(JSON.stringify(env))).toThrow(/together/);
+  });
+});
+
+describe('the texts of tables kept for the next autosave', () => {
+  it('keeps one text for each table of the project, not one for every version of it, and lets go of a table that is gone', () => {
+    let p = addDataTable('cache-a', 'column', { sample: true })(createExampleProject());
+    stringifyProject(p);
+    const before = tableTextCacheSize();
+    for (let i = 0; i < 30; i++) {
+      p = setCells('cache-a', [{ row: 0, col: 0, value: i }])(p);
+      stringifyProject(p);
+    }
+    expect(tableTextCacheSize()).toBe(before);
+    // Another project (another set of tables): the texts of the first are dropped.
+    stringifyProject(createExampleProject());
+    expect(tableTextCacheSize()).toBeLessThan(before);
+  });
+  it('writes the same text with and without the cache', () => {
+    let p = addDataTable('cache-b', 'column', { sample: true })(createExampleProject());
+    const first = stringifyProject(p);
+    expect(stringifyProject(p)).toBe(first);
+    p = setCells('cache-b', [{ row: 1, col: 0, value: 4242 }])(p);
+    const edited = stringifyProject(p);
+    expect(edited).not.toBe(first);
+    expect(edited).toContain('4242');
+    expect(parseProject(edited).dataTables.find((t) => t.id === 'cache-b')!.groups[0].observations[1].value).toBe(4242);
   });
 });

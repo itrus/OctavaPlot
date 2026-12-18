@@ -30,8 +30,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               <Check checked={settings.autosave} onChange={(v) => {
                 // Switching off stops the writing; what was written before would stay in the browser, so it is deleted (after asking).
                 if (!v && !window.confirm('Switch Autosave off?\n\nThe copy of the project kept in this browser will be deleted. Work that is not saved as a file can then not be recovered.')) return;
-                if (!v) clearBrowserCopies();
+                // The setting is stored first, then the copies are deleted: another tab that sees the copy gone finds Autosave already off.
                 updateSettings({ autosave: v });
+                if (!v) clearBrowserCopies();
               }} ariaLabel="Autosave" />
             </Field>
             <Field label="Start new tables with sample data" hint="On: a new project, and the New Data Table dialog, start with sample data. Off: they start with blank tables (the dialog still lets you choose).">

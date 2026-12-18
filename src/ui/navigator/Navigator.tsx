@@ -17,7 +17,7 @@ import { navFold, navStep } from './navKeys';
 import { NewAnalysisDialog } from '../dialogs/NewAnalysisDialog';
 import { NewLayoutDialog, type NewLayoutOptions } from '../dialogs/NewLayoutDialog';
 import { NewGraphDialog } from '../dialogs/NewGraphDialog';
-import { analysesOf, analysisKindApplies, ANALYSIS_ENTRIES } from '../../model/project/analysis';
+import { analysesOf, analysisKindApplies, entryOfKind, isAnalysisKind, ANALYSIS_ENTRIES } from '../../model/project/analysis';
 import { NewTableDialog } from '../dialogs/NewTableDialog';
 
 const sameView = (a: ViewRef, b: ViewRef) => a.kind === b.kind && a.id === b.id;
@@ -240,14 +240,15 @@ export function Navigator() {
     run(color ? 'Highlight' : 'Remove highlight', setHighlight(view.kind, view.id, color));
   });
   useCommand('new-table', () => setDialog('table'));
-  // Analyze → an analysis: made at once of the current table when it applies; otherwise the window, with that analysis chosen.
-  const [analysisEntry, setAnalysisEntry] = useState<string | undefined>(undefined);
+  // Analyze → an analysis (the kind, chosen in the menu or its submenu): made at once of the current table when it applies; otherwise the window, with that analysis chosen.
+  // An entry name that is not a kind (a family) opens the window on that family, with no analysis chosen.
+  const [analysisEntry, setAnalysisEntry] = useState<{ entry?: string; kind?: AnalysisKind }>({});
   useCommand('new-analysis', (detail) => {
-    const entry = ANALYSIS_ENTRIES.find((a) => a.id === detail);
+    const kind = isAnalysisKind(detail) ? detail : undefined;
+    const entry = kind ? entryOfKind(kind) : ANALYSIS_ENTRIES.find((a) => a.id === detail);
     const table = project.dataTables.find((t) => t.id === currentTableId);
-    // An entry of one analysis is made at once; the tests of groups ask which of the three first.
-    if (entry && entry.kinds.length === 1 && table && analysisKindApplies(entry.kinds[0], table.kind)) return createAnalysis(table.id, entry.kinds[0]);
-    setAnalysisEntry(entry?.id);
+    if (kind && table && analysisKindApplies(kind, table.kind)) return createAnalysis(table.id, kind);
+    setAnalysisEntry({ entry: entry?.id, kind });
     setDialog('analysis');
   });
   const newItem = (label: string, onClick: () => void) => (
@@ -274,7 +275,7 @@ export function Navigator() {
           {open.results && (
             <>
               {analysesOf(project).map((a) => item({ kind: 'analysis', id: a.id }, 'Σ', a.name, [], undefined, a.highlight))}
-              {newItem('New Analysis…', () => { setAnalysisEntry(undefined); setDialog('analysis'); })}
+              {newItem('New Analysis…', () => { setAnalysisEntry({}); setDialog('analysis'); })}
             </>
           )}
           {separator}
@@ -323,7 +324,7 @@ export function Navigator() {
       {pendingDelete && <ConfirmDeleteDialog what={pendingDelete.what} effects={pendingDelete.effects} project={project} onConfirm={() => { const go = pendingDelete.go; setPendingDelete(null); go(); }} onClose={() => setPendingDelete(null)} />}
       {dialog === 'table' && <NewTableDialog defaultSample={settings.newProjectSample} onCreate={createTable} onClose={() => setDialog(null)} />}
       {dialog === 'layout' && <NewLayoutDialog charts={project.charts} initialChartId={view.kind === 'chart' ? view.id : undefined} onCreate={createLayout} onClose={() => setDialog(null)} />}
-      {dialog === 'analysis' && <NewAnalysisDialog initialEntry={analysisEntry} contextKind={project.dataTables.find((t) => t.id === currentTableId)?.kind} tables={project.dataTables} initialTableId={currentTableId ?? project.dataTables[0].id} onCreate={createAnalysis} onClose={() => setDialog(null)} />}
+      {dialog === 'analysis' && <NewAnalysisDialog initialEntry={analysisEntry.entry} initialKind={analysisEntry.kind} contextKind={project.dataTables.find((t) => t.id === currentTableId)?.kind} tables={project.dataTables} initialTableId={currentTableId ?? project.dataTables[0].id} onCreate={createAnalysis} onClose={() => setDialog(null)} />}
       {dialog === 'graph' && <NewGraphDialog tables={project.dataTables} charts={project.charts} initialTableId={currentTableId ?? project.dataTables[0].id} initialChartId={view.kind === 'chart' ? view.id : undefined} onCreate={createGraph} onCreateLike={createGraphLike} onClose={() => setDialog(null)} />}
     </nav>
   );

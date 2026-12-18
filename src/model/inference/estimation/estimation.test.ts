@@ -125,4 +125,16 @@ describe('the estimation of a test of groups', () => {
     expect(estimationRScript([{ id: 'g1', values: [1, 2] }, { id: 'g2', values: [3, 4] }], 0.95, { g1: 'A', g2: 'B' }, 'T', undefined, false, 2012, 'pooled')).toContain('rank(unlist(groups');
     expect(estimationRScript([{ id: 'g1', values: [1, 2] }], 0.95, { g1: 'A' }, 'T', 1, false, 2012, 'signed')).toContain('sign(x - mu) * rank(abs(x - mu))');
   });
+
+describe('the bootstrap of the scripts', () => {
+  it('draws its resamples a batch at a time, in all three scripts: no matrix of every value of every resample', () => {
+    const two = [{ id: 'g1', values: [1, 2] }, { id: 'g2', values: [3, 4] }];
+    for (const script of [estimationRScript(two, 0.95, { g1: 'A', g2: 'B' }, 'T'), estimationRScript(two.slice(0, 1), 0.95, { g1: 'A' }, 'T', 1), estimationRScript(two, 0.95, { g1: 'A', g2: 'B' }, 'T', undefined, true)]) {
+      expect(script).toContain('boot_means <- function(x, B, batch_values = 1e6)');
+      expect(script).toMatch(/boot <- boot_means\(/);
+      expect(script).not.toContain('sample(x, n * B');
+      expect(script).not.toContain('n2 * B');
+    }
+  });
+});
 });

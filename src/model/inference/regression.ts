@@ -1,4 +1,4 @@
-import type { DataTable, Id } from '../types';
+import type { Analysis, DataTable, Id, RegressionTest } from '../types';
 import { correlationInput } from './correlation';
 import { STATS_PROTOCOL } from './rReply';
 
@@ -38,20 +38,28 @@ export function regressionInput(table: DataTable): RegressionInput {
   return { xLabel: c.xLabel, series: c.series, empty: c.empty, pooled: c.pooled, refusal };
 }
 
-/** The request of protocol 1 (null when the table is refused). */
-export function regressionRequest(level: number, input: RegressionInput) {
+/** The line has an intercept unless it is forced through the origin. */
+export const DEFAULT_REGRESSION_TEST: RegressionTest = { origin: false };
+
+export const regressionTestOf = (analysis: Pick<Analysis, 'regression'>): RegressionTest => ({ ...DEFAULT_REGRESSION_TEST, ...analysis.regression });
+
+/**
+ * The request of protocol 1 (null when the table is refused). `origin` is sent only when it is true, so that the request of a line with an
+ * intercept stays what it was (and so does the result kept with an older analysis).
+ */
+export function regressionRequest(level: number, input: RegressionInput, test: RegressionTest = DEFAULT_REGRESSION_TEST) {
   if (input.refusal) return null;
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'lm' as const,
-    options: { level },
+    options: { level, ...(test.origin ? { origin: true as const } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }
 export type RegressionRequest = NonNullable<ReturnType<typeof regressionRequest>>;
 
 /** The request of the analysis of a table, as text: what a stored result is keyed by and what the graph checks it against; null when there is none. */
-export function regressionKey(table: DataTable, level: number): string | null {
-  const request = regressionRequest(level, regressionInput(table));
+export function regressionKey(table: DataTable, level: number, test: RegressionTest = DEFAULT_REGRESSION_TEST): string | null {
+  const request = regressionRequest(level, regressionInput(table), test);
   return request === null ? null : JSON.stringify(request);
 }

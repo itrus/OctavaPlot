@@ -333,6 +333,8 @@ export function formatTimeCell(value: number | null, col: TimeColumn): string {
     return rest % 60 === 0 && t.micro === 0 ? clock : `${clock}:${two(rest % 60)}${fractionText(t.micro)}`;
   }
   const seconds = col.kind === 'date' ? value * 86400 : col.zone === 'local' ? wallFromInstant(value) : value;
+  // The hour that the clocks repeat when they go back reads the same twice: the instant that reading would be taken for on its own is not this one, so this one says its offset.
+  const ambiguous = col.kind === 'datetime' && col.zone === 'local' && Math.abs(instantFromWall(seconds) - value) > 1e-6;
   const { whole, micro } = splitSeconds(seconds);
   const days = Math.floor(whole / 86400);
   if (days < MIN_DAY || days > MAX_DAY) return String(value);
@@ -340,5 +342,12 @@ export function formatTimeCell(value: number | null, col: TimeColumn): string {
   const date = `${String(year).padStart(4, '0')}-${two(month)}-${two(day)}`;
   if (col.kind === 'date' && Number.isInteger(value)) return date;
   const rest = whole - days * 86400;
-  return `${date}T${two(Math.floor(rest / 3600))}:${two(Math.floor((rest % 3600) / 60))}:${two(rest % 60)}${fractionText(micro)}`;
+  const wall = `${date}T${two(Math.floor(rest / 3600))}:${two(Math.floor((rest % 3600) / 60))}:${two(rest % 60)}${fractionText(micro)}`;
+  return ambiguous ? `${wall}${offsetText(seconds - value)}` : wall;
+}
+
+/** An offset east of UTC as +hh:mm. */
+function offsetText(seconds: number): string {
+  const minutes = Math.round(Math.abs(seconds) / 60);
+  return `${seconds < 0 ? '-' : '+'}${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
 }

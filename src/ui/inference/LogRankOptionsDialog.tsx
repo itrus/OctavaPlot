@@ -6,14 +6,10 @@ import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { OptionTabs } from './OptionTabs';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
+import { typedOptional } from '../../util/typedNumber';
 
 /** A positive number as typed ("12", "2,5"), undefined when empty (automatic), null when it is not one. */
-const parsePositive = (text: string): number | undefined | null => {
-  const t = text.trim().replace(',', '.');
-  if (t === '') return undefined;
-  const v = Number(t);
-  return Number.isFinite(v) && v > 0 ? v : null;
-};
+const parsePositive = (text: string): number | undefined | null => typedOptional(text, (v) => v > 0);
 
 /**
  * The options of a log-rank analysis of a survival table: the weights (the log-rank test or the Peto-Peto test) and the confidence level of the

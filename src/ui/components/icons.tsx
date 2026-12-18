@@ -436,28 +436,56 @@ export const LAYOUT_PAGE_ICONS: Record<'page' | 'panels' | 'graphs' | 'legend' |
   export: ExportIcon,
 };
 
+/** A tick in a circle: the data checks (the assumptions of the tests, the outliers). */
+const ChecksIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.8" />
+    <path d="M5.2 8.2l2 2 3.6-4.2" />
+  </Icon>
+);
+
+/** A straight line and a curve over the same axes: the regressions (line, curve, logistic, multiple). */
+const RegressionsIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" />
+    <path d="M3.8 11.4l8.4-4.6" strokeOpacity=".55" />
+    <path d="M3.6 12.2C7 12.2 7.6 4.6 12.8 4.2" />
+  </Icon>
+);
+
+/** A pie with two slices marked out: counts and proportions. */
+const ProportionsIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.6" />
+    <path d="M8 8V2.4M8 8l4.8 2.9" />
+  </Icon>
+);
+
 /** The icon of each entry of the Analyze menu and of the New analysis window, by the ID of the entry (see model/project/analysis.ts). */
 export const ANALYSIS_ICONS: Readonly<Record<string, () => ReactNode>> = {
   descriptive: DescriptiveIcon,
+  checks: ChecksIcon,
   groups: TestGroupsIcon,
   correlation: CorrelationIcon,
-  matched: MatchedIcon,
+  regressions: RegressionsIcon,
+  proportions: ProportionsIcon,
   logrank: LogRankIcon,
-  repeated: RepeatedIcon,
+  auc: AucIcon,
+};
+
+/** The icon of each analysis that is chosen under a family (a submenu of the menu, a choice in the window), by its kind. */
+export const KIND_ICONS: Readonly<Record<string, () => ReactNode>> = {
   assumptions: AssumptionsIcon,
+  outliers: OutliersIcon,
+  onesample: OneSampleIcon,
+  twogroup: TwoGroupsIcon,
+  multigroup: ManyGroupsIcon,
   twoway: TwoWayIcon,
-  contingency: ContingencyIcon,
+  repeated: RepeatedIcon,
   regression: RegressionIcon,
   nonlinear: NonlinearIcon,
   logistic: LogisticIcon,
   multiple: MultipleIcon,
-  auc: AucIcon,
-  outliers: OutliersIcon,
-};
-
-/** The icons of the three tests of groups, chosen under "Tests of groups": one, two and three bars. */
-export const GROUP_TEST_ICONS: Readonly<Record<string, () => ReactNode>> = {
-  onesample: OneSampleIcon,
-  twogroup: TwoGroupsIcon,
-  multigroup: ManyGroupsIcon,
+  contingency: ContingencyIcon,
+  matched: MatchedIcon,
 };

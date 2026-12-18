@@ -2,14 +2,14 @@
 import type { Id } from '../../types';
 import type { ComparisonReply, ContingencyReply, TableReply, TrendReply } from '../contingency/contingencyReply';
 import type { CochranReply, McNemarReply } from '../matchedReply';
-import { ALPHA, fmt, pct } from '../report';
+import { ALPHA, fmt, pct, ratePct } from '../report';
 import { severalConclusion } from './groupsSummary';
 import { contrastConclusion, listWords, pWords, rangeWords, type Check, type Conclusion, type ResultSummary } from './summary';
 
 type Labels = Record<Id, string>;
 
 /** "5 of 12 (41.7%)". */
-const ofWords = (events: number, n: number) => `${events} of ${n}${n > 0 ? ` (${pct(events / n)})` : ''}`;
+const ofWords = (events: number, n: number) => `${events} of ${n}${n > 0 ? ` (${ratePct(events / n)})` : ''}`;
 
 /**
  * The check of the expected counts of a chi-square test (Cochran's rule: none under 1 and no more than a fifth under 5); null
@@ -103,7 +103,7 @@ export function trendSummary(reply: TrendReply, labels: Labels, response: string
   if (g.test.unavailable !== undefined) text = `No conclusion: there is no test, because ${g.test.unavailable}.`;
   else {
     const slope = g.slope.unavailable === undefined && Number.isFinite(g.slope.value.value) ? g.slope.value.value : undefined;
-    const per = slope === undefined ? '' : `: the proportion ${slope >= 0 ? 'rises' : 'falls'} by about ${pct(Math.abs(slope))} a step`;
+    const per = slope === undefined ? '' : `: the proportion ${slope >= 0 ? 'rises' : 'falls'} by about ${ratePct(Math.abs(slope))} a step`;
     text = g.test.p.value <= ALPHA
       ? `The data show a trend of "${response}" over the groups in their order (${pWords({ raw: g.test.p })})${per}.`
       : `The data don't show a trend of "${response}" over the groups in their order (${pWords({ raw: g.test.p })}). That doesn't prove there is none.`;

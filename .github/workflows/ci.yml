@@ -33,8 +33,9 @@ jobs:
       - name: Test
         run: npm test
 
+      # The types were checked above: the build does not check them again.
       - name: Build
-        run: npm run build
+        run: npm run bundle
 
   # The browser tests (e2e/): the installed Google Chrome of the runner, the development server, a fresh profile for each test.
   browser:
@@ -54,3 +55,48 @@ jobs:
 
       - name: Browser tests
         run: npm run e2e
+
+  # Every analysis through the real R server (e2e/realR.spec.ts, which skips itself when OCTAVA_R_URL is not set): R, the packages the server
+  # uses, scripts/plumber2.R on a local port, and the browser tests against it. The fast tests above use stand-ins for R and do not see a change
+  # in plumber2.R or in an R package. R is pinned to the version the server is developed with; the packages are those of the package
+  # manager's current binaries (no lock file: the server is deployed without one), so a new release of one of them shows up here first.
+  real-r:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history: the commit count is the build number (vite.config.ts)
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.6.0'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::plumber2, any::rstatix, any::lme4, any::pbkrtest, any::car, any::jsonlite, any::survival
+          cache-version: 1
+
+      - name: Start the R server
+        run: |
+          Rscript -e "plumber2::api('scripts/plumber2.R') |> plumber2::api_run(host = '127.0.0.1', port = 51001)" > r-server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:51001/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:51001/health
+
+      - name: Browser tests against R
+        run: OCTAVA_R_URL=http://127.0.0.1:51001 npm run e2e -- realR
+
+      - name: The log of the R server
+        if: failure()
+        run: cat r-server.log

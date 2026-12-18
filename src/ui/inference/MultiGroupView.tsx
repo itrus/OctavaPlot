@@ -13,6 +13,7 @@ import { composeCommands, patchAnalysis, setMultiGroupTest } from '../../state/c
 import { displayPatch } from '../../model/inference/display';
 import { MultiGroupOptionsDialog } from './MultiGroupOptionsDialog';
 import { useAnalysisSeed } from './SeedField';
+import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
@@ -67,10 +68,10 @@ ${estimationRScript(data.groups, reply.options.level, labels, table.name, undefi
   }, [read, labels, left, familyLabels, convention, precision, request, table, input]);
 
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
-  if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this test is gone.</div>;
+  if (!analysis || !test) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" />;
   const openOptions = () => setOptionsOpen(true);
 
   return (

@@ -35,7 +35,7 @@ import { DEFAULT_LOGRANK_TEST } from '../model/inference/survival/logrank';
 import { DEFAULT_REPEATED_TEST } from '../model/inference/repeated/repeated';
 import { DEFAULT_ASSUMPTIONS_TEST } from '../model/inference/assumptions/assumptions';
 import { DEFAULT_TWO_WAY_TEST } from '../model/inference/twoway/twoway';
-import type { Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
+import type { RegressionTest, Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
 import { isHex } from '../model/sanitize';
 import { isPrecision } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
@@ -233,6 +233,13 @@ function parseMultipleTest(raw: unknown, path: string, notes: string[]): Multipl
     return { dependent };
   }
   return { dependent, predictors };
+}
+
+/** The settings of a linear regression: only a line through the origin is written; anything else is the usual line, with a note when it was not a setting this version knows. */
+function parseRegressionTest(raw: unknown, path: string, notes: string[]): { regression?: RegressionTest } {
+  if (isObj(raw) && raw.origin === true) return { regression: { origin: true } };
+  if (!isObj(raw) || (raw.origin !== undefined && typeof raw.origin !== 'boolean')) notes.push(`${path} could not be read; the line has an intercept.`);
+  return {};
 }
 
 /** The settings of the area under the curve; a baseline that is not a finite number is reset to 0, with a note. */
@@ -827,7 +834,7 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
     }
     // A linear regression applies to an XY table; its result, when there is one, is read like the other analyses'.
     if (table.kind !== 'xy') fail(`${ap}.dataTableId`, 'must be an XY table for a linear regression');
-    analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...(o.kind === 'regression' ? { ...parseDisplayOptions(o, ap, notes) } : {}) });
+    analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...(o.kind === 'regression' ? { ...parseDisplayOptions(o, ap, notes), ...(o.regression === undefined ? {} : parseRegressionTest(o.regression, `${ap}.regression`, notes)) } : {}) });
   });
   migrateRead({ dataTables, charts }, notes);
   // A link refers to another graph: one to a graph that is missing, to itself, or round in a circle back to itself is dropped.
@@ -926,7 +933,7 @@ export function loadAutosave(): Project | null {
  * cannot read (a newer version, an earlier shape of the tables, a damaged copy) goes under a key of its own, which no later start replaces:
  * it may be the only copy of someone's work.
  */
-export function backupAutosave(): BackupOutcome {
+export function backupAutosave(read?: AutosaveRead): BackupOutcome {
   let text: string | null;
   try {
     text = localStorage.getItem(AUTOSAVE_KEY);
@@ -934,11 +941,15 @@ export function backupAutosave(): BackupOutcome {
     return 'none'; // storage is unavailable: nothing to protect
   }
   if (!text) return 'none';
+  // The text is parsed once at start-up: the caller that has read it (readAutosave) passes the result, which says whether this build can read it.
   let readable = true;
-  try {
-    parseProject(text);
-  } catch {
-    readable = false;
+  if (read) readable = read.kind === 'restored';
+  else {
+    try {
+      parseProject(text);
+    } catch {
+      readable = false;
+    }
   }
   try {
     if (readable) {

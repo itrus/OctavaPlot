@@ -10,7 +10,7 @@ import { useCommands, useHistory, useNavigation, usePreferences, useProject } fr
 export function useAnalysisBase(analysisId: string) {
   const { project } = useProject();
   const { run } = useCommands();
-  const { undo } = useHistory();
+  const { cancelNewAnalysis } = useHistory();
   const { setView } = useNavigation();
   const { settings } = usePreferences();
   const analysis = analysesOf(project).find((a) => a.id === analysisId);
@@ -24,8 +24,8 @@ export function useAnalysisBase(analysisId: string) {
   /** Closing the window of the options. Cancelled before the options were ever chosen: the analysis was just made and has nothing in it, so it is taken back (no empty page is left) and the table is shown again. */
   const closeOptions = () => {
     setOptionsOpen(false);
-    if (!configured && table) {
-      undo();
+    if (!configured && table && analysis) {
+      cancelNewAnalysis(analysis.id);
       setView({ kind: 'table', id: table.id });
     }
   };

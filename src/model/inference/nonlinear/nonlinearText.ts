@@ -73,9 +73,6 @@ export function nonlinearNotes(g: NonlinearResult, labels: Labels, reply: Nonlin
   return out;
 }
 
-export const nonlinearFootnote =
-  'Each series is fitted on its own by nonlinear least squares (nls in R). The intervals of the coefficients use the asymptotic standard errors and the t distribution, as most programs do; they are approximate, and wide when the points do not define the curve. R squared is 1 - SSresidual / SStotal. The F tests compare the fit that shares a parameter (the others separate) with the separate fits (extra sum-of-squares); a small P value says the parameter differs.';
-
 /** The Interpretation: a paragraph for each series, the comparison, then the methods. */
 export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, heading: string, input: Pick<NonlinearInput, 'xLabel' | 'pooled'>, precision = PRECISION_DEFAULT): Interpretation {
   const F = (v: number) => fmt(v, precision);

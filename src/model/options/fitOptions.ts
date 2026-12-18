@@ -1,10 +1,10 @@
 import { nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../inference/nonlinear/nonlinear';
 import { readNonlinearReply } from '../inference/nonlinear/nonlinearReply';
-import { regressionKey } from '../inference/regression';
+import { regressionKey, regressionTestOf } from '../inference/regression';
 import { readRegressionReply, type RegressionReply } from '../inference/regressionReply';
 import { analysesOf } from '../project/analysis';
 import { bool, oneOf, record } from '../sanitize';
-import type { ChartFit, FitSettings, Id, Project } from '../types';
+import type { Chart, ChartFit, FitSettings, Id, Project } from '../types';
 
 /** Settings of fitted lines (spec 17): what a chart shows of a linear or nonlinear regression of the Results. */
 
@@ -65,9 +65,25 @@ export function resolveFit(fit: ChartFit, p: Pick<Project, 'analyses' | 'dataTab
     const read = key !== null && a.result?.key === key ? readNonlinearReply(a.result.reply) : null;
     return { chosen: true, shape: 'curve', reply: read?.ok ? asCurveReply(read.reply) : null, key, level: a.level, ...choices };
   }
-  const key = table ? regressionKey(table, a.level) : null;
+  const key = table ? regressionKey(table, a.level, regressionTestOf(a)) : null;
   const read = key !== null && a.result?.key === key ? readRegressionReply(a.result.reply) : null;
   return { chosen: true, shape: 'line', reply: read?.ok ? read.reply : null, key, level: a.level, ...choices };
+}
+
+/**
+ * The graphs among `charts` that ask for a fitted line which the project cannot give now: the regression has no reply for the data as they are
+ * (edited since R answered, or never asked) or its table cannot be fitted. A file made from them (a layout page, a ZIP) has no line there,
+ * because only an open graph asks R; the export says so instead of leaving it out in silence. Graphs that never draw a fit (offset traces, a
+ * volcano plot, a date or time X) are not listed.
+ */
+export function chartsWithoutFit(p: Pick<Project, 'analyses' | 'dataTables'>, charts: readonly Chart[]): Chart[] {
+  return charts.filter((c) => {
+    if (c.fit.analysisId === null || c.type === 'xyOffset' || c.type === 'xyVolcano') return false;
+    const table = p.dataTables.find((t) => t.id === c.dataTableId);
+    if (!table || table.groups[0]?.time) return false;
+    const fit = resolveFit(c.fit, p, table.id);
+    return fit.chosen && fit.reply === null;
+  });
 }
 
 /** What tells one set of fit settings from another, short (the reply it holds is told by the request it answers). */

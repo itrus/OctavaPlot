@@ -137,7 +137,8 @@ export function matchedInput(table: DataTable, test: MatchedTest): MatchedInput 
   for (let i = 0; i < rows; i += 1) if (used.every((c) => (c.cells[i] ?? null) !== null)) kept.push(i);
   // A row with no value at all (beyond the last subject, or an empty line) is not a subject; one with some values is incomplete.
   const started = Array.from({ length: rows }, (_, i) => used.some((c) => (c.cells[i] ?? null) !== null));
-  const incomplete = started.filter((s, i) => s && !kept.includes(i)).length;
+  const complete = new Set(kept);   // a set: `kept.includes` for every row made this scan quadratic
+  const incomplete = started.filter((s, i) => s && !complete.has(i)).length;
   if (incomplete > 0) notes.push(`${incomplete} ${incomplete === 1 ? 'subject' : 'subjects'} with an empty or excluded value under some condition ${incomplete === 1 ? 'was' : 'were'} left out.`);
   if (kept.length === 0) return { conditions: [], subjects: 0, notes, refusal: 'No subject has a value under every condition.' };
   return {

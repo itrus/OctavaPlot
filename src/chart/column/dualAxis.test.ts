@@ -210,7 +210,6 @@ describe('clipped marks and baseline note', () => {
   });
 });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = Record<string, any>;
 const normalize = (s: string): string => s.replace(/-?\d+\.\d+(e-?\d+)?/g, (m) => Number(m).toFixed(6));
 const svgOf = (p: Project): string => chartToSvgString(p.charts[0], p.dataTables[0]);

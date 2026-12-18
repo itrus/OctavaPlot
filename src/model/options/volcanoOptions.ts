@@ -52,6 +52,16 @@ export function volcanoY(o: Pick<VolcanoOptions, 'yInput'>, y: number): number |
   return y > 0 && y <= 1 ? -Math.log10(y) : null;
 }
 
+/**
+ * The ends of an error bar around a p-value, on the axis of the plot: -log10 reverses the order, so the lower end of p is the upper end of the plot.
+ * Null when an end is not a p-value (0 or below, above 1): there is no place on the plot for it. With -log10 p entered, the ends are in plot units already.
+ */
+export function volcanoEnds(o: Pick<VolcanoOptions, 'yInput'>, lower: number, upper: number): { lower: number; upper: number } | null {
+  if (o.yInput === 'neglog10') return { lower, upper };
+  const [a, b] = [volcanoY(o, upper), volcanoY(o, lower)];
+  return a === null || b === null ? null : { lower: a, upper: b };
+}
+
 const LINE = { widthPt: 2, style: 'dashed' as const, opacity: 1, label: '', showLabel: false, color: '#000000' };
 
 /** A new volcano plot's thresholds as reference lines: the two fold lines and the p line, noted in `volcano.lineIds` so that they follow the thresholds. */

@@ -9,6 +9,7 @@ import { sanitizeOrder } from '../model/table/groupOrder';
 import { type ChartStart, createChart, createColumnTable, createContingencyTable, createGroupedTable, createSurvivalTable, createGroup, createXyTable, defaultSummaryFor, nextGroupName, PRESET_KEYS, TYPE_PRESETS } from '../model/defaults';
 import { kindChangeEffects } from '../model/table/tableKind';
 import { analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
+import { DEFAULT_NONLINEAR_TEST } from '../model/inference/nonlinear/nonlinear';
 import { inheritChart } from '../model/graph/chartLink';
 import { clampFrame, defaultLayout, FREE_MAX, framesOf, newFrame, resizePanels, sanitizeLayout, turnFrames } from '../model/project/layout';
 import { effectiveTable } from '../model/table/chartTable';
@@ -28,7 +29,7 @@ import type { TimeColumn } from '../util/timeColumn';
 import { followThresholds, sanitizeVolcano, withVolcanoLines } from '../model/options/volcanoOptions';
 import { LABEL_STYLE_KEYS, clearGroupKeys, clearObjectKeys, groupObjectIds, patchAllGroups, patchGroup, patchObject, resetGroupStyle, dataLayer } from '../model/graph/style';
 import { highlightOf } from '../model/project/highlight';
-import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
+import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, RegressionTest, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
 
 /** A command is a pure project -> project function; the history reducer applies it. */
 export type Command = (p: Project) => Project;
@@ -767,6 +768,14 @@ export const addAnalysis = (id: Id, tableId: Id, kind: AnalysisKind = 'descripti
   return { ...p, analyses: [...existing, { id, name, kind, dataTableId: tableId, level: 0.95 }] };
 };
 
+/** Whether two settings objects hold the same values, an absent optional field counting as absent on both sides (so a field turned off and then left out is a change). */
+const sameSettings = (a: object | undefined, b: object): boolean => {
+  if (a === undefined) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => x[k] === y[k]);
+};
+
 /**
  * The settings of a one-sample test, from its settings window: the test and the confidence level in one step. The same
  * settings again make no undo step, except the first time (the test has none until then); a test value that is not a
@@ -775,7 +784,7 @@ export const addAnalysis = (id: Id, tableId: Id, kind: AnalysisKind = 'descripti
 export const setOneSampleTest = (id: Id, test: OneSampleTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'onesample' || !Number.isFinite(test.mu) || !(level > 0 && level < 1)) return a;
-    const same = a.test !== undefined && a.level === level && (Object.keys(test) as Array<keyof OneSampleTest>).every((k) => a.test?.[k] === test[k]);
+    const same = a.level === level && sameSettings(a.test, test);
     return same ? a : { ...a, test: { ...test }, level };
   });
 
@@ -786,7 +795,7 @@ export const setOneSampleTest = (id: Id, test: OneSampleTest, level: number): Co
 export const setTwoGroupTest = (id: Id, test: TwoGroupTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'twogroup' || !(level > 0 && level < 1)) return a;
-    const same = a.twoGroup !== undefined && a.level === level && (Object.keys(test) as Array<keyof TwoGroupTest>).every((k) => a.twoGroup?.[k] === test[k]);
+    const same = a.level === level && sameSettings(a.twoGroup, test);
     return same ? a : { ...a, twoGroup: { ...test }, level };
   });
 
@@ -797,7 +806,7 @@ export const setTwoGroupTest = (id: Id, test: TwoGroupTest, level: number): Comm
 export const setMultiGroupTest = (id: Id, test: MultiGroupTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'multigroup' || !(level > 0 && level < 1)) return a;
-    const same = a.multiGroup !== undefined && a.level === level && (Object.keys(test) as Array<keyof MultiGroupTest>).every((k) => a.multiGroup?.[k] === test[k]);
+    const same = a.level === level && sameSettings(a.multiGroup, test);
     return same ? a : { ...a, multiGroup: { ...test }, level };
   });
 
@@ -841,6 +850,19 @@ export const setOutliersTest = (id: Id, test: OutliersTest, level: number): Comm
     const o = a.outliers;
     const same = o !== undefined && a.level === level && o.method === test.method && o.alpha === test.alpha && o.iterate === test.iterate && o.q === test.q;
     return same ? a : { ...a, outliers: { method: test.method, alpha: test.alpha, iterate: test.iterate, q: test.q }, level };
+  });
+
+/**
+ * The settings of a linear regression, from its settings window: whether the line goes through the origin, and the confidence level, in one step. Only a line through the
+ * origin is written (a line with an intercept has no settings, as before). The same settings again make no undo step.
+ */
+export const setRegressionTest = (id: Id, test: RegressionTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'regression' || !(level > 0 && level < 1)) return a;
+    const origin = test.origin === true;
+    if (a.level === level && (a.regression?.origin === true) === origin) return a;
+    const { regression: _old, ...rest } = a;
+    return { ...rest, level, ...(origin ? { regression: { origin: true } } : {}) };
   });
 
 /** The settings of the area under the curve, from its settings window: the baseline and the confidence level in one step. The same settings again make no undo step, except the first time. */
@@ -959,10 +981,17 @@ export const addChart = (chartId: Id, tableId: Id, size?: ChartStart, type?: Cha
   const chart = { ...createChart(tableId, size, suited), id: chartId, name: table.name, title: table.name };
   const made = startChart(chart, table, variant);
   if (!variant?.fit || !variantFits(made, variant)) return { ...p, charts: [...p.charts, made] };
-  // A chart with a curve fit has its fit in the Results: made here, and the chart points to it.
-  const analysisId = `fit-of-${chartId}`;
-  const withFit = addAnalysis(analysisId, tableId, 'regression')(p);
-  return { ...withFit, charts: [...withFit.charts, { ...made, fit: { ...made.fit, analysisId } }] };
+  // A chart with a fit draws a regression of the Results: the one the table has of the kind asked for (what was fitted is what is drawn), or, when it
+  // has none, a new one made here (the nonlinear regression with the settings it starts with).
+  const kind = variant.fit.kind ?? 'regression';
+  const found = p.analyses?.find((a) => a.kind === kind && a.dataTableId === tableId);
+  const analysisId = found?.id ?? `fit-of-${chartId}`;
+  let withFit = p;
+  if (!found) {
+    withFit = addAnalysis(analysisId, tableId, kind)(p);
+    if (kind === 'nonlinear') withFit = setNonlinearTest(analysisId, DEFAULT_NONLINEAR_TEST, 0.95)(withFit);
+  }
+  return { ...withFit, charts: [...withFit.charts, { ...made, fit: { ...made.fit, analysisId, ...(kind === 'nonlinear' ? { extend: false } : {}) } }] };
 };
 
 /** New graph of a data table that takes its format from an existing graph (see model/graph/chartFormat.ts). */
@@ -1236,7 +1265,8 @@ export const removeFreePanel = (id: Id, slot: number): Command => (p) =>
   mapLayout(p, id, (l) => {
     const a = l.arrangement;
     if (a.kind !== 'free' || a.frames.length <= 1 || slot < 0 || slot >= a.frames.length) return l;
-    return { ...l, arrangement: { kind: 'free', frames: a.frames.filter((_, i) => i !== slot) }, panels: l.panels.filter((_, i) => i !== slot) };
+    // A result the panel held is gone with it (otherwise the page would go on asking R for it).
+    return pruneResults({ ...l, arrangement: { kind: 'free', frames: a.frames.filter((_, i) => i !== slot) }, panels: l.panels.filter((_, i) => i !== slot) });
   });
 
 /** Put a graph in a panel (null empties it). A graph already in another panel of the layout swaps places with it. */

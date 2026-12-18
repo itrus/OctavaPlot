@@ -10,6 +10,7 @@ import { repeatedRScript } from '../../model/inference/rScript';
 import { composeCommands, patchAnalysis, setRepeatedTest } from '../../state/commands';
 import { displayPatch } from '../../model/inference/display';
 import { RepeatedOptionsDialog } from './RepeatedOptionsDialog';
+import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
@@ -48,10 +49,10 @@ export function RepeatedView({ analysisId, onContent }: { analysisId: string; on
   }, [read, labels, convention, precision, request, table, input]);
 
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
-  if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this analysis is gone.</div>;
+  if (!analysis || !test) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" />;
   const openOptions = () => setOptionsOpen(true);
 
   return (

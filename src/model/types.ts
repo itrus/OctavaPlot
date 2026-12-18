@@ -1097,6 +1097,11 @@ export interface MultipleTest {
   predictors?: Id[];
 }
 
+/** The settings of a linear regression of an XY table: whether the line is forced through the origin (0, 0), the intercept being 0. */
+export interface RegressionTest {
+  origin: boolean;
+}
+
 /** The settings of the area under the curve of an XY table. */
 export interface AucTest {
   /** The Y the area is measured from: area below it counts as negative. */
@@ -1224,6 +1229,8 @@ export interface Analysis {
   logistic?: LogisticTest;
   /** Multiple linear regression: the settings; absent until they are chosen the first time (the analysis is not run before). */
   multiple?: MultipleTest;
+  /** Linear regression of an XY table: the settings; absent = the usual line with an intercept (the regression runs without them). Only a line through the origin is written. */
+  regression?: RegressionTest;
   /** Area under the curve of an XY table: the settings; absent until they are chosen the first time (the analysis is not run before). */
   auc?: AucTest;
   /** Outliers of each column of a column table: the settings; absent until they are chosen the first time (the analysis is not run before). */

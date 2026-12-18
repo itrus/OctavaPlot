@@ -149,7 +149,8 @@ function Shell() {
       // The browser's own "Save page" never opens; the project is saved unless a dialog is open or the key is held down.
       if (action === 'save') {
         e.preventDefault();
-        if (!e.repeat && !document.querySelector('.modal-backdrop')) void saveRef.current();
+        // One tick later, so that a cell that was just committed (the grid does it on this very key) is in the snapshot.
+        if (!e.repeat && !document.querySelector('.modal-backdrop')) setTimeout(() => void saveRef.current(), 0);
         return;
       }
       if (document.querySelector('.modal-backdrop')) return; // a dialog is open: its shortcuts are not the project's

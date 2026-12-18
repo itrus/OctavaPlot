@@ -37,7 +37,7 @@ export function TimeField({
       setText(write(value));
       setError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The dependency list leaves out what does not change what is calculated, on purpose.
   }, [value, focused, time.kind, time.unit]);
 
   const commit = (raw: string) => {

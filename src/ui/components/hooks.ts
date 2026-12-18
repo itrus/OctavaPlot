@@ -18,7 +18,6 @@ export function useDismiss(open: boolean, inside: ReadonlyArray<RefObject<HTMLEl
       document.removeEventListener('keydown', esc);
     };
     // The refs and the closing function are stable in both users (a ref object, and a state setter called with false).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 }
 

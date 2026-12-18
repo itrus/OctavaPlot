@@ -207,7 +207,7 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
   compared.forEach((g, j) => label(cxRight(j), g.label, reference === undefined ? ['minus', 'control'] : ['minus', 'test', 'value']));
 
   // The legend, under the labels: what each mark is.
-  const level = Math.round((done[0]?.difference?.level ?? 0.95) * 1000) / 10;
+  const level = Number(((done[0]?.difference?.level ?? 0.95) * 100).toPrecision(12));
   const ly = (k: number) => legendTop + 8 + k * LEGEND_ROW + LEGEND_ROW / 2;
   const lx = LEFT - TICK;
   const lt = (k: number, t: string) => out.push(`<text x="${f(lx + 52)}" y="${f(ly(k) + 5)}" font-size="${TICK_PX - 2}" fill="${INK}">${escape(t)}</text>`);

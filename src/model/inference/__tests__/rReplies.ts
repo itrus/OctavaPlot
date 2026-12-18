@@ -5246,3 +5246,118 @@ export const PC_CHISQ_REPLY: unknown = {
     }
   }
 };
+
+/** R's reply to a line forced through the origin (lm(y ~ 0 + x), contract 34) for x = 1 to 5 and y = 2.1, 3.9, 6.2, 7.8, 10.1; its curve is cut to five of its 201 points. */
+export const LM_ORIGIN_REPLY: unknown = {
+  "status": "ok",
+  "procedure": "lm",
+  "options": {
+    "level": 0.95,
+    "origin": true
+  },
+  "results": [
+    {
+      "id": "s",
+      "n": 5,
+      "df": 4,
+      "coefficients": [
+        {
+          "name": "Slope",
+          "estimate": 2.00363636363636,
+          "se": 0.0222866375856933,
+          "statistic": 89.9030352125698,
+          "p": 9.1768937423445e-8,
+          "interval": [
+            1.94175873780025,
+            2.06551398947248
+          ]
+        }
+      ],
+      "anova": [
+        {
+          "source": "x",
+          "df": 1,
+          "sumSq": 220.800727272727,
+          "meanSq": 220.800727272727,
+          "statistic": 8082.55574043258,
+          "p": 9.1768937423445e-8
+        },
+        {
+          "source": "Residuals",
+          "df": 4,
+          "sumSq": 0.109272727272728,
+          "meanSq": 0.0273181818181819,
+          "statistic": {
+            "special": "NA",
+            "reason": "not calculated"
+          },
+          "p": {
+            "special": "NA",
+            "reason": "not calculated"
+          }
+        }
+      ],
+      "rSquared": 0.999505351829828,
+      "adjustedRSquared": 0.999381689787285,
+      "sigma": 0.165282127945468,
+      "curve": {
+        "x": [
+          -2,
+          0.25,
+          2.5,
+          4.75,
+          7
+        ],
+        "fit": [
+          -4.00727272727273,
+          0.500909090909091,
+          5.00909090909091,
+          9.51727272727273,
+          14.0254545454545
+        ],
+        "confLower": [
+          -4.13102797894496,
+          0.485439684450062,
+          4.85439684450062,
+          9.22335400455118,
+          13.5923111646017
+        ],
+        "confUpper": [
+          -3.8835174756005,
+          0.51637849736812,
+          5.1637849736812,
+          9.81119144999427,
+          14.4585979263074
+        ],
+        "predLower": [
+          -4.48256378985201,
+          0.0417516730364406,
+          4.52482188729543,
+          8.97231910776227,
+          13.3944241022683
+        ],
+        "predUpper": [
+          -3.53198166469345,
+          0.960066508781741,
+          5.49335993088639,
+          10.0622263467832,
+          14.6564849886408
+        ],
+        "from": 0,
+        "to": 5
+      },
+      "warnings": [],
+      "output": "\nCall:\nlm(formula = y ~ 0 + x, data = data)\n\nResiduals:\n       1        2        3        4        5 \n 0.09636 -0.10727  0.18909 -0.21455  0.08182 \n\nCoefficients:\n  Estimate Std. Error t value Pr(>|t|)    \nx  2.00364    0.02229    89.9 9.18e-08 ***\n---\nSignif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1\n\nResidual standard error: 0.1653 on 4 degrees of freedom\nMultiple R-squared:  0.9995,\tAdjusted R-squared:  0.9994 \nF-statistic:  8083 on 1 and 4 DF,  p-value: 9.177e-08\n\n\nAnalysis of Variance Table\n\nResponse: y\n          Df  Sum Sq Mean Sq F value    Pr(>F)    \nx          1 220.801 220.801  8082.6 9.177e-08 ***\nResiduals  4   0.109   0.027                      \n---\nSignif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1"
+    }
+  ],
+  "adjustment": null,
+  "errors": [],
+  "provenance": {
+    "r": "4.6.0",
+    "protocol": 1,
+    "contract": 34,
+    "packages": {
+      "stats": "4.6.0"
+    }
+  }
+};

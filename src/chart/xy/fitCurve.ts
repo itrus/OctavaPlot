@@ -53,12 +53,15 @@ export function runFit(fit: FitSettings, seriesId: string): FitRun {
   const g = fit.reply.results.find((x) => x.id === seriesId);
   if (!g) return { result: null, failure: null, xRange: null };
   if (g.unavailable !== undefined) return { result: null, failure: g.unavailable, xRange: null };
-  if (g.coefficients.length < (fit.shape === 'curve' ? 1 : 2) || !g.curve) return { result: null, failure: fit.shape === 'curve' ? 'R gave no curve' : 'R gave no line', xRange: null };
+  if (g.coefficients.length < 1 || (fit.shape === 'line' && g.coefficients.length < 2 && !g.coefficients.some((c) => c.name === 'Slope')) || !g.curve) return { result: null, failure: fit.shape === 'curve' ? 'R gave no curve' : 'R gave no line', xRange: null };
   return { result: g, shape: fit.shape, failure: null, xRange: [g.curve.from, g.curve.to] };
 }
 
-/** The Y of the line at x, from its two coefficients (intercept and slope). */
-const lineAt = (g: LmResult, x: number): number => g.coefficients[0].estimate.value + g.coefficients[1].estimate.value * x;
+/** The Y of the line at x, from its coefficients: the intercept (0 for a line forced through the origin, which has none) and the slope. */
+const lineAt = (g: LmResult, x: number): number => {
+  const value = (name: string) => g.coefficients.find((c) => c.name === name)?.estimate.value ?? 0;
+  return value('Intercept') + value('Slope') * x;
+};
 
 /** Where the line is drawn: evenly along the axis (evenly in its logarithm on a log axis). */
 function sampleXs(lo: number, hi: number, log: boolean): number[] {

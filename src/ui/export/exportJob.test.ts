@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createExportController, exportStatusText, type ExportJob, type ExportState } from './exportJob';
+import { createExportController, exportStatusText, reusingRenders, type ExportJob, type ExportState, type FileRenderers } from './exportJob';
 
 const deferred = () => {
   let resolve!: (v: string) => void;
@@ -68,5 +68,50 @@ describe('export controller', () => {
   it('says what an active export is doing', () => {
     expect(exportStatusText({ phase: 'rasterizing', label: 'PNG', error: null })).toBe('Drawing PNG…');
     expect(exportStatusText({ phase: 'done', label: 'PNG', error: null })).toBe('');
+  });
+});
+
+describe('reusingRenders', () => {
+  const counting = () => {
+    const made = { svg: 0, png: 0, pdf: 0 };
+    const files: FileRenderers = {
+      svg: async () => `<svg ${++made.svg}/>`,
+      pdf: async () => ({ blob: new Blob([String(++made.pdf)]), notes: [] }),
+      png: async (dpi) => new Blob([`${dpi} #${++made.png}`]),
+      pixels: () => ({ width: 1, height: 1 }),
+    };
+    return { made, files };
+  };
+  it('gives the file made for the size line again to the export, and makes it again for another format or resolution', async () => {
+    const { made, files } = counting();
+    const f = reusingRenders(files);
+    const measured = await f.svg();
+    expect(await f.svg()).toBe(measured);
+    expect(made.svg).toBe(1);
+    await f.png(96);
+    await f.png(96);
+    expect(made.png).toBe(1);
+    // Another resolution is another file, and only the last file is kept.
+    await f.png(300);
+    await f.png(96);
+    expect(made.png).toBe(3);
+    await f.svg();
+    expect(made.svg).toBe(2);
+  });
+  it('does not keep a file that failed', async () => {
+    let calls = 0;
+    const files: FileRenderers = {
+      ...counting().files,
+      svg: async () => {
+        calls++;
+        if (calls === 1) throw new Error('no');
+        return 'ok';
+      },
+    };
+    const f = reusingRenders(files);
+    await expect(f.svg()).rejects.toThrow('no');
+    await Promise.resolve();
+    expect(await f.svg()).toBe('ok');
+    expect(calls).toBe(2);
   });
 });

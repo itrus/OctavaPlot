@@ -42,6 +42,7 @@ export const GALLERY: Record<TableKind, GalleryTab[]> = {
       items: [
         typed('xyLineSymbols', 'xyLineSymbols'),
         item('curve.fit', 'Points with a fitted line', 'A straight line (lm in R) with its confidence band.', 'xyScatter', 'curve.fit', { fit: { band: 'confidence' } }),
+        item('curve.nonlinear', 'Points with a fitted curve', 'A nonlinear regression (nls in R: a dose-response curve, hyperbola or exponential) with its confidence band; the curve is chosen under Options… of its results.', 'xyScatter', 'curve.nonlinear', { fit: { band: 'confidence', kind: 'nonlinear' } }),
         typed('xyScatter', 'xyScatter'),
         typed('xyLine', 'xyLine'),
         typed('xy.bars', 'xyBars', 'xy.bars'),

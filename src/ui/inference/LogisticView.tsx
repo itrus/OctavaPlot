@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { withSoftware } from '../../model/inference/rReply';
 import { logisticInput, logisticRequest, logisticTestOf, parsePercent } from '../../model/inference/logistic/logistic';
 import { readLogisticReply } from '../../model/inference/logistic/logisticReply';
-import { logisticFootnote, logisticInterpretation, logisticNotes, logisticSheet } from '../../model/inference/logistic/logisticText';
+import { logisticInterpretation, logisticNotes, logisticSheet } from '../../model/inference/logistic/logisticText';
 import { logisticRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { LogisticTest } from '../../model/types';
@@ -12,6 +12,7 @@ import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { OptionTabs } from './OptionTabs';
 import { RAnalysisView, type RContent } from './RAnalysisView';
+import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useStoredRun } from './useStoredRun';
@@ -47,15 +48,14 @@ export function LogisticView({ analysisId, onContent }: { analysisId: string; on
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => logisticNotes(g, labels)),
       ],
-      footnote: logisticFootnote,
     };
   }, [read, labels, convention, precision, request, table, input]);
 
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
-  if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this analysis is gone, or is not an XY table.</div>;
+  if (!analysis || !test) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" xy />;
   const openOptions = () => setOptionsOpen(true);
 
   return (

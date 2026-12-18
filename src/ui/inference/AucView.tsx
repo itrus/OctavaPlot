@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { withSoftware } from '../../model/inference/rReply';
 import { aucInput, aucRequest, aucTestOf } from '../../model/inference/auc/auc';
 import { readAucReply } from '../../model/inference/auc/aucReply';
-import { aucFootnote, aucInterpretation, aucNotes, aucSheet } from '../../model/inference/auc/aucText';
+import { aucInterpretation, aucNotes, aucSheet } from '../../model/inference/auc/aucText';
 import { aucRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { AucTest } from '../../model/types';
@@ -12,9 +12,11 @@ import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { OptionTabs } from './OptionTabs';
 import { RAnalysisView, type RContent } from './RAnalysisView';
+import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useStoredRun } from './useStoredRun';
+import { typedNumber } from '../../util/typedNumber';
 
 /**
  * The area under the curve of each Y series of an XY table, calculated by R (the trapezoidal rule on the mean Y at each X, from a baseline): the net
@@ -47,15 +49,14 @@ export function AucView({ analysisId, onContent }: { analysisId: string; onConte
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not measured: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => aucNotes(g, labels)),
       ],
-      footnote: aucFootnote,
     };
   }, [read, labels, precision, request, table, input]);
 
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
-  if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this analysis is gone, or is not an XY table.</div>;
+  if (!analysis || !test) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" xy />;
   const openOptions = () => setOptionsOpen(true);
 
   return (
@@ -86,12 +87,7 @@ export function AucView({ analysisId, onContent }: { analysisId: string; onConte
 }
 
 /** A finite number as typed ("0", "-2,5"): null when it is not one (empty is 0, the usual baseline). */
-const parseBaseline = (text: string): number | null => {
-  const t = text.trim().replace(',', '.');
-  if (t === '') return 0;
-  const v = Number(t);
-  return Number.isFinite(v) ? v : null;
-};
+const parseBaseline = (text: string): number | null => (text.trim() === '' ? 0 : typedNumber(text));
 
 /** The options of the area under the curve: the baseline, the confidence level of the interval of the area, and the digits of the results. */
 function AucOptionsDialog({ test, level, display, tableName, onApply, onClose }: {

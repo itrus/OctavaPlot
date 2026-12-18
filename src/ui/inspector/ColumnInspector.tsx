@@ -94,7 +94,7 @@ export function ColumnInspector({ chart, table }: { chart: Chart; table: DataTab
   // A data set of the selection that is gone (deleted) leaves the selection.
   useEffect(() => {
     if (selection.kind === 'groups' && several.length !== selection.groupIds.length) setSelection(selectionOfGroups(several));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The dependency list leaves out what does not change what is calculated, on purpose.
   }, [several.length, selection.kind]);
   // A selected point that no longer exists (deleted data set or row, or a chart type without points) steps back.
   const multi = multiPointState(table, selection, chart.type);
@@ -102,7 +102,7 @@ export function ColumnInspector({ chart, table }: { chart: Chart; table: DataTab
   const fallbackKey = fallback ? JSON.stringify(fallback) : null;
   useEffect(() => {
     if (fallback) setSelection(fallback);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The dependency list leaves out what does not change what is calculated, on purpose.
   }, [fallbackKey]);
   const sample = selectedGroup ?? table.groups.find((g) => g.id === several[0]) ?? table.groups[0];
 

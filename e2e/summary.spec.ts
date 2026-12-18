@@ -8,7 +8,7 @@ import { stringifyProject } from '../src/state/serialize';
 import { openApp, openProject } from './helpers';
 
 /**
- * The summary over the results (what was analysed, the conclusion in plain words, the conditions) of a test of two groups, of
+ * The summary at the start of the Interpretation (what was analysed, the conclusion in plain words, the conditions) of a test of two groups, of
  * three groups and of repeated measures, through the real R server. Runs only when OCTAVA_R_URL names a server that runs the
  * current scripts/plumber2.R (for example OCTAVA_R_URL=http://127.0.0.1:51001 npx playwright test e2e/summary.spec.ts).
  */
@@ -72,24 +72,29 @@ test('the summary: analysed, the conclusion in plain words, and the conditions',
   await openApp(page);
   await openProject(page, projectJson());
 
-  const summary = page.getByRole('region', { name: 'Summary' });
-  await page.locator('.nav-item').filter({ hasText: 'Test of two groups of Sleep' }).first().click();
+  const summary = page.locator('.interpretation');
+  const open = async (name: string) => {
+    await page.locator('.nav-item').filter({ hasText: name }).first().click();
+    await page.getByRole('tab', { name: 'Interpretation' }).click();
+  };
+  await open('Test of two groups of Sleep');
   await expect(summary).toContainText('Analysed: Drug 1 (n = 10) vs Drug 2 (n = 10), independent groups.', { timeout: 20000 });
   await expect(summary).toContainText("The data don't show a difference between the means of Drug 1 and Drug 2 (p = .079). That doesn't prove there is none: the difference of the means (Drug 1 − Drug 2) could be anywhere from -3.365 to 0.2055 (95% CI).");
-  await expect(summary.getByRole('list', { name: 'Conditions' })).toContainText('Equal SDs (Levene)');
+  await expect(summary).toContainText('Conditions');
+  await expect(summary).toContainText('Equal SDs (Levene)');
   await expect(summary).not.toContainText('the same');
   await page.screenshot({ path: info.outputPath('twogroup.png') });
-  // The Interpretation starts with the summary.
-  await page.getByRole('tab', { name: 'Interpretation' }).click();
-  await expect(page.locator('.interpretation')).toContainText('In plain words');
+  // The Results tab has the sheet only.
+  await expect(summary.locator('.interpretation-block').first()).toContainText('In plain words');
   await page.getByRole('tab', { name: 'Results' }).click();
+  await expect(page.getByRole('region', { name: 'Summary' })).toHaveCount(0);
 
-  await page.locator('.nav-item').filter({ hasText: 'Test of three or more groups of Plants' }).first().click();
+  await open('Test of three or more groups of Plants');
   await expect(summary).toContainText('The data show that the means of ctrl, trt1 and trt2 are not all equal (p = .016).', { timeout: 20000 });
   await expect(summary).toContainText('trt1 vs trt2');
   await page.screenshot({ path: info.outputPath('multigroup.png') });
 
-  await page.locator('.nav-item').filter({ hasText: 'Repeated measures of Visits' }).first().click();
+  await open('Repeated measures of Visits');
   await expect(summary).toContainText('Analysed: 8 subjects, each under Before, Week 1 and Week 2; the repeated-measures ANOVA.', { timeout: 20000 });
   await expect(summary).toContainText('The data show that the means of Before, Week 1 and Week 2 are not all equal');
   await expect(summary).toContainText('The pairwise post-test finds 3 of 3 pairs that differ: Before vs Week 1 (adjusted p < .001)');

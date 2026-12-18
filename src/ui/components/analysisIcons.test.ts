@@ -2,19 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { ANALYSIS_ENTRIES } from '../../model/project/analysis';
-import { ANALYSIS_ICONS, GROUP_TEST_ICONS } from './icons';
+import { ANALYSIS_ICONS, KIND_ICONS } from './icons';
 
 describe('the icons of the analyses', () => {
   it('has an icon for every entry of the Analyze menu and of the New analysis window, and for nothing else', () => {
     expect(Object.keys(ANALYSIS_ICONS).sort()).toEqual(ANALYSIS_ENTRIES.map((e) => e.id).sort());
   });
 
-  it('has an icon for each of the three tests of groups (one, two and three bars)', () => {
-    expect(Object.keys(GROUP_TEST_ICONS)).toEqual(['onesample', 'twogroup', 'multigroup']);
+  it('has an icon for each analysis chosen under a family (a submenu, a choice in the window), and for nothing else', () => {
+    const members = ANALYSIS_ENTRIES.filter((e) => e.kinds.length > 1).flatMap((e) => e.kinds);
+    expect(Object.keys(KIND_ICONS).sort()).toEqual([...members].sort());
   });
 
-  it('draws each as a 16 px line icon that is hidden from assistive technology, all different', () => {
-    const drawn = [...ANALYSIS_ENTRIES.map((e) => ANALYSIS_ICONS[e.id]), ...Object.values(GROUP_TEST_ICONS)].map((icon) => renderToStaticMarkup(createElement(() => icon())));
+  it('draws each as a 16 px line icon (the menu and the window enlarge it) that is hidden from assistive technology, all different', () => {
+    const drawn = [...Object.values(ANALYSIS_ICONS), ...Object.values(KIND_ICONS)].map((icon) => renderToStaticMarkup(createElement(() => icon())));
     for (const svg of drawn) {
       expect(svg).toContain('width="16"');
       expect(svg).toContain('aria-hidden="true"');

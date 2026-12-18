@@ -7,7 +7,7 @@ import { legendEntries } from '../../model/graph/legendEntries';
 import { resolveSummary } from '../../model/graph/summary';
 import { layoutOf, xySeries } from '../../model/table/tableLayout';
 import { groupRowTitle } from '../../model/table/rows';
-import { volcanoClass, volcanoY } from '../../model/options/volcanoOptions';
+import { volcanoClass, volcanoEnds, volcanoY } from '../../model/options/volcanoOptions';
 import { buildPointLabels, labelWarnings, type PointLabelModel } from '../shared/parts/labels';
 import { NO_FIT_SETTINGS } from '../../model/options/fitOptions';
 import type { AxisBinding, Chart, ChartStyle, DataTable, FitSettings, Id, LayerStyle } from '../../model/types';
@@ -205,7 +205,9 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
   const warnings: string[] = [];
   // A date, time or duration X column (contract section 17): the axis follows the calendar, is linear, and takes no curve fit.
   const timeX = tableIn.groups[0].time;
-  const fit = timeX ? NO_FIT_SETTINGS : fitSettings;
+  // The fit is of the Y values of the table: on offset traces (lifted) or a volcano plot (-log10 of them) it would be drawn where no point is.
+  const fit = timeX || isOffset || chart.type === 'xyVolcano' ? NO_FIT_SETTINGS : fitSettings;
+  if ((isOffset || chart.type === 'xyVolcano') && fitSettings.chosen) warnings.push(`A fitted line is not drawn on ${isOffset ? 'offset traces' : 'a volcano plot'}: it is a fit of the Y values of the table, and ${isOffset ? 'each trace is lifted from them' : 'the plot shows -log10 of them'}.`);
   if (timeX && fitSettings.chosen) warnings.push('A fitted line is not drawn on a date, time or duration X axis: the regression needs numbers, and the X values here are dates or times.');
   const xCfg = timeX && chart.xAxis.scale !== 'linear' ? { ...chart.xAxis, scale: 'linear' as const } : chart.xAxis;
   if (timeX && xCfg !== chart.xAxis) warnings.push('A date, time or duration X axis is linear: the log scale is not applied.');
@@ -231,6 +233,7 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
     let skipped = 0;
     let meaning: string | null = null;
     let noError = 0;
+    let badVolcanoBar = 0;
     // Rows of an error table with an error of X that cannot be one (negative, not a number): no bar there, and counted.
     let badXError = 0;
     for (let row = 0; row < table.rowCount; row++) {
@@ -256,7 +259,9 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
         if (x !== null) {
           values.forEach((v, k) => {
             if (v === null || !Number.isFinite(v)) return;
-            if (style.showRawPoints) rawObs.push({ id: s.columns[k].observations[row].id, row, x, y: v });
+            // A volcano plot shows -log10 p: the individual p-values are moved the same way, and one that is not a p-value is not drawn.
+            const ry = isVolcano ? volcanoY(chart.volcano, v) : v;
+            if (style.showRawPoints && ry !== null) rawObs.push({ id: s.columns[k].observations[row].id, row, x, y: ry });
           });
         }
         stats = summaryOf(values, spec);
@@ -275,6 +280,13 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
       if (isVolcano && y !== null) {
         const vy = volcanoY(chart.volcano, y);
         if (vy === null) badP++;
+        // The error bar is moved with the point: its ends are transformed one by one (and swapped), not left at the p-values.
+        if (stats && vy !== null && chart.volcano.yInput === 'p') {
+          const { lower, upper } = stats.interval;
+          const ends = stats.interval.status === 'ok' && lower !== null && upper !== null ? volcanoEnds(chart.volcano, lower, upper) : null;
+          if (stats.interval.status === 'ok' && !ends) badVolcanoBar++;
+          stats = { ...stats, centre: vy, interval: ends ? { ...stats.interval, lower: ends.lower, upper: ends.upper } : { ...stats.interval, status: stats.interval.status === 'ok' ? 'unavailable' : stats.interval.status, lower: null, upper: null } };
+        }
         y = vy;
       }
       if (x === null || y === null) {
@@ -288,6 +300,7 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
       pts.push({ id: s.columns[0].observations[row].id, row, x, y, stats, size, xErr: usableXError(xErr) });
     }
     if (noError > 0) warnings.push(`${s.name}: ${noError} row${noError === 1 ? ' has' : 's have'} a mean but no usable error, so no error bar is drawn there.`);
+    if (badVolcanoBar > 0) warnings.push(`${s.name}: ${badVolcanoBar} error bar${badVolcanoBar === 1 ? ' has' : 's have'} an end that is not a p-value (0 or below, or above 1), so no error bar is drawn there.`);
     if (badXError > 0) warnings.push(`${s.name}: ${badXError} row${badXError === 1 ? ' has' : 's have'} an error of X that is negative or not a number, so no error bar along X is drawn there.`);
     return { s, style, binding, pts, gapXs, rawObs, skipped, meaning, label: displayName(chart, s.id, s.name), fitRun: runFit(fit, s.id) };
   });
@@ -428,7 +441,9 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
     const points: XyPoint[] = drawn.filter((p) => !inBreak(xAxis, p.x) && !inBreak(yA, p.y)).map(({ size, xErr: _xErr, ...p }) => ({ ...p, px: xScale(p.x), py: yS(p.y), ...(isVolcano ? { cls: volcanoClass(chart.volcano, p.x, p.y) } : {}), ...(isBubble && sized && validSize(size) && largest > 0 ? { diameterPt: r.style.symbolSizePt * Math.sqrt(size / largest) } : {}) }));
     // Individual values are placed like the points: none where a log axis or a break gives them no position.
     const rawOnAxis = r.rawObs.filter((o) => onAxis(xAxis, o.x) && onAxis(yA, o.y));
-    const rawPoints: XyRawPoint[] = rawOnAxis.filter((o) => !inBreak(xAxis, o.x) && !inBreak(yA, o.y)).map((o) => ({ ...o, px: xScale(o.x), py: yS(o.y) }));
+    // Bars of several series stand side by side: the dots and the error bars of a series are on the middle of its own bar, not on the X they share.
+    const barShift = isBars ? (si + 0.5 - raw.length / 2) * barWidth : 0;
+    const rawPoints: XyRawPoint[] = rawOnAxis.filter((o) => !inBreak(xAxis, o.x) && !inBreak(yA, o.y)).map((o) => ({ ...o, px: xScale(o.x + barShift), py: yS(o.y) }));
     inGap += drawn.length - points.length + (r.style.showRawPoints ? rawOnAxis.length - rawPoints.length : 0);
     // A run ends where a row between two drawn points is missing (Y or X), so a gap is a gap in the line.
     // Joined in ascending X instead, a row with an X but no drawable Y (empty, or off a log axis) cuts the line at its sorted place; a row with no X is not there at all.
@@ -465,7 +480,7 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
         gapErrorBars++;
         continue;
       }
-      const bar = buildErrorBar({ groupId: r.s.id, centerX: p.px, stats: p.stats, style: r.style, yScale: yS, domain: yA.domain, log: !!yA.log });
+      const bar = buildErrorBar({ groupId: r.s.id, centerX: isBars ? xScale(p.x + barShift) : p.px, stats: p.stats, style: r.style, yScale: yS, domain: yA.domain, log: !!yA.log });
       if (!bar) continue;
       errorPath += bar.d;
       errorMeaning = r.meaning ?? bar.meaning;

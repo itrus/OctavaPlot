@@ -1,5 +1,5 @@
 /**
- * The summary shown over the sheet of results, in plain words: what was analysed, a conclusion for each result, and the checks
+ * The summary at the start of the Interpretation, in plain words: what was analysed, a conclusion for each result, and the checks
  * of the conditions of the test. A check never blocks a test: it says whether its condition seems to hold and, when it may
  * not, what to use instead. A result that is not significant never says that the groups are the same: it says that the data
  * don't show a difference, and how large one could be (its confidence interval).
@@ -158,5 +158,5 @@ export function withSummary(i: Interpretation, s: ResultSummary | null): Interpr
   return { ...i, results: [...blocks, ...i.results] };
 }
 
-/** The fields of a view's content for a summary: the Interpretation with the summary first, and the summary for the Results tab. */
-export const summarised = (interpretation: Interpretation, summary: ResultSummary | null) => ({ interpretation: withSummary(interpretation, summary), summary });
+/** The field of a view's content for a summary: the Interpretation with the summary first (the Results tab holds the sheet only). */
+export const summarised = (interpretation: Interpretation, summary: ResultSummary | null) => ({ interpretation: withSummary(interpretation, summary) });

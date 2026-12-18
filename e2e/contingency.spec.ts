@@ -129,7 +129,7 @@ test('the comparison of two groups, the test of the whole table and the trend ru
   await created.getByRole('tab', { name: /^Contingency/ }).click();
   await created.getByRole('button', { name: 'Create table' }).click();
   // A second group: the counts of the three outcomes (the first column has 38, 21 and 12).
-  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await page.getByRole('button', { name: 'Add group' }).click();
   for (const [row, value] of [[0, '20'], [1, '30'], [2, '10']] as const) {
     await cell(page, row, 1).click();
     await page.keyboard.type(value);
@@ -197,6 +197,7 @@ test('matched binary outcomes: a table of numbers is refused with its cell, and 
   // The example column table holds measurements, not 0 and 1.
   await page.getByRole('button', { name: /New Analysis…/ }).click();
   let dialog = page.getByRole('dialog', { name: 'New analysis' });
+  await dialog.getByRole('radio', { name: /^Counts and proportions/ }).click();
   await dialog.getByRole('radio', { name: /^Matched binary outcomes/ }).click();
   await dialog.getByRole('button', { name: 'Create analysis' }).click();
   const matched = page.getByRole('dialog', { name: 'Matched binary outcomes' });
@@ -222,6 +223,7 @@ test('matched binary outcomes: a table of numbers is refused with its cell, and 
   }
   await page.getByRole('button', { name: /New Analysis…/ }).click();
   dialog = page.getByRole('dialog', { name: 'New analysis' });
+  await dialog.getByRole('radio', { name: /^Counts and proportions/ }).click();
   await dialog.getByRole('radio', { name: /^Matched binary outcomes/ }).click();
   await dialog.getByRole('button', { name: /Create analysis/ }).click();
   await matched.getByRole('button', { name: 'Run' }).click();
@@ -253,7 +255,7 @@ test('McNemar from a 2 x 2 table of pair counts typed in a contingency table', a
   const created = page.getByRole('dialog', { name: 'New data table' });
   await created.getByRole('tab', { name: /^Contingency/ }).click();
   await created.getByRole('button', { name: 'Create table' }).click();
-  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await page.getByRole('button', { name: 'Add group' }).click();
   // Pairs: both 20, first only 12 (row 1, column 2), second only 4 (row 2, column 1), neither 4.
   for (const [row, col, value] of [[0, 0, '20'], [0, 1, '12'], [1, 0, '4'], [1, 1, '4']] as const) {
     await cell(page, row, col).click();
@@ -262,6 +264,7 @@ test('McNemar from a 2 x 2 table of pair counts typed in a contingency table', a
   }
   await page.getByRole('button', { name: /New Analysis…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'New analysis' });
+  await dialog.getByRole('radio', { name: /^Counts and proportions/ }).click();
   await dialog.getByRole('radio', { name: /^Matched binary outcomes/ }).click();
   // The example column table is also offered: the contingency table just made is the other one.
   await dialog.getByRole('combobox', { name: 'Data table' }).selectOption({ label: 'Contingency 1 (Contingency table)' });

@@ -3,7 +3,7 @@ import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../../model/inference/nonlinear/nonlinear';
 import { readNonlinearReply } from '../../model/inference/nonlinear/nonlinearReply';
-import { nonlinearFootnote, nonlinearInterpretation, nonlinearNotes, nonlinearSheet } from '../../model/inference/nonlinear/nonlinearText';
+import { nonlinearInterpretation, nonlinearNotes, nonlinearSheet } from '../../model/inference/nonlinear/nonlinearText';
 import { nonlinearRScript } from '../../model/inference/rScript';
 import { addChart, composeCommands, patchAnalysis, patchLook, setNonlinearTest } from '../../state/commands';
 import { newId } from '../../model/ids';
@@ -12,6 +12,7 @@ import { newChartStart } from '../../state/settings';
 import { useCommand } from '../components/appCommands';
 import { displayPatch } from '../../model/inference/display';
 import { NonlinearOptionsDialog } from './NonlinearOptionsDialog';
+import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
@@ -49,7 +50,6 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => nonlinearNotes(g, labels, reply)),
       ],
-      footnote: nonlinearFootnote,
     };
   }, [read, labels, precision, request, table, input]);
 
@@ -66,10 +66,10 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
   // A probe (see ResultProbes) does not answer the menu's commands.
   useCommand('make-graph', () => { if (!onContent) makeGraph(); });
   // Mounted only to give its results to a page (see ResultProbes): nothing is shown.
-  useContentOut(onContent, content);
+  useContentOut(onContent, content, r.status === 'running');
   if (onContent) return null;
-  if (!analysis || !test) return <div className="empty">This analysis no longer exists.</div>;
-  if (!table || !input) return <div className="empty">The table of this analysis is gone, or is not an XY table.</div>;
+  if (!analysis || !test) return <GoneNotice what="analysis" />;
+  if (!table || !input) return <GoneNotice what="table" xy />;
   const openOptions = () => setOptionsOpen(true);
 
   return (

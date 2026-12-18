@@ -4,7 +4,7 @@ import { buildAnyModelCached, chartTexts, fitsPendingOf } from '../../chart/anyM
 import { buildExportReport, type ExportReport } from '../../chart/export/exportReport';
 import { layoutPngSize, layoutTextGroups, layoutToPdf, layoutToPngBlob, layoutToSvgString, type LayoutDrawing } from '../../chart/export/layoutExport';
 import { FONT_FAMILY } from '../../model/defaults';
-import { resolveFit } from '../../model/options/fitOptions';
+import { chartsWithoutFit, resolveFit } from '../../model/options/fitOptions';
 import type { Chart, DataTable, Layout } from '../../model/types';
 import { ptToPx } from '../../model/units';
 import { useCommands, usePreferences, useProject } from '../../state/AppContext';
@@ -13,7 +13,7 @@ import { Field, SelectInput } from '../inspector/common/controls';
 import { useFitRun } from '../inference/useFitRun';
 import { browserFontAvailable, browserHasGlyph } from './browserFonts';
 import { FileSizeLine, ReportBody } from './ReportBody';
-import { exportStatusText, fileExportJob, graphFiles, measureFile, useExportFileName, useExportJob, type FileRenderers } from './exportJob';
+import { exportStatusText, fileExportJob, graphFiles, measureFile, reusingRenders, useExportFileName, useExportJob, type FileRenderers } from './exportJob';
 
 const FORMATS: ReadonlyArray<readonly [ExportFormat, string, string, string]> = [
   ['png', 'PNG', '.png', 'A bitmap, at the size of the graph on screen'],
@@ -25,7 +25,7 @@ const FORMATS: ReadonlyArray<readonly [ExportFormat, string, string, string]> = 
  * The export page of the inspector, for a graph or a layout page: the format and the resolution of a PNG (both remembered in Settings),
  * the size of what will be written, and the Export button, which names the file. `waiting` holds the export back and says why.
  */
-function ExportPage({ name, what, report, files, waiting }: { name: string; what: 'graph' | 'page'; report: ExportReport; files: FileRenderers; waiting?: { status: string; title: string } }) {
+function ExportPage({ name, what, report, files, waiting, notes }: { name: string; what: 'graph' | 'page'; report: ExportReport; files: FileRenderers; waiting?: { status: string; title: string }; notes?: Array<{ text: string; retry?: () => void }> }) {
   const { settings, updateSettings } = usePreferences();
   const { setStatus } = useCommands();
   // One export at a time: while one runs the Export button is disabled, and a second start is ignored.
@@ -67,6 +67,17 @@ function ExportPage({ name, what, report, files, waiting }: { name: string; what
         <span className="export-go-file">{fileName}</span>
       </button>
       <div className="muted small" role="status">{waiting ? waiting.status : job.busy ? exportStatusText(job.state) : ''}</div>
+      {notes?.map((n) => (
+        <div key={n.text} className="warnings" role="alert">
+          ⚠ {n.text}
+          {n.retry && (
+            <>
+              {' '}
+              <button onClick={n.retry}>Try again</button>
+            </>
+          )}
+        </div>
+      ))}
       {tooBig && <div className="warnings" role="alert">⚠ {report.raster?.width} × {report.raster?.height} px is more than the browser can make. Lower the resolution, or choose SVG.</div>}
       {job.state.phase === 'failed' && job.state.error && <div className="warnings" role="alert">⚠ {job.state.error}</div>}
     </div>
@@ -80,7 +91,7 @@ export function ExportPanel({ chart, table }: { chart: Chart; table: DataTable }
   const curve = useMemo(() => resolveFit(chart.fit, project, table.id), [chart.fit, project.analyses, project.dataTables, table.id]);
   const any = useMemo(() => buildAnyModelCached(chart, table, curve), [chart, table, curve]);
   // The line of the regression the graph draws: asked of R if its result is missing or out of date, so the export holds it.
-  useFitRun(chart.fit.analysisId, chart.dataTableId);
+  const fitRun = useFitRun(chart.fit.analysisId, chart.dataTableId);
   const fitsPending = fitsPendingOf(any);
   const { exportFormat: format, exportDpi: dpi } = settings;
   // Rebuilding the report draws the graph again (chartTexts): only when the graph or the format changes.
@@ -101,9 +112,13 @@ export function ExportPanel({ chart, table }: { chart: Chart; table: DataTable }
     [chart, any, format, dpi],
   );
   const files = useMemo(() => graphFiles(chart, table, curve), [chart, table, curve]);
-  // While a curve is being fitted the file would not hold the final fit.
-  const waiting = fitsPending > 0 ? { status: 'Waiting for R…', title: 'R is still calculating the fitted line: export when it is done, so that the file holds it' } : undefined;
-  return <ExportPage name={chart.name} what="graph" report={report} files={files} waiting={waiting} />;
+  // While a curve is being fitted the file would not hold the final fit; one that will not come (R failed, or this table cannot be fitted) is not waited for: the file is written without it, and says so.
+  const noLine = fitsPending > 0 && (fitRun.state === 'failed' || fitRun.state === 'cannot');
+  const notes = noLine
+    ? [fitRun.state === 'failed' ? { text: `R could not calculate the fitted line (${fitRun.message}): the file will not have it.`, retry: fitRun.retry } : { text: 'The fitted line cannot be calculated for this table (it needs single values, not summaries): the file will not have it.' }]
+    : undefined;
+  const waiting = fitsPending > 0 && !noLine ? { status: 'Waiting for R…', title: 'R is still calculating the fitted line: export when it is done, so that the file holds it' } : undefined;
+  return <ExportPage name={chart.name} what="graph" report={report} files={files} waiting={waiting} notes={notes} />;
 }
 
 /** The export of a layout page, as a page of its inspector (as the graph has). */
@@ -133,8 +148,11 @@ export function LayoutExportPanel({ layout, drawing }: { layout: Layout; drawing
     [layout, project, drawing, textGroups, format, dpi],
   );
   const files = useMemo<FileRenderers>(
-    () => ({ svg: async () => layoutToSvgString(layout, project, texts), pdf: () => layoutToPdf(layout, project, texts), png: (d) => layoutToPngBlob(layout, project, d, texts), pixels: (d) => layoutPngSize(layout, d) }),
+    () => reusingRenders({ svg: async () => layoutToSvgString(layout, project, texts), pdf: () => layoutToPdf(layout, project, texts), png: (d) => layoutToPngBlob(layout, project, d, texts), pixels: (d) => layoutPngSize(layout, d) }),
     [layout, project, texts],
   );
-  return <ExportPage name={layout.name} what="page" report={report} files={files} />;
+  // A graph on the page that asks for a fitted line the project has no current result for is drawn without it: said here, not left out in silence.
+  const unfitted = useMemo(() => chartsWithoutFit(project, layout.panels.flatMap((id) => project.charts.filter((c) => c.id === id))), [project, layout.panels]);
+  const notes = unfitted.length > 0 ? [{ text: `The fitted line of ${unfitted.map((c) => c.name).join(', ')} is not in the file: R has no result for the data as they are now. Open ${unfitted.length === 1 ? 'that graph' : 'those graphs'} and wait for the line, then export the page.` }] : undefined;
+  return <ExportPage name={layout.name} what="page" report={report} files={files} notes={notes} />;
 }
