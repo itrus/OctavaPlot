@@ -8,10 +8,9 @@ import { multipleRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { Id, MultipleTest } from '../../model/types';
 import { composeCommands, patchAnalysis, setMultipleTest } from '../../state/commands';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
+import { AnalysisOptionsDialog, CheckChoice, ChoiceSelect } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
-import { OptionTabs } from './OptionTabs';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
@@ -126,36 +125,19 @@ function MultipleOptionsDialog({ test, variables, level, display, tableName, onA
     onApply(all ? { dependent } : { dependent, predictors: predictors.map((v) => v.id) }, chosenLevel, shown);
   };
   return (
-    <Modal title="Multiple regression" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={!ready}>
-      <p className="muted">
-        One variable of {tableName} is explained by the others you choose, by least squares (lm in R): Y = B0 + B1 X1 + B2 X2 + …. Each column is a variable and each row a case; only the rows where every variable used has a value are fitted.
-      </p>
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
-        <div className="test-options">
-          <label className="choice-label">
-            <span>Variable to explain (Y)</span>
-            <select value={dependent} onChange={(e) => setDependent(e.target.value)} aria-label="Variable to explain">
-              {variables.map((v) => (
-                <option key={v.id} value={v.id}>{v.label}</option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="dlg-group">
-            <legend>Predictors</legend>
-            {others.map((v) => (
-              <label key={v.id} className="choice-label">
-                <input type="checkbox" checked={picked.has(v.id)} onChange={(e) => toggle(v.id, e.target.checked)} /> {v.label}
-              </label>
-            ))}
-          </fieldset>
-          {predictors.length === 0 && <div className="field-error">Choose at least one predictor.</div>}
-          <LevelInput text={levelField.text} onChange={levelField.setText} />
-        </div>
-      </OptionTabs>
-    </Modal>
+    <AnalysisOptionsDialog
+      title="Multiple regression" onRun={apply} onClose={onClose} ready={ready} display={shown} onDisplay={setShown}
+      about={`One variable of ${tableName} is explained by the others you choose, by least squares (lm in R): Y = B0 + B1 X1 + B2 X2 + …. Each column is a variable and each row a case; only the rows where every variable used has a value are fitted.`}
+    >
+      <div className="test-options">
+        <ChoiceSelect label="Variable to explain (Y)" name="Variable to explain" value={dependent} onChange={setDependent} options={variables.map((v) => [v.id, v.label] as const)} />
+        <fieldset className="dlg-group">
+          <legend>Predictors</legend>
+          {others.map((v) => <CheckChoice key={v.id} checked={picked.has(v.id)} onChange={(on) => toggle(v.id, on)}>{v.label}</CheckChoice>)}
+        </fieldset>
+        {predictors.length === 0 && <div className="field-error">Choose at least one predictor.</div>}
+        <LevelInput text={levelField.text} onChange={levelField.setText} />
+      </div>
+    </AnalysisOptionsDialog>
   );
 }

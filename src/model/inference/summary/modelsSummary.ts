@@ -3,7 +3,7 @@ import type { Id } from '../../types';
 import { CORRELATION_INFO } from '../correlation';
 import type { CorrelationReply } from '../correlationReply';
 import type { RepeatedReply } from '../repeated/repeatedReply';
-import { ALPHA, fmt, pct, pText } from '../report';
+import { ALPHA, fmt, pct, pText, pUsed } from '../report';
 import type { LogRankReply } from '../survival/logrankReply';
 import type { TwoWayReply } from '../twoway/twowayReply';
 import { severalConclusion } from './groupsSummary';
@@ -42,7 +42,7 @@ export function correlationSummary(reply: CorrelationReply, labels: Labels, xLab
   else {
     // Many pairs (a matrix): which correlate, not a sentence for each.
     const tested = gs.filter((g) => !g.unavailable && g.p);
-    const found = tested.filter((g) => (g.p?.adjusted?.value ?? g.p?.raw.value ?? NaN) <= ALPHA);
+    const found = tested.filter((g) => pUsed(g) <= ALPHA);
     const untested = gs.length > tested.length ? ` ${gs.length - tested.length} of the ${gs.length} pairs could not be tested (the notes say why).` : '';
     const shown = found.slice(0, 5).map((g) => `${pairOf(g).join(' and ')} (${info.symbol} = ${fmt(g.estimate?.value.value ?? NaN, digits)}, ${pWords(g.p as NonNullable<typeof g.p>)})`);
     conclusions = [{
@@ -86,7 +86,7 @@ export function logRankSummary(reply: LogRankReply, labels: Labels, digits = 4):
       what: 'the survival curves',
       names,
       p: { raw: g.test.p },
-      pairs: (g.pairwise ?? []).flatMap((x) => (x.p ? [{ a: x.a, b: x.b, p: x.p.adjusted?.value ?? x.p.raw.value }] : [])),
+      pairs: (g.pairwise ?? []).flatMap((x) => (x.p ? [{ a: x.a, b: x.b, p: pUsed(x) }] : [])),
       postHoc: g.pairwise && g.pairwise.length > 0 ? 'the pairwise log-rank test' : undefined,
       name,
       digits,
@@ -127,7 +127,7 @@ export function repeatedSummary(reply: RepeatedReply, labels: Labels, digits = 4
     names: g.groups.map((x) => name(x.id)),
     p: g.test.unavailable === undefined ? { raw: g.test.p } : undefined,
     why: g.test.unavailable,
-    pairs: (g.pairwise ?? []).flatMap((x) => (x.p ? [{ a: x.a, b: x.b, p: x.p.adjusted?.value ?? x.p.raw.value, ...(x.interval ? { interval: x.interval } : {}) }] : [])),
+    pairs: (g.pairwise ?? []).flatMap((x) => (x.p ? [{ a: x.a, b: x.b, p: pUsed(x), ...(x.interval ? { interval: x.interval } : {}) }] : [])),
     postHoc: g.pairwise && g.pairwise.length > 0 ? 'the pairwise post-test' : undefined,
     name,
     digits,

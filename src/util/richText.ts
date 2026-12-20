@@ -89,10 +89,14 @@ function resolve(source: string): string {
   return out;
 }
 
-/** The index of the brace that closes the one that opens at `open`, skipping escaped ones; -1 when it never closes. */
+/**
+ * The index of the brace that closes the one that opens at `open`, skipping escaped ones and an empty pair inside (the {} that ends a name,
+ * as in c_{\mu{}m}); -1 when it never closes.
+ */
 function closing(source: string, open: number): number {
   for (let i = open + 1; i < source.length; i++) {
     if (source[i] === '\\') i += 1;
+    else if (source[i] === '{' && source[i + 1] === '}') i += 1;
     else if (source[i] === '}') return i;
   }
   return -1;

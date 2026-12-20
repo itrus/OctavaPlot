@@ -10,13 +10,19 @@ const LABEL_EPS = 1e-6;
 const REPEL_MAX_RING = 6;
 const LEADER_MIN_GAP_PT = 2;
 export const MAX_LABELS = 5000;
-/** Fixed digits, or 6 significant digits when decimals is null. Non-finite values give ''. */
+/**
+ * Automatic digits: 6 significant digits, but never fewer than the whole part has (a count of 1234567 is not written 1234570); at
+ * most 15, what a double holds.
+ */
+const autoLabel = (value: number): string => String(Number(value.toPrecision(Math.min(15, Math.max(6, Math.floor(Math.log10(Math.abs(value))) + 1)))));
+
+/** Fixed digits, or automatic ones (6 significant digits, the whole part in full) when decimals is null. Non-finite values give ''. */
 export function formatLabelValue(value: number, decimals: number | null): string {
   if (!Number.isFinite(value)) return '';
-  if (decimals === null) return String(Number(value.toPrecision(6)));
+  if (decimals === null) return autoLabel(value);
   // Out-of-range stored decimals must never throw; treat them as automatic.
   if (!Number.isInteger(decimals) || decimals < LABEL_DECIMALS_LIMITS.min || decimals > LABEL_DECIMALS_LIMITS.max) {
-    return String(Number(value.toPrecision(6)));
+    return autoLabel(value);
   }
   const text = value.toFixed(decimals);
   // "-0.00" would read as a negative number; drop the sign when every digit is zero.

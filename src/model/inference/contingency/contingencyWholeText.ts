@@ -4,7 +4,7 @@ import type { ContingencyInput } from './contingency';
 import type { TableReply, TableResult, TrendReply, TrendResult } from './contingencyReply';
 import { stars } from '../display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
-import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pText, sheetRows, times100, type ResultNote } from '../report';
+import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pText, sheetRows, statText, times100, type ResultNote } from '../report';
 import { pairCell, pairExact, pairItems, pairLabel, pairNotes } from '../pvalues/pairwise';
 
 /** The results of a test of the whole table and of the trend of the response, as sheets and as reports to read: the same formatting as the other tests. */
@@ -68,7 +68,7 @@ export function tableInterpretation(reply: TableReply, labels: Labels, heading: 
     if (g.test.unavailable === undefined) {
       const t = g.test;
       const significant = t.p.value <= ALPHA;
-      const stat = t.statistic ? `${t.statistic.name}(${t.statistic.df.map((x) => F(x.value)).join(', ')}) = ${F(t.statistic.value.value)}, ` : '';
+      const stat = statText(t.statistic, precision);
       items.push([`The outcomes ${significant ? 'were distributed differently' : 'were not distributed statistically significantly differently'} among the ${g.groups.length} groups (${t.name}: ${stat}${pText(t.p.value)}; ${g.n} subjects).`]);
     } else items.push([`No test, because ${g.test.unavailable}.`]);
     if (g.effect.unavailable === undefined) items.push([`Cramér's V = ${F(g.effect.value.value)}.`]);
@@ -153,7 +153,7 @@ export function trendInterpretation(reply: TrendReply, labels: Labels, response:
       const t = g.test;
       const significant = t.p.value <= ALPHA;
       const direction = g.slope.unavailable === undefined ? (g.slope.value.value > 0 ? 'rose' : g.slope.value.value < 0 ? 'fell' : 'did not change') : 'changed';
-      const stat = t.statistic ? `${t.statistic.name}(${t.statistic.df.map((x) => F(x.value)).join(', ')}) = ${F(t.statistic.value.value)}, ` : '';
+      const stat = statText(t.statistic, precision);
       items.push([`The response rate ${significant ? `${direction} statistically significantly` : 'showed no statistically significant trend'} along the ${g.groups.length} groups (${stat}${pText(t.p.value)}).`]);
     } else items.push([`No test, because ${g.test.unavailable}.`]);
     if (g.slope.unavailable === undefined) items.push([`The response rate changed by ${F(g.slope.value.value * 100)} percentage points per step (weighted least squares line).`]);

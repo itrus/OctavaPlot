@@ -1,4 +1,4 @@
-import { format, precisionFixed, ticks as d3Ticks } from 'd3';
+import { ticks as d3Ticks } from 'd3';
 import type { ExtraTick } from '../../../model/types';
 import { extent } from '../../../model/units';
 
@@ -12,6 +12,8 @@ export interface YAxisInput {
   majorInterval: number | null;
   /** Approximate number of ticks wanted when the interval is automatic. */
   tickCountHint: number;
+  /** The axis as the warnings name it: "Y" unless given ("X" for a horizontal one). */
+  axisName?: string;
 }
 
 export interface YAxisScale {
@@ -84,29 +86,22 @@ function buildTicks(domain: [number, number], interval: number | null, count: nu
   return { ticks: t, step: t.length > 1 ? t[1] - t[0] : Math.abs(d1 - d0) || 1 };
 }
 
-function makeLabel(step: number): (v: number) => string {
-  const abs = Math.abs(step);
-  if (abs !== 0 && (abs >= 1e6 || abs < 1e-4)) {
-    const f = format('.3~e');
-    return (v) => f(v).replace('−', '-');
-  }
-  const p = Math.min(8, precisionFixed(abs || 1));
-  const f = format(`.${p}f`);
-  return (v) => f(v).replace('−', '-');
-}
-
 /** Most ticks one axis may draw; a smaller major interval falls back to automatic ticks. */
 export const MAX_TICKS_PER_AXIS = 500;
 
 /** Ticks an interval would draw across a span (the same stepping as buildTicks). */
 const tickCountFor = (span: number, interval: number): number => Math.floor(span / interval + 1e-9) + 1;
 
+/** A linear axis before its numbers are formatted (axisScale.ts writes them by the axis settings): `step` is the distance between major ticks. */
+export type LinearAxis = Pick<YAxisScale, 'domain' | 'ticks' | 'warnings'> & { step: number };
+
 /**
  * Resolve the linear Y scale. Manual limits override automatic ones; an
  * inconsistent manual pair is ignored with a warning (never silently inverted).
  */
-export function resolveYAxis(input: YAxisInput): YAxisScale {
+export function resolveYAxis(input: YAxisInput): LinearAxis {
   const warnings: string[] = [];
+  const name = input.axisName ?? 'Y';
   let { min, max } = input;
   let interval = input.majorInterval;
 
@@ -115,7 +110,7 @@ export function resolveYAxis(input: YAxisInput): YAxisScale {
     interval = null;
   }
   if (min !== null && max !== null && min >= max) {
-    warnings.push('Y minimum must be below the maximum; using automatic limits.');
+    warnings.push(`${name} minimum must be below the maximum; using automatic limits.`);
     min = null;
     max = null;
   }
@@ -128,7 +123,7 @@ export function resolveYAxis(input: YAxisInput): YAxisScale {
     const d1 = max ?? auto[1];
     if (d0 >= d1) {
       // Only one manual limit was given and it collides with the automatic other end.
-      if (!conflicted) warnings.push('Manual Y limit conflicts with the data range; using automatic limits.');
+      if (!conflicted) warnings.push(`Manual ${name} limit conflicts with the data range; using automatic limits.`);
       conflicted = true;
       min = null;
       max = null;
@@ -147,7 +142,7 @@ export function resolveYAxis(input: YAxisInput): YAxisScale {
   }
 
   const { ticks, step } = buildTicks([d0, d1], interval, input.tickCountHint);
-  return { domain: [d0, d1], ticks, tickLabel: makeLabel(step), warnings };
+  return { domain: [d0, d1], ticks, step, warnings };
 }
 
 /** What the edit-time validators know about the axis being edited. */

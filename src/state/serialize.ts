@@ -36,7 +36,7 @@ import { DEFAULT_REPEATED_TEST } from '../model/inference/repeated/repeated';
 import { DEFAULT_ASSUMPTIONS_TEST } from '../model/inference/assumptions/assumptions';
 import { DEFAULT_TWO_WAY_TEST } from '../model/inference/twoway/twoway';
 import type { RegressionTest, Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
-import { isHex } from '../model/sanitize';
+import { clamp, isHex } from '../model/sanitize';
 import { isPrecision } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
 
@@ -468,11 +468,11 @@ export function cleanAnnotations(raw: unknown, path: string, notes: string[]): C
     return {
       id: a.id,
       text,
-      xFrac: Math.min(1, Math.max(0, finiteOr(a.xFrac, 0.5))),
-      yFrac: Math.min(1, Math.max(0, finiteOr(a.yFrac, 0.5))),
+      xFrac: clamp(a.xFrac, 0, 1, 0.5),
+      yFrac: clamp(a.yFrac, 0, 1, 0.5),
       fontSizePt: size > 0 ? size : 24,
       color,
-      opacity: Math.min(1, Math.max(0, finiteOr(a.opacity, 1))),
+      opacity: clamp(a.opacity, 0, 1, 1),
       ...(a.anchor === 'data' && (hasX || hasY) ? { anchor: 'data' as const, ...(hasX ? { x: a.x as number } : {}), ...(hasY ? { y: a.y as number } : {}) } : {}),
       // The look of the text: each is optional and written only when it is not the default; a value that cannot be read is left out.
       ...(a.bold === true ? { bold: true } : {}),
@@ -520,10 +520,10 @@ export function cleanDrawings(raw: unknown, path: string, notes: string[], page 
       ...(line ? limit('endSizePt', d.endSizePt) : {}),
       ...(d.shape === 'rect' ? limit('cornerPt', d.cornerPt) : {}),
       color: isHex(d.color) ? d.color : '#000000',
-      opacity: num(d.opacity) ? Math.min(1, Math.max(0, d.opacity)) : 1,
+      opacity: clamp(d.opacity, 0, 1, 1),
       widthPt: num(d.widthPt) ? clampDrawing('widthPt', d.widthPt) : 1,
       lineStyle: LINE_STYLE_VALUES.includes(d.lineStyle as LineStyle) ? (d.lineStyle as LineStyle) : 'solid',
-      ...((d.shape === 'ellipse' || d.shape === 'rect') && isHex(d.fill) ? { fill: d.fill, ...(num(d.fillOpacity) ? { fillOpacity: Math.min(1, Math.max(0, d.fillOpacity)) } : {}) } : {}),
+      ...((d.shape === 'ellipse' || d.shape === 'rect') && isHex(d.fill) ? { fill: d.fill, ...(num(d.fillOpacity) ? { fillOpacity: clamp(d.fillOpacity, 0, 1, 1) } : {}) } : {}),
       ...(line && typeof d.text === 'string'
         ? {
             text: d.text,
@@ -560,7 +560,7 @@ function cleanReferenceLines(raw: unknown, path: string, notes: string[]): Chart
       color: isHex(l.color) ? l.color : '#000000',
       widthPt: width > 0 && width <= 40 ? width : 2,
       style: LINE_STYLE_VALUES.find((v) => v === l.style) ?? 'dashed',
-      opacity: typeof l.opacity === 'number' && Number.isFinite(l.opacity) ? Math.min(1, Math.max(0, l.opacity)) : 1,
+      opacity: clamp(l.opacity, 0, 1, 1),
       label: typeof l.label === 'string' ? l.label : '',
       showLabel: l.showLabel === true,
       ...(l.labelAt === 'start' ? { labelAt: 'start' as const } : {}),
@@ -579,7 +579,7 @@ function cleanRegions(raw: unknown, path: string, notes: string[]): Chart['regio
       from: r.from,
       to: r.to,
       color: isHex(r.color) ? r.color : '#4f81bd',
-      opacity: typeof r.opacity === 'number' && Number.isFinite(r.opacity) ? Math.min(1, Math.max(0, r.opacity)) : 0.25,
+      opacity: clamp(r.opacity, 0, 1, 0.25),
       label: typeof r.label === 'string' ? r.label : '',
       showLabel: r.showLabel === true,
     };

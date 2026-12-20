@@ -27,7 +27,7 @@ export interface NormalityResult {
 }
 
 /** What R said about itself in a reply: the versions, the platform and the times. */
-interface Provenance {
+export interface Provenance {
   r?: string;
   platform?: string;
   lapack?: string;
@@ -122,7 +122,7 @@ function readAdjustment(v: unknown): RAdjustment | null {
 const readErrors = (v: unknown): Array<{ code: string; message: string }> =>
   (Array.isArray(v) ? v : []).filter(isObj).map((e) => ({ code: str(e.code) ?? '', message: str(e.message) ?? '' }));
 
-function readProvenance(raw: unknown): Provenance {
+export function readProvenance(raw: unknown): Provenance {
   const p = isObj(raw) ? raw : {};
   const packages: Record<string, string> = {};
   if (isObj(p.packages)) for (const [k, v] of Object.entries(p.packages)) if (typeof v === 'string') packages[k] = v;
@@ -155,8 +155,8 @@ function readP(p: Obj, at: string): { raw: RNum; adjusted?: RNum; calculation: s
 }
 
 /** The estimate of a result: its name, value, interval at the level and sides, and its standard error when there is one. */
-function readEstimate(e: Obj, at: string): { name: string; value: RNum; interval: RInterval; level: number; reachedLevel?: RNum; sides: TestSides; se?: RNum } {
-  const out: { name: string; value: RNum; interval: RInterval; level: number; reachedLevel?: RNum; sides: TestSides; se?: RNum } = {
+function readEstimate(e: Obj, at: string): { name: string; value: RNum; interval: RInterval; level: number; sides: TestSides; se?: RNum } {
+  const out: { name: string; value: RNum; interval: RInterval; level: number; sides: TestSides; se?: RNum } = {
     name: str(e.name) ?? '',
     value: readNum(e.value, `${at}.value`),
     interval: readInterval(e.interval, `${at}.interval`),

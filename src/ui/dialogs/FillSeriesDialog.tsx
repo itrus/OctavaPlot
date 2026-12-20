@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { DecimalSeparator } from '../../model/types';
 import { formatCell, parseCell } from '../data/cellText';
-import { Modal } from './DialogShell';
+import { Modal, useFieldFocusOnOpen } from './DialogShell';
 
 export type SeriesDirection = 'down' | 'across';
 
@@ -20,12 +20,7 @@ export function FillSeriesDialog({ initial, separator, onFill, onClose }: { init
   const [step, setStep] = useState(formatCell(initial.step, separator));
   const [direction, setDirection] = useState<SeriesDirection>(initial.direction);
   const parsed = parseSeries(start, step, separator);
-  const first = useRef<HTMLInputElement>(null);
-  // The modal takes focus when it opens, before this effect runs; the field then takes it from the modal.
-  useEffect(() => {
-    first.current?.focus();
-    first.current?.select();
-  }, []);
+  const first = useFieldFocusOnOpen();
   return (
     <Modal title="Fill series" confirmLabel="Fill" confirmDisabled={!parsed.ok} onClose={onClose} onConfirm={() => parsed.ok && onFill(parsed.start, parsed.step, direction)}>
       <div style={{ display: 'grid', gap: 10 }}>

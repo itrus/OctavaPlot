@@ -104,6 +104,22 @@ describe('the sign test of pairs', () => {
     expect(words).toMatch(/a sign test of the differences of the pairs, two-sided: an exact binomial test of how many pairs have the first value above the second/);
     expect(words).toMatch(/The p-value is exact \(a binomial test of the number of pairs/);
   });
+
+  it('does not say "was not less than 0" of a one-sided test that is not significant (that would claim there is no effect)', () => {
+    const oneSided = (sides: 'less' | 'greater', p: number) => {
+      const raw = structuredClone(PAIRED);
+      raw.options.sides = sides;
+      raw.results[0].p.raw = p;
+      raw.results[0].estimate.sides = sides;
+      const r = readTwoGroupReply(raw);
+      if (!r.ok) throw new Error(r.error);
+      return interpretationText(twoGroupInterpretation(r.reply, labels, 'Sign test of the differences of the pairs', 4));
+    };
+    expect(oneSided('greater', 0.99)).toContain('the median of the differences (first minus second) was not statistically significantly greater than 0');
+    expect(oneSided('less', 0.0625)).toContain('was not statistically significantly less than 0');
+    expect(oneSided('less', 0.0625)).not.toMatch(/was not less than 0/);
+    expect(oneSided('less', 0.0156)).toContain('the median of the differences (first minus second) was less than 0');
+  });
 });
 
 describe('a table is not needed to describe the sign test', () => {

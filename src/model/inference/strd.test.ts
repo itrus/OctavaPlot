@@ -5,7 +5,7 @@ import { STATS_PROTOCOL } from './rReply';
 
 /**
  * The statistics of OctavaPlot against the certified values of the NIST Statistical Reference Datasets (StRD): univariate summary
- * statistics, one-way ANOVA and simple linear regression, calculated by the R server (scripts/plumber2.R) as the app calls it.
+ * statistics, one-way ANOVA and linear regression (the line, through the origin, polynomial and multiple), calculated by the R server (scripts/plumber2.R) as the app calls it.
  *
  * It runs only when STRD_R_URL is given, so CI needs no R:
  *   STRD_R_URL     a running server, for example http://127.0.0.1:51001 (the same call as /api/stats/v1/run behind the proxy)
@@ -16,8 +16,7 @@ import { STATS_PROTOCOL } from './rReply';
  * The measure is NIST's: the log relative error, LRE = -log10(|x - c| / |c|) (-log10|x| when c is 0), at most 15 (all digits of
  * the certified value). Easy and average datasets must agree to 9 digits; the hard ones are reported (their values cannot be held to more
  * digits than a double has: near 1e12 the spacing of doubles is 1.2e-4, and the spread of the values there is 0.1). What the app does not do is
- * listed in the report as not covered: polynomial, multiple and no-intercept regression, nonlinear regression, MCMC, and the lag-1
- * autocorrelation of the univariate sets.
+ * listed in the report as not covered: nonlinear regression, MCMC, and the lag-1 autocorrelation of the univariate sets.
  */
 
 const XML = process.env.STRD_XML ?? nodeUrl.fileURLToPath(new URL('./fixtures/NIST_StRD.xml', import.meta.url));
@@ -33,14 +32,31 @@ interface Dataset {
 
 const num = (s: string): number => Number(s.trim());
 
+/**
+ * The observations as CSV lines, header first. Three formats: "csv" (one row per line), "values" (one column, the values in row
+ * order, several to a line) and "groups" (header "group:y", then one line per group: "1:1.4,1.3,...", groups and values in row order).
+ */
+function observationLines(format: string, body: string): string[] {
+  const lines = body.trim().split(/\r?\n/);
+  if (format === 'values') return [lines[0], ...lines.slice(1).flatMap((l) => l.split(','))];
+  if (format === 'groups') {
+    const rows = lines.slice(1).flatMap((l) => {
+      const [group, values] = l.split(':');
+      return values.split(',').map((v) => `${group},${v}`);
+    });
+    return [lines[0].replace(':', ','), ...rows];
+  }
+  return lines;
+}
+
 /** The datasets of the compact file, read with plain patterns (it is a flat file we know; it is not parsed as general XML). */
 function readDatasets(text: string): Dataset[] {
   const out: Dataset[] = [];
   for (const m of text.matchAll(/<dataset id="([^"]+)" method="([^"]+)"[^>]*>([\s\S]*?)<\/dataset>/g)) {
-    const obs = /<observations[^>]*format="csv">([\s\S]*?)<\/observations>/.exec(m[3]);
+    const obs = /<observations[^>]*format="(csv|values|groups)"[^>]*>([\s\S]*?)<\/observations>/.exec(m[3]);
     const res = /<results[^>]*format="csv">([\s\S]*?)<\/results>/.exec(m[3]);
     if (!obs || !res) continue;
-    const lines = obs[1].trim().split(/\r?\n/);
+    const lines = observationLines(obs[1], obs[2]);
     const certified = new Map<string, number>();
     const resultLines = res[1].trim().split(/\r?\n/);
     // The univariate sets list "statistic,value[,note]"; the others "term,statistic,value".
@@ -59,8 +75,21 @@ function readDatasets(text: string): Dataset[] {
 const DIFFICULTY: Record<string, 'lower' | 'average' | 'higher'> = {
   PiDigits: 'lower', Lottery: 'lower', Lew: 'lower', Mavro: 'lower', Michelso: 'lower', NumAcc1: 'lower', NumAcc2: 'average', NumAcc3: 'average', NumAcc4: 'higher',
   SiRstv: 'lower', SmLs01: 'lower', SmLs02: 'lower', SmLs03: 'lower', SmLs04: 'average', SmLs05: 'average', SmLs06: 'average', AtmWtAg: 'average', SmLs07: 'higher', SmLs08: 'higher', SmLs09: 'higher',
-  Norris: 'lower',
+  Norris: 'lower', Pontius: 'lower', NoInt1: 'average', NoInt2: 'average', Filip: 'higher', Longley: 'higher',
+  Wampler1: 'higher', Wampler2: 'higher', Wampler3: 'higher', Wampler4: 'higher', Wampler5: 'higher',
 };
+
+/** The coefficients a linear set certifies, B0 (when it has an intercept), B1, ... */
+const terms = (d: Dataset): string[] => [...d.certified.keys()].filter((k) => /^B\d+\|estimate$/.test(k)).map((k) => k.split('|')[0]);
+
+/**
+ * How the app fits a linear set: with procedure lm, y = B0 + B1 x, y = B1 x (through the origin) or a polynomial in x (Pontius, Filip,
+ * Wampler1-5: options.degree); with procedure multiple_lm, several predictors (Longley).
+ */
+function linearForm(d: Dataset): 'lm' | 'origin' | 'multiple' {
+  if (!terms(d).includes('B0')) return 'origin';
+  return d.columns.length === 2 ? 'lm' : 'multiple';
+}
 
 interface Row {
   dataset: string;
@@ -83,6 +112,13 @@ export function lre(got: number, certified: number): number {
 const record = (dataset: string, quantity: string, certified: number, got: unknown): void => {
   const value = typeof got === 'number' ? got : Number.NaN;
   rows.push({ dataset, quantity, certified, got: value, lre: Number.isNaN(value) ? 0 : lre(value, certified) });
+};
+
+/** F of a regression. An exact fit (Wampler1, Wampler2) has an infinite certified F, which no finite F approaches in digits: it is left out, with a note. */
+const recordF = (d: Dataset, got: unknown): void => {
+  const f = d.certified.get('regression|f_statistic')!;
+  if (Number.isFinite(f)) record(d.id, 'F', f, got);
+  else notes.push(`${d.id}: the certified F is infinite (an exact fit); R gave ${String(got)}, not compared`);
 };
 
 async function run(request: unknown): Promise<Record<string, unknown>> {
@@ -134,28 +170,63 @@ describe.skipIf(!SERVER)('NIST StRD', () => {
     }
   }, 120000);
 
-  it('linear regression y = B0 + B1 x: estimates, standard errors, sigma, R squared and the analysis of variance', async () => {
-    for (const d of byMethod('linear_regression')) {
+  it('linear regression (procedure lm): the line, the line through the origin and the polynomials; estimates, standard errors, sigma, R squared and the analysis of variance', async () => {
+    for (const d of byMethod('linear_regression').filter((s) => linearForm(s) !== 'multiple')) {
+      const origin = linearForm(d) === 'origin';
+      const degree = terms(d).length - 1;
       const reply = await run({
         protocol: STATS_PROTOCOL,
         procedure: 'lm',
-        options: { level: 0.95 },
+        options: { level: 0.95, ...(origin ? { origin: true } : {}), ...(degree > 1 ? { degree } : {}) },
         input: { design: 'xy', series: [{ id: 's', x: d.rows.map((r) => r[1]), y: d.rows.map((r) => r[0]) }] },
       });
-      const r = (reply.results as Array<{ coefficients: Array<{ estimate: unknown; se: unknown }>; anova: Array<{ df: unknown; sumSq: unknown; meanSq: unknown; statistic: unknown }>; rSquared: unknown; sigma: unknown }>)[0];
-      record(d.id, 'B0 estimate', d.certified.get('B0|estimate')!, r.coefficients[0].estimate);
-      record(d.id, 'B0 standard error', d.certified.get('B0|standard_error')!, r.coefficients[0].se);
-      record(d.id, 'B1 estimate', d.certified.get('B1|estimate')!, r.coefficients[1].estimate);
-      record(d.id, 'B1 standard error', d.certified.get('B1|standard_error')!, r.coefficients[1].se);
+      const r = (reply.results as Array<{ coefficients?: Array<{ estimate: unknown; se: unknown }>; anova?: Array<{ df: unknown; sumSq: unknown; meanSq: unknown; statistic: unknown }>; rSquared?: unknown; sigma?: unknown; unavailable?: string }>)[0];
+      if (r.unavailable) notes.push(`${d.id}: R gave no fit (${r.unavailable})`);
+      // Through the origin R, like NIST, gives R squared and the regression sum of squares about 0, not about the mean.
+      terms(d).forEach((t, i) => {
+        record(d.id, `${t} estimate`, d.certified.get(`${t}|estimate`)!, r.coefficients?.[i].estimate);
+        record(d.id, `${t} standard error`, d.certified.get(`${t}|standard_error`)!, r.coefficients?.[i].se);
+      });
       record(d.id, 'residual standard deviation', d.certified.get('|residual_standard_deviation')!, r.sigma);
       record(d.id, 'R squared', d.certified.get('|r_squared')!, r.rSquared);
-      record(d.id, 'regression df', d.certified.get('regression|degrees_of_freedom')!, r.anova[0].df);
-      record(d.id, 'regression sum of squares', d.certified.get('regression|sum_of_squares')!, r.anova[0].sumSq);
-      record(d.id, 'regression mean square', d.certified.get('regression|mean_square')!, r.anova[0].meanSq);
-      record(d.id, 'F', d.certified.get('regression|f_statistic')!, r.anova[0].statistic);
-      record(d.id, 'residual df', d.certified.get('residual|degrees_of_freedom')!, r.anova[1].df);
-      record(d.id, 'residual sum of squares', d.certified.get('residual|sum_of_squares')!, r.anova[1].sumSq);
-      record(d.id, 'residual mean square', d.certified.get('residual|mean_square')!, r.anova[1].meanSq);
+      record(d.id, 'regression df', d.certified.get('regression|degrees_of_freedom')!, r.anova?.[0].df);
+      record(d.id, 'regression sum of squares', d.certified.get('regression|sum_of_squares')!, r.anova?.[0].sumSq);
+      record(d.id, 'regression mean square', d.certified.get('regression|mean_square')!, r.anova?.[0].meanSq);
+      recordF(d, r.anova?.[0].statistic);
+      record(d.id, 'residual df', d.certified.get('residual|degrees_of_freedom')!, r.anova?.[1].df);
+      record(d.id, 'residual sum of squares', d.certified.get('residual|sum_of_squares')!, r.anova?.[1].sumSq);
+      record(d.id, 'residual mean square', d.certified.get('residual|mean_square')!, r.anova?.[1].meanSq);
+    }
+  }, 60000);
+
+  it('multiple regression (procedure multiple_lm): estimates, standard errors, sigma, R squared, F and its degrees of freedom', async () => {
+    for (const d of byMethod('linear_regression').filter((s) => linearForm(s) === 'multiple')) {
+      const y = d.rows.map((r) => r[0]);
+      const predictors = d.columns.slice(1).map((name, j) => ({ id: name, values: d.rows.map((r) => r[j + 1]) }));
+      const reply = await run({
+        protocol: STATS_PROTOCOL,
+        procedure: 'multiple_lm',
+        options: { level: 0.95, dependent: 'y', predictors: predictors.map((p) => p.id) },
+        input: { design: 'variables', variables: [{ id: 'y', values: y }, ...predictors] },
+      });
+      const r = (reply.results as Array<{
+        coefficients?: Array<{ estimate: unknown; se: unknown }>;
+        rSquared?: unknown;
+        sigma?: unknown;
+        fTest?: { statistic: unknown; df1: unknown; df2: unknown };
+        unavailable?: string;
+        aliased?: string[];
+      }>)[0];
+      if (r.unavailable) notes.push(`${d.id}: R gave no fit (${r.unavailable}${r.aliased ? `: ${r.aliased.join(', ')}` : ''})`);
+      terms(d).forEach((t, i) => {
+        record(d.id, `${t} estimate`, d.certified.get(`${t}|estimate`)!, r.coefficients?.[i].estimate);
+        record(d.id, `${t} standard error`, d.certified.get(`${t}|standard_error`)!, r.coefficients?.[i].se);
+      });
+      record(d.id, 'residual standard deviation', d.certified.get('|residual_standard_deviation')!, r.sigma);
+      record(d.id, 'R squared', d.certified.get('|r_squared')!, r.rSquared);
+      recordF(d, r.fTest?.statistic);
+      record(d.id, 'regression df', d.certified.get('regression|degrees_of_freedom')!, r.fTest?.df1);
+      record(d.id, 'residual df', d.certified.get('residual|degrees_of_freedom')!, r.fTest?.df2);
     }
   }, 60000);
 
@@ -206,8 +277,8 @@ function report(all: Row[], extra: string[], server: string, prov: Record<string
     '',
     '- The lag-1 autocorrelation of the univariate sets: the app does not calculate it.',
     '- One-way ANOVA: the sums of squares, the mean squares and the residual standard deviation are not in the reply of the app (F, the degrees of freedom and eta squared, which equals R squared, are compared).',
-    '- Linear regression of other forms: Pontius, Filip (polynomials), Longley (several predictors), Wampler1-5 (polynomials) and NoInt1-2 (no intercept). The app fits y = B0 + B1 x only.',
-    '- Nonlinear regression and MCMC: the app has neither (the curve fits were replaced by the linear regression).',
+    '- Multiple regression (Longley): the analysis of variance (sums of squares and mean squares) is not in the reply of the multiple regression (F, its degrees of freedom, R squared and sigma are compared).',
+    '- Nonlinear regression: the app fits models of its own (dose-response curves, the hyperbola, exponential decay and growth), not the models of the NIST sets. MCMC: the app has none.',
     '',
   ];
   return lines.join('\n');

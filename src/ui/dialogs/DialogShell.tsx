@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CloseIcon } from '../components/icons';
 
@@ -33,12 +33,27 @@ function trapTab(e: KeyboardEvent<HTMLElement>): void {
 }
 
 /**
+ * The ref of the field a dialog starts in: the field takes the focus, with its text selected, once the dialog has opened (the box takes
+ * the focus when it is put in the page, before effects run; the field then takes it from the box).
+ */
+export function useFieldFocusOnOpen() {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
+  return field;
+}
+
+/**
  * Where a dialog is drawn: on the page itself, outside the application, which is made inert while the dialog is open (the
  * keyboard and assistive technology cannot reach it), and which gets its focus back when the dialog closes.
  */
 function DialogShell({ children }: { children: ReactNode }) {
+  // What had the focus before the dialog, read while rendering: the box takes the focus as soon as it is put in the page (its ref),
+  // before any effect runs, so an effect would find the box itself.
+  const [returnTo] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   useEffect(() => {
-    const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = document.getElementById('root');
     const was = root?.inert ?? false;
     if (root) root.inert = true;
@@ -47,7 +62,7 @@ function DialogShell({ children }: { children: ReactNode }) {
       // Back to what had the focus (if it is still there) once the application can take it again.
       if (returnTo?.isConnected) returnTo.focus();
     };
-  }, []);
+  }, [returnTo]);
   return createPortal(children, document.body);
 }
 

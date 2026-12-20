@@ -135,4 +135,12 @@ describe('descriptive statistics of values of any magnitude, from R', () => {
     expect(stats('equal').skewness.reason).toBe('all values are equal');
     expect(stats('tiny').skewness.reason).toBeUndefined();
   });
+
+  it('writes tiny values in the interpretation as they are, not as 0 (only a skewness or kurtosis that is a rounding error is 0)', () => {
+    const items = descriptiveInterpretation(reply, { tiny: 'Tiny' }).results[0].items.map(plain);
+    const tiny = items[reply.results.findIndex((g) => g.id === 'tiny')];
+    expect(tiny).toMatch(/M = 3\.8e-200, SD = 3\.11\d*e-200, SEM = 1\.39\d*e-200/);
+    expect(tiny).not.toMatch(/M = 0,|SD = 0,/);
+    expect(tiny).toMatch(/skewness = 1\.5\d*;/);
+  });
 });

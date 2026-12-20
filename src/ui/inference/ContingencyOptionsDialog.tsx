@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { COMPARISON_INFO, CONTINGENCY_INFO, INTERVAL_INFO, type ContingencyOutcome } from '../../model/inference/contingency/contingency';
 import type { ContingencyComparisonTest, ContingencyInterval, ContingencyProcedure, ContingencyTest } from '../../model/types';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
-import { OptionTabs } from './OptionTabs';
+import { AnalysisOptionsDialog, ChoiceSelect, labelsOf } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
 
@@ -32,44 +31,26 @@ export function ContingencyOptionsDialog({ test, level, display, tableName, outc
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
   const apply = () => chosenLevel !== null && onApply({ procedure, interval, comparison, ...(response === '' ? {} : { response }) }, chosenLevel, shown);
+  const testLabel = procedure === 'table_test' ? 'Test of the table' : 'Test of the two proportions';
   return (
-    <Modal title="Contingency table analysis" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null}>
-      <p className="muted">In {tableName} the rows are the outcomes and the columns are the groups of subjects; each cell is a count.{procedure === 'two_by_two' ? ' The first two columns are compared.' : procedure === 'proportion_trend' ? ' The groups are taken in the order of the columns.' : procedure === 'table_test' ? ' Every row against every column is tested.' : ''}</p>
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
+    <AnalysisOptionsDialog
+      title="Contingency table analysis" onRun={apply} onClose={onClose} ready={chosenLevel !== null} display={shown} onDisplay={setShown}
+      about={`In ${tableName} the rows are the outcomes and the columns are the groups of subjects; each cell is a count.${procedure === 'two_by_two' ? ' The first two columns are compared.' : procedure === 'proportion_trend' ? ' The groups are taken in the order of the columns.' : procedure === 'table_test' ? ' Every row against every column is tested.' : ''}`}
+    >
       <ProcedurePicker info={CONTINGENCY_INFO} value={procedure} onChange={setProcedure} />
       <div className="test-options">
         {procedure !== 'table_test' && (
-          <label className="choice-label">
-            <span>Response (the outcome counted)</span>
-            <select value={response} onChange={(e) => setResponse(e.target.value)} aria-label="Response">
-              {outcomes.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
-            </select>
-          </label>
+          <ChoiceSelect label="Response (the outcome counted)" name="Response" value={response} onChange={setResponse} options={outcomes.map((o) => [o.id, o.title] as const)} />
         )}
         {procedure === 'response_rate' ? (
-          <label className="choice-label">
-            <span>Interval</span>
-            <select value={interval} onChange={(e) => setInterval(e.target.value as ContingencyInterval)} aria-label="Interval">
-              {(Object.keys(INTERVAL_INFO) as ContingencyInterval[]).map((m) => <option key={m} value={m}>{INTERVAL_INFO[m].label}</option>)}
-            </select>
-          </label>
+          <ChoiceSelect label="Interval" value={interval} onChange={setInterval} options={labelsOf(INTERVAL_INFO)} />
         ) : procedure === 'proportion_trend' ? (
           <p className="muted small">The test is the chi-squared test for trend in proportions, with the scores 1, 2, 3 … for the groups in order.</p>
         ) : (
-          <label className="choice-label">
-            <span>{procedure === 'table_test' ? 'Test of the table' : 'Test of the two proportions'}</span>
-            <select value={comparison} onChange={(e) => setComparison(e.target.value as ContingencyComparisonTest)} aria-label={procedure === 'table_test' ? 'Test of the table' : 'Test of the two proportions'}>
-              {(Object.keys(COMPARISON_INFO) as ContingencyComparisonTest[]).map((m) => <option key={m} value={m}>{COMPARISON_INFO[m].label}</option>)}
-            </select>
-          </label>
+          <ChoiceSelect label={testLabel} value={comparison} onChange={setComparison} options={labelsOf(COMPARISON_INFO)} />
         )}
         {(procedure === 'response_rate' || procedure === 'two_by_two') && <LevelInput text={levelField.text} onChange={levelField.setText} />}
       </div>
-      </OptionTabs>
-    </Modal>
+    </AnalysisOptionsDialog>
   );
 }

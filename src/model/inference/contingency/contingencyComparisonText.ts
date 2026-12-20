@@ -4,7 +4,7 @@ import type { ContingencyInput } from './contingency';
 import type { ComparisonReply, ComparisonResult } from './contingencyReply';
 import { stars } from '../display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
-import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, sheetRows, span, spanExact, times100, times100Interval, type ResultNote } from '../report';
+import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, sheetRows, statText, span, spanExact, times100, times100Interval, type ResultNote } from '../report';
 
 /** The results of a 2 × 2 comparison as R sent them, as a sheet and as a report to read: the same formatting as the other tests. */
 
@@ -93,7 +93,7 @@ export function comparisonInterpretation(reply: ComparisonReply, labels: Labels,
     if (g.test.unavailable === undefined) {
       const t = g.test;
       const significant = t.p.value <= ALPHA;
-      const stat = t.statistic ? `${t.statistic.name}(${t.statistic.df.map((x) => F(x.value)).join(', ')}) = ${F(t.statistic.value.value)}, ` : '';
+      const stat = statText(t.statistic, precision);
       items.push([`The two response rates ${significant ? 'differed statistically significantly' : 'did not differ statistically significantly'} (${t.name}: ${stat}${pText(t.p.value)}).`]);
     } else items.push([`No test of the two proportions, because ${g.test.unavailable}.`]);
   }

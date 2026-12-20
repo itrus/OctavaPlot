@@ -2,6 +2,7 @@
 import type { CentreKind, SpreadKind, SummarySpec } from '../../../model/types';
 import { describeSummary } from '../../../model/graph/summary';
 import { SPREADS_BY_CENTRE, SPREAD_NAME, centreLower, effectiveSpreadOf, formatPercent, type GroupStats } from '../../../stats/summary';
+import { typedNumber } from '../../../util/typedNumber';
 
 const SPREAD_OPTION_LABEL: Record<SpreadKind, string> = {
   none: 'None',
@@ -130,10 +131,13 @@ type ConfidenceParse =
   | { ok: true; level: number; hint: string | null }
   | { ok: false; error: string };
 
-/** The confidence level field is a percentage: 0 < p < 100. A value of 1 or less is accepted with a hint. */
+/**
+ * The confidence level field is a percentage: 0 < p < 100. A value of 1 or less is accepted with a hint. The number is read as in the
+ * level fields of the analyses (typedNumber): a decimal comma is read too ("97,5").
+ */
 export function parseConfidencePercent(text: string): ConfidenceParse {
   const raw = text.trim().replace(/%$/, '').trim();
-  const p = Number(raw);
+  const p = typedNumber(raw) ?? NaN;
   if (raw === '' || !Number.isFinite(p)) return { ok: false, error: 'Enter a percentage, for example 95.' };
   if (p <= 0 || p >= 100) return { ok: false, error: 'Must be greater than 0 and less than 100.' };
   const level = Number((p / 100).toPrecision(12));

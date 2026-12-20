@@ -57,7 +57,7 @@ export function buildHistogramModel(chart: Chart, table: DataTable): XyModel {
     : ecdf.flatMap((e, i) => (e && e.steps.length && stepsIn[i] ? [startLevel(e.n), ...e.steps.map((s) => s.f * scaleOf(e.n))] : []));
   const linear = { scale: 'linear' as const, reverse: false };
   const xBase = resolveAxis(
-    { values: allX, includeZero: false, min: chart.xAxis.min ?? (histogram && edges.length > 1 ? edges[0] : null), max: chart.xAxis.max ?? (histogram && edges.length > 1 ? edges[edges.length - 1] : null), majorInterval: chart.xAxis.majorInterval, tickCountHint: Math.max(3, Math.min(10, Math.round(W / 120))) },
+    { values: allX, includeZero: false, min: chart.xAxis.min ?? (histogram && edges.length > 1 ? edges[0] : null), max: chart.xAxis.max ?? (histogram && edges.length > 1 ? edges[edges.length - 1] : null), majorInterval: chart.xAxis.majorInterval, tickCountHint: Math.max(3, Math.min(10, Math.round(W / 120))), axisName: 'X' },
     { ...chart.xAxis, ...linear },
   );
   const yBase = resolveAxis(
@@ -66,7 +66,7 @@ export function buildHistogramModel(chart: Chart, table: DataTable): XyModel {
   );
   const xAxis = withExtraTicksNoted(xBase, chart.xAxis, 'X', warnings);
   const yAxis = withExtraTicksNoted(yBase, chart.yAxis, 'Y', warnings);
-  warnings.push(...xAxis.warnings.map((w) => w.replace(/^Y /, 'X ').replace(/ Y limit/, ' X limit')), ...yAxis.warnings);
+  warnings.push(...xAxis.warnings, ...yAxis.warnings);
 
   const legendSeries = legendEntries(chart.legend, data.map((d) => d.g.id));
   const layout = chartLayout(chart, W, H, {

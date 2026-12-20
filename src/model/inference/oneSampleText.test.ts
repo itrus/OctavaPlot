@@ -20,6 +20,14 @@ describe('number formats', () => {
     expect([pText(0.2176), pText(0.0004), pText(0.9999)]).toEqual(['p = .218', 'p < .001', 'p > .999']);
     expect([0.06, 0.05, 0.01, 0.001, 0.0001].map((p) => stars(p))).toEqual(['ns', '*', '**', '***', '****']);
   });
+  it('count a P value equal to a level as below it in both conventions, as the verdicts do (p ≤ 0.05), so that p = 0.05 is not "ns"', () => {
+    expect([0.0501, 0.05, 0.01, 0.001, 0.0005].map((p) => stars(p, 'three'))).toEqual(['ns', '*', '**', '***', '***']);
+    expect(stars(0.05, 'four')).toBe('*');
+  });
+  it('never round a P value onto 0.05 or across it: more decimals then, so the number agrees with the verdict', () => {
+    expect([pText(0.0496), pText(0.0504), pText(0.04996), pText(0.05), pText(0.0449), pText(0.051)]).toEqual(['p = .0496', 'p = .0504', 'p = .04996', 'p = .050', 'p = .045', 'p = .051']);
+    expect([pCell(0.04996), pCell(0.050004), pCell(0.05), pCell(0.0496), pCell(0.5)]).toEqual(['0.04996', '0.050004', '0.0500', '0.0496', '0.5000']);
+  });
 });
 
 describe('oneSampleSheet', () => {
@@ -126,10 +134,10 @@ describe('interpretationText', () => {
 });
 
 describe('asterisks and the normality tests as options', () => {
-  it('stars follow the convention: four levels, three levels (strictly below), or none', () => {
+  it('stars follow the convention: four levels, three levels (a level itself counts as below it, as in the verdicts), or none', () => {
     const ps = [0.2, 0.05, 0.03, 0.01, 0.005, 0.001, 0.0005, 0.0001, 0.00001];
     expect(ps.map((p) => stars(p, 'four'))).toEqual(['ns', '*', '*', '**', '**', '***', '***', '****', '****']);
-    expect(ps.map((p) => stars(p, 'three'))).toEqual(['ns', 'ns', '*', '*', '**', '**', '***', '***', '***']);
+    expect(ps.map((p) => stars(p, 'three'))).toEqual(['ns', '*', '*', '**', '**', '***', '***', '***', '***']);
     expect(stars(0.01, 'none')).toBe('');
     expect(stars(Number.NaN, 'four')).toBe('');
   });

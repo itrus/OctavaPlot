@@ -5,7 +5,7 @@ import type { LogRankGroupResult, LogRankReply, LogRankResult } from './logrankR
 import { stars } from '../display';
 import type { RNum } from '../rReply';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
-import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, sheetRows, span, spanExact, type ResultNote } from '../report';
+import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, sheetRows, statText, span, spanExact, type ResultNote } from '../report';
 import { pairCell, pairExact, pairItems, pairLabel, pairNotes } from '../pvalues/pairwise';
 
 /** The results of a log-rank test as R sent them, as a sheet and as a report to read: the same formatting as the other tests. */
@@ -178,7 +178,7 @@ export function logRankInterpretation(reply: LogRankReply, labels: Labels, headi
     if (g.test.unavailable === undefined) {
       const tt = g.test;
       const significant = tt.p.value <= ALPHA;
-      const stat = tt.statistic ? `${tt.statistic.name}(${tt.statistic.df.map((x) => F(x.value)).join(', ')}) = ${F(tt.statistic.value.value)}, ` : '';
+      const stat = statText(tt.statistic, precision);
       items.push([weights === 'trend'
         ? `There ${significant ? 'was a statistically significant trend' : 'was no statistically significant trend'} in survival over the ${g.groups.length} groups in the order of the table (${tt.name}: ${stat}${pText(tt.p.value)}).`
         : `The survival curves ${significant ? 'differed statistically significantly' : 'did not differ statistically significantly'} among the ${g.groups.length} groups (${tt.name}: ${stat}${pText(tt.p.value)}).`]);

@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { NONLINEAR_INFO } from '../../model/inference/nonlinear/nonlinear';
 import { parsePercent } from '../../model/inference/logistic/logistic';
 import type { NonlinearModel, NonlinearTest, NonlinearXScale } from '../../model/types';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
-import { OptionTabs } from './OptionTabs';
+import { AnalysisOptionsDialog, ChoiceSelect, TypedField } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
 
@@ -31,37 +30,21 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, onAppl
   const ecx = dose ? parsePercent(ecxText) : undefined;
   const apply = () => chosenLevel !== null && ecx !== null && onApply({ model, xScale, ...(ecx === undefined ? {} : { ecx }) }, chosenLevel, shown);
   return (
-    <Modal title="Nonlinear regression" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null || ecx === null}>
-      <p className="muted">
-        A curve is fitted by nonlinear least squares (nls in R) to each Y series of {tableName} on its X column; every replicate is a point of its own, and rows with a missing X or Y are left out. With two or more series each parameter is tested for being the same in all of them.
-      </p>
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
-        <ProcedurePicker info={NONLINEAR_INFO} value={model} onChange={setModel} />
-        <p className="muted small">{NONLINEAR_INFO[model].equation}</p>
-        <div className="test-options">
-          {dose && (
-            <>
-              <label className="choice-label">
-                <span>X is</span>
-                <select value={xScale} onChange={(e) => setXScale(e.target.value as NonlinearXScale)} aria-label="Scale of X">
-                  <option value="conc">the concentration (X of 0 or less is left out)</option>
-                  <option value="log10">the base 10 logarithm of the concentration</option>
-                </select>
-              </label>
-              <label className="choice-label">
-                <span>Also give the ECx for x = (percent, empty = none)</span>
-                <input type="text" inputMode="decimal" className="test-value" aria-label="Percent of the effect for the ECx" value={ecxText} onChange={(e) => setEcxText(e.target.value)} aria-invalid={ecx === null} />
-              </label>
-              {ecx === null && <div className="field-error">The percent must be above 0 and below 100, or empty.</div>}
-            </>
-          )}
-          <LevelInput text={levelField.text} onChange={levelField.setText} />
-        </div>
-      </OptionTabs>
-    </Modal>
+    <AnalysisOptionsDialog
+      title="Nonlinear regression" onRun={apply} onClose={onClose} ready={chosenLevel !== null && ecx !== null} display={shown} onDisplay={setShown}
+      about={`A curve is fitted by nonlinear least squares (nls in R) to each Y series of ${tableName} on its X column; every replicate is a point of its own, and rows with a missing X or Y are left out. With two or more series each parameter is tested for being the same in all of them.`}
+    >
+      <ProcedurePicker info={NONLINEAR_INFO} value={model} onChange={setModel} />
+      <p className="muted small">{NONLINEAR_INFO[model].equation}</p>
+      <div className="test-options">
+        {dose && (
+          <>
+            <ChoiceSelect label="X is" name="Scale of X" value={xScale} onChange={setXScale} options={[['conc', 'the concentration (X of 0 or less is left out)'], ['log10', 'the base 10 logarithm of the concentration']]} />
+            <TypedField label="Also give the ECx for x = (percent, empty = none)" name="Percent of the effect for the ECx" text={ecxText} onChange={setEcxText} error={ecx === null ? 'The percent must be above 0 and below 100, or empty.' : null} />
+          </>
+        )}
+        <LevelInput text={levelField.text} onChange={levelField.setText} />
+      </div>
+    </AnalysisOptionsDialog>
   );
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Modal } from './DialogShell';
+import { useState } from 'react';
+import { Modal, useFieldFocusOnOpen } from './DialogShell';
 
 /** The count typed in the dialog as a whole number from 1 to `room`, or why it is not one. */
 export function parseRowCount(text: string, room: number): { ok: true; count: number } | { ok: false; message: string } {
@@ -15,12 +15,7 @@ export function parseRowCount(text: string, room: number): { ok: true; count: nu
 export function AppendRowsDialog({ room, limit, onAppend, onClose }: { room: number; limit: number; onAppend: (count: number) => void; onClose: () => void }) {
   const [text, setText] = useState('100');
   const parsed = parseRowCount(text, room);
-  const input = useRef<HTMLInputElement>(null);
-  // The modal takes focus when it opens, before this effect runs; the field then takes it from the modal.
-  useEffect(() => {
-    input.current?.focus();
-    input.current?.select();
-  }, []);
+  const input = useFieldFocusOnOpen();
   return (
     <Modal title="Append rows" confirmLabel="Append" confirmDisabled={!parsed.ok} onClose={onClose} onConfirm={() => parsed.ok && onAppend(parsed.count)}>
       <label style={{ display: 'grid', gap: 6 }}>

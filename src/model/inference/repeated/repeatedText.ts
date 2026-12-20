@@ -6,7 +6,7 @@ import type { RepeatedResult } from './repeatedReply';
 import { stars } from '../display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
 import { pairCell, pairExact, pairItems, pairLabel, pairNotes } from '../pvalues/pairwise';
-import { ALPHA, ciText, exact, fmt, n, pCell, pct, PRECISION_DEFAULT, pText, sheetRows, span, type ResultNote } from '../report';
+import { ALPHA, ciText, decidingP, exact, fmt, n, pCell, pct, PRECISION_DEFAULT, pText, sheetRows, span, type ResultNote } from '../report';
 
 /** The results of a repeated-measures analysis as R sent them, as a sheet and as a report to read: the same formatting as the other tests. */
 
@@ -138,7 +138,7 @@ export function repeatedInterpretation(reply: RepeatedReply, labels: Labels, hea
     items.push(
       ...(mixed
         ? (g.pairwise ?? []).map((p): Rich => {
-            const pv = p.p?.adjusted ?? p.p?.raw;
+            const pv = decidingP(p.p);
             const x = name(p.b);
             const y = name(p.a);
             return pv && p.estimate

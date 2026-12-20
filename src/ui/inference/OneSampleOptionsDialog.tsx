@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { PROCEDURE_INFO, SIDES_INFO } from '../../model/inference/oneSample';
-import type { OneSampleTest, PAdjust, TestSides } from '../../model/types';
-import { Modal } from '../dialogs/DialogShell';
+import type { OneSampleTest, PAdjust } from '../../model/types';
 import { AdjustSelect } from './AdjustSelect';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
-import { OptionTabs } from './OptionTabs';
-import { parseSeed, SeedField } from './SeedField';
+import { AnalysisOptionsDialog, CheckChoice, ChoiceSelect, labelsOf, TypedField } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
+import { SeedField, useSeedField } from './SeedField';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
 import { typedNumber } from '../../util/typedNumber';
@@ -35,41 +34,28 @@ export function OneSampleOptionsDialog({ test, level, display, tableName, groupe
   const [adjust, setAdjust] = useState<PAdjust>(test.adjust);
   const [estimation, setEstimation] = useState(test.estimation !== false);
   const [shown, setShown] = useState(display);
-  const [seedText, setSeedText] = useState(String(seed));
-  const chosenSeed = parseSeed(seedText);
+  const seedField = useSeedField(seed);
+  const chosenSeed = seedField.seed;
   const mu = typedNumber(muText);
   const apply = () => mu !== null && chosenLevel !== null && chosenSeed !== null && onApply({ procedure, mu, sides, adjust, ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
   return (
-    <Modal title="One-sample test" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={mu === null || chosenLevel === null || chosenSeed === null}>
-      <p className="muted">{grouped ? `In ${tableName} each category and series is a sample (its replicates are its values), tested on its own against the test value; each value must be an independent unit.` : `Each column of ${tableName} is tested on its own against the test value; each value must be an independent unit.`}</p>
-      <OptionTabs more={
-        <div className="test-options">
-          {!grouped && procedure !== 'sign_test' && (
-          <label className="choice-label">
-            <input type="checkbox" checked={estimation} onChange={(e) => setEstimation(e.target.checked)} /> Estimation plot tab (mean minus the test value with a BCa bootstrap interval)
-          </label>
-        )}
-          <SeedField text={seedText} onChange={setSeedText} global={globalSeed} />
-          <DisplayOptions value={shown} onChange={setShown} />
-        </div>
-      }>
+    <AnalysisOptionsDialog
+      title="One-sample test" onRun={apply} onClose={onClose} ready={mu !== null && chosenLevel !== null && chosenSeed !== null} display={shown} onDisplay={setShown} shapiro
+      about={grouped ? `In ${tableName} each category and series is a sample (its replicates are its values), tested on its own against the test value; each value must be an independent unit.` : `Each column of ${tableName} is tested on its own against the test value; each value must be an independent unit.`}
+      more={
+        <>
+          {!grouped && procedure !== 'sign_test' && <CheckChoice checked={estimation} onChange={setEstimation}>Estimation plot tab (mean minus the test value with a BCa bootstrap interval)</CheckChoice>}
+          <SeedField text={seedField.text} onChange={seedField.setText} global={globalSeed} />
+        </>
+      }
+    >
       <ProcedurePicker info={PROCEDURE_INFO} value={procedure} onChange={setProcedure} />
       <div className="test-options">
-        <label className="choice-label">
-          <span>Test value</span>
-          <input type="text" inputMode="decimal" className="test-value" aria-label="Test value" value={muText} onChange={(e) => setMuText(e.target.value)} aria-invalid={mu === null} />
-        </label>
-        {mu === null && <div className="field-error">The test value must be a number.</div>}
-        <label className="choice-label">
-          <span>Sides</span>
-          <select value={sides} onChange={(e) => setSides(e.target.value as TestSides)} aria-label="Sides">
-            {(Object.keys(SIDES_INFO) as TestSides[]).map((s) => <option key={s} value={s}>{SIDES_INFO[s].label}</option>)}
-          </select>
-        </label>
+        <TypedField label="Test value" name="Test value" text={muText} onChange={setMuText} error={mu === null ? 'The test value must be a number.' : null} />
+        <ChoiceSelect label="Sides" value={sides} onChange={setSides} options={labelsOf(SIDES_INFO)} />
         <LevelInput text={levelField.text} onChange={levelField.setText} />
         <AdjustSelect value={adjust} onChange={setAdjust} what="testing several columns" />
       </div>
-      </OptionTabs>
-    </Modal>
+    </AnalysisOptionsDialog>
   );
 }

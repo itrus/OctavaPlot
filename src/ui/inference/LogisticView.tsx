@@ -7,10 +7,9 @@ import { logisticRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { LogisticTest } from '../../model/types';
 import { composeCommands, patchAnalysis, setLogisticTest } from '../../state/commands';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
+import { AnalysisOptionsDialog, TypedField } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
-import { OptionTabs } from './OptionTabs';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
@@ -101,24 +100,14 @@ function LogisticOptionsDialog({ test, level, display, tableName, onApply, onClo
   const xAt = parsePercent(xAtText);
   const apply = () => chosenLevel !== null && xAt !== null && onApply(xAt === undefined ? {} : { xAt }, chosenLevel, shown);
   return (
-    <Modal title="Logistic regression" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null || xAt === null}>
-      <p className="muted">
-        The probability that Y is 1 (an event) rather than 0 is fitted by maximum likelihood (glm in R) to each Y series of {tableName} on its X column: P = 1 / (1 + e^-(B0 + B1 X)). Every Y must be 0 or 1; every replicate is a point of its own, and rows with a missing X or Y are left out.
-      </p>
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
-        <div className="test-options">
-          <label className="choice-label">
-            <span>Besides 50%, also give the X at a probability of (percent, empty = none)</span>
-            <input type="text" inputMode="decimal" className="test-value" aria-label="Probability for the X" value={xAtText} onChange={(e) => setXAtText(e.target.value)} aria-invalid={xAt === null} />
-          </label>
-          {xAt === null && <div className="field-error">The percent must be above 0 and below 100, or empty.</div>}
-          <LevelInput text={levelField.text} onChange={levelField.setText} />
-        </div>
-      </OptionTabs>
-    </Modal>
+    <AnalysisOptionsDialog
+      title="Logistic regression" onRun={apply} onClose={onClose} ready={chosenLevel !== null && xAt !== null} display={shown} onDisplay={setShown}
+      about={`The probability that Y is 1 (an event) rather than 0 is fitted by maximum likelihood (glm in R) to each Y series of ${tableName} on its X column: P = 1 / (1 + e^-(B0 + B1 X)). Every Y must be 0 or 1; every replicate is a point of its own, and rows with a missing X or Y are left out.`}
+    >
+      <div className="test-options">
+        <TypedField label="Besides 50%, also give the X at a probability of (percent, empty = none)" name="Probability for the X" text={xAtText} onChange={setXAtText} error={xAt === null ? 'The percent must be above 0 and below 100, or empty.' : null} />
+        <LevelInput text={levelField.text} onChange={levelField.setText} />
+      </div>
+    </AnalysisOptionsDialog>
   );
 }

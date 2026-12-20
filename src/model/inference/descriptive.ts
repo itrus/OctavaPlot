@@ -1,10 +1,10 @@
 import { analysisColumns } from '../project/analysis';
 import type { Sheet, SheetRow } from '../project/resultSheet';
 import type { DataTable, Id, StarsConvention } from '../types';
-import { STATS_PROTOCOL, ShapeError, readNormality, readNum, type NormalityResult, type RNum } from './rReply';
+import { STATS_PROTOCOL, ShapeError, readNormality, readNum, readProvenance, str, type NormalityResult, type Provenance, type RNum } from './rReply';
 import { isObj } from '../../util/isObj';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
-import { scriptNames, shapiroHeader } from './rScript';
+import { rString as q, scriptNames, shapiroHeader, shapiroLines } from './rScript';
 import { hasLognormality, normalityNote, normalityRows } from './normality';
 import { blankRow, fineDigits, fmt, pct, PRECISION_DEFAULT } from './report';
 
@@ -74,7 +74,7 @@ export interface DescriptiveReply {
   /** `normality` and `lognormality`: the Shapiro-Wilk tests of the column, when they were asked for. */
   results: Array<{ id: string; stats: Record<string, RNum>; normality?: NormalityResult; lognormality?: NormalityResult }>;
   output: string;
-  provenance: { r?: string; platform?: string; stats?: string; time?: string; packages: Record<string, string> };
+  provenance: Provenance;
 }
 
 /** The reply of R, or what this version cannot read of it. */
@@ -93,12 +93,9 @@ export function readDescriptiveReply(reply: unknown): { ok: true; reply: Descrip
         ...(isObj(g.lognormality) ? { lognormality: readNormality(g.lognormality, `results[${i}].lognormality`) } : {}),
       };
     });
-    const p = isObj(reply.provenance) ? reply.provenance : {};
-    const packages = isObj(p.packages) ? p.packages : {};
-    const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
     return {
       ok: true,
-      reply: { level, normality: isObj(reply.options) && reply.options.normality === true, results, output: str(reply.output) ?? '', provenance: { r: str(p.r), platform: str(p.platform), stats: str(packages.stats), time: str(p.time), packages: Object.fromEntries(Object.entries(packages).filter((e): e is [string, string] => typeof e[1] === 'string')) } },
+      reply: { level, normality: isObj(reply.options) && reply.options.normality === true, results, output: str(reply.output) ?? '', provenance: readProvenance(reply.provenance) },
     };
   } catch (e) {
     if (e instanceof ShapeError) return { ok: false, error: `This version cannot read ${e.message} of the reply.` };
@@ -143,7 +140,9 @@ export function descriptiveInterpretation(reply: DescriptiveReply, labels: Recor
   const L = pct(reply.level);
   const v = (s: Record<string, RNum>, k: string) => s[k]?.value;
   const ok = (x: number | undefined): x is number => x !== undefined && Number.isFinite(x);
-  const f = (x: number | undefined, digits = precision) => (ok(x) ? (Math.abs(x) < 1e-10 ? '0' : fmt(x, digits)) : '');
+  const f = (x: number | undefined, digits = precision) => (ok(x) ? fmt(x, digits) : '');
+  // Only a skewness or kurtosis that is a rounding error is written as 0 (as in the sheet): a mean or an SD of 3e-11 is a value.
+  const shape = (x: number | undefined) => (ok(x) && Math.abs(x) < 1e-10 ? '0' : f(x, fineDigits(precision)));
   const name = (g: { id: string }) => labels[g.id] ?? g.id;
   const items: Rich[] = [];
   for (const g of reply.results) {
@@ -164,8 +163,8 @@ export function descriptiveInterpretation(reply: DescriptiveReply, labels: Recor
       ...(geometric
         ? [ok(v(s, 'geoMean')) ? `geometric mean = ${f(v(s, 'geoMean'))} (SD factor = ${f(v(s, 'geoSdFactor'))}, ${L} CI [${f(v(s, 'geoCiLow'))}, ${f(v(s, 'geoCiHigh'))}])` : 'no geometric mean (not all values are above 0)']
         : []),
-      ...(ok(v(s, 'skewness')) ? [`skewness = ${f(v(s, 'skewness'), fineDigits(precision))}`] : []),
-      ...(ok(v(s, 'kurtosis')) ? [`kurtosis = ${f(v(s, 'kurtosis'), fineDigits(precision))}`] : []),
+      ...(ok(v(s, 'skewness')) ? [`skewness = ${shape(v(s, 'skewness'))}`] : []),
+      ...(ok(v(s, 'kurtosis')) ? [`kurtosis = ${shape(v(s, 'kurtosis'))}`] : []),
     ];
     items.push(r`${b(name(g))} (n = ${n}): ${bits.join('; ')}.`);
   }
@@ -173,12 +172,11 @@ export function descriptiveInterpretation(reply: DescriptiveReply, labels: Recor
     r`Descriptive statistics were calculated for ${reply.results.length === 1 ? 'the column' : 'each column'}; percentiles are of R's quantile type 6, and the confidence intervals (${b(L)}) use the t distribution${geometric ? ', the geometric ones on the logarithms of the values' : ''}.`,
   ];
   const pv = reply.provenance;
-  return buildInterpretation({ heading: 'Descriptive statistics', items: items.map((item, i) => [...item, ...normalityNote(reply.results[i], precision)]), tested: reply.results, methods, software: { r: pv.r, time: pv.time, packages: {} }, usesRstatix: false });
+  return buildInterpretation({ heading: 'Descriptive statistics', items: items.map((item, i) => [...item, ...normalityNote(reply.results[i], precision)]), tested: reply.results, methods, software: { r: pv.r, time: pv.time, packages: pv.packages }, usesRstatix: false });
 }
 
 /** The R script of these statistics, with the data and the column names in it: base R only. */
 export function descriptiveRScript(request: DescriptiveRequest, labels: Record<Id, string>, geometric = false): string {
-  const q = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
   const tail = 1 - (1 - request.options.level) / 2;
   const { names, note } = scriptNames(request.input.groups.map((g) => g.id), labels);
   return [
@@ -223,8 +221,7 @@ export function descriptiveRScript(request: DescriptiveRequest, labels: Record<I
           shapiroHeader(request.options, 'each column'),
           'for (name in names(groups)) {',
           '  x <- groups[[name]]',
-          ...(request.options.normality ? ['  if (length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name, "\\n"); print(shapiro.test(x)) }'] : []),
-          ...(request.options.lognormality ? ['  if (all(x > 0) && length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name, ", logarithms\\n"); print(shapiro.test(log(x))) }'] : []),
+          ...shapiroLines(request.options),
           '}',
         ]
       : []),

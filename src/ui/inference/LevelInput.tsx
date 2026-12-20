@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { typedNumber } from '../../util/typedNumber';
+import { TypedField } from './AnalysisOptions';
 
 /** A confidence level as typed in percent ("95", "97,5", "99.9 %"): a fraction above 0 and below 1, or null. */
 export const parseLevel = (text: string): number | null => {
@@ -19,14 +20,5 @@ export function useLevelField(level: number): { text: string; setText: (text: st
 
 /** The confidence level: any percentage above 0 and below 100, not only the usual three. */
 export function LevelInput({ label = 'Confidence level (%)', text, onChange }: { label?: string; text: string; onChange: (text: string) => void }) {
-  const bad = parseLevel(text) === null;
-  return (
-    <>
-      <label className="choice-label">
-        <span>{label}</span>
-        <input type="text" inputMode="decimal" className="test-value" aria-label="Confidence level" value={text} onChange={(e) => onChange(e.target.value)} aria-invalid={bad} />
-      </label>
-      {bad && <div className="field-error">The confidence level must be a percentage above 0 and below 100.</div>}
-    </>
-  );
+  return <TypedField label={label} name="Confidence level" text={text} onChange={onChange} error={parseLevel(text) === null ? 'The confidence level must be a percentage above 0 and below 100.' : null} />;
 }

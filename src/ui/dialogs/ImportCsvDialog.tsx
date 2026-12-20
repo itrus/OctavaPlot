@@ -5,6 +5,7 @@ import { formatCellFor } from '../data/cellText';
 import { DURATION_UNITS, TIME_KINDS, timeColumn, type TimeColumn, type TimeKind, type TimeUnit } from '../../util/timeColumn';
 import { Check, Field, SelectInput } from '../inspector/common/controls';
 import { Modal } from './DialogShell';
+import { cellStyle, muted, danger } from './importPreviewStyles';
 
 /** What a confirmed import hands back: the table data and what the file was read with. */
 export type CsvImportData = Extract<ReturnType<typeof previewCsv>, { ok: true }>['data'] & object;
@@ -23,9 +24,6 @@ const SEPARATORS: Array<{ value: DecimalSeparator; label: string }> = [
   { value: 'auto', label: 'Automatic (point or comma; 1,234 is refused)' },
 ];
 
-const cellStyle = { border: '1px solid var(--border)', padding: '2px 6px', verticalAlign: 'top', whiteSpace: 'nowrap', textAlign: 'left', fontSize: 12 } as const;
-const muted = { color: 'var(--muted)', fontSize: 11 } as const;
-const danger = { color: 'var(--danger)', fontSize: 11, whiteSpace: 'normal', maxWidth: 220 } as const;
 
 /**
  * Shown after a CSV or tab-separated file is picked: what the file would become under the chosen delimiter and decimal

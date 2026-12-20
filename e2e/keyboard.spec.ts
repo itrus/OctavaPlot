@@ -47,6 +47,36 @@ test.describe('the data grid', () => {
     await expect(cell(page, 6, 0)).toHaveText('12.5');
     await expect(cell(page, 7, 0)).toHaveText('15');
   });
+
+  test('Ctrl+Delete in the grid deletes the table (the app shortcut) and keeps its cells; Undo brings it back', async ({ page }) => {
+    await openApp(page);
+    const tables = page.locator('.nav-item').filter({ hasText: /COL$/ });
+    const n = await tables.count();
+    // A second table, so that the one on screen is not the last (the last table cannot be deleted).
+    await cell(page, 0, 0).click();
+    await page.keyboard.press('Control+Shift+D');
+    await expect(tables).toHaveCount(n + 1);
+    const first = await cell(page, 0, 0).textContent();
+    expect(first).not.toBe('');
+    await cell(page, 0, 0).click();
+    await page.keyboard.press('Control+Delete');
+    await expect(tables).toHaveCount(n);
+    await page.keyboard.press('Control+z');
+    await expect(tables).toHaveCount(n + 1);
+    await expect(cell(page, 0, 0)).toHaveText(first ?? '');
+  });
+
+  test('a dialog opened from the grid gives the focus back to the grid when it closes', async ({ page }) => {
+    await openApp(page);
+    await cell(page, 1, 0).click();
+    const grid = page.getByRole('grid', { name: 'Data table' });
+    await expect(grid).toBeFocused();
+    await page.keyboard.press('Control+,');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(grid).toBeFocused();
+  });
 });
 
 test.describe('the chart', () => {

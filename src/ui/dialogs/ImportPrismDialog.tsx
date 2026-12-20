@@ -2,14 +2,13 @@ import { useMemo, useState } from 'react';
 import { subLabels } from '../../model/table/tableLayout';
 import type { PrismImport, PrismItem } from '../../state/prism/toTables';
 import { Modal } from './DialogShell';
+import { cellStyle, muted } from './importPreviewStyles';
 
 const PREVIEW_ROWS = 8;
 const PREVIEW_COLUMNS = 8;
 /** File-level notes listed in full up to this many; the count says how many more there are. */
 const MAX_LISTED = 12;
 
-const cellStyle = { border: '1px solid var(--border)', padding: '2px 6px', verticalAlign: 'top', whiteSpace: 'nowrap', textAlign: 'left', fontSize: 12 } as const;
-const muted = { color: 'var(--muted)', fontSize: 11 } as const;
 
 const FORMAT_TEXT: Record<PrismImport['format'], string> = {
   prism: 'Prism 10 file (.prism)',

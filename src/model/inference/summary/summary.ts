@@ -6,7 +6,7 @@
  */
 import type { TestSides } from '../../types';
 import { b, type Interpretation, type Rich } from '../methods';
-import { ALPHA, fmt, pct, pText } from '../report';
+import { ALPHA, fmt, pct, pText, pUsed } from '../report';
 import type { NormalityResult, RInterval, RNum } from '../rReply';
 
 /** A condition of the test: whether it seems to hold, and the sentence that says so (and what to use when it may not). */
@@ -39,9 +39,6 @@ export const listWords = (names: readonly string[]): string =>
 
 /** The p-value in words, adjusted when there is an adjusted one ("adjusted p = .012"). */
 export const pWords = (p: { raw: RNum; adjusted?: RNum }): string => (p.adjusted ? `adjusted ${pText(p.adjusted.value)}` : pText(p.raw.value));
-
-/** The p-value that decides: the adjusted one when there is one. */
-const pDecides = (p: { raw: RNum; adjusted?: RNum }): number => p.adjusted?.value ?? p.raw.value;
 
 /** Where an interval puts a quantity: "anywhere from 1.2 to 3.4", or "at least 1.2" / "at most 3.4" for a one-sided bound; '' when it says nothing. */
 export function rangeWords(i: RInterval, digits: number): string {
@@ -78,7 +75,7 @@ export interface Contrast {
  */
 export function contrastConclusion(c: Contrast): string {
   const claim = c.sides === 'two' ? c.difference : `that ${c.sides === 'greater' ? c.greater : c.less}`;
-  const p = pDecides(c.p);
+  const p = pUsed(c);
   if (Number.isNaN(p)) return `R gave no p-value, so the data can't say whether there is ${c.sides === 'two' ? c.difference : `evidence ${claim}`}.`;
   const e = c.estimate;
   const range = e ? rangeWords(e.interval, c.digits) : '';

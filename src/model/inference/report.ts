@@ -51,16 +51,31 @@ export const pct = (level: number) => `${levelPercent(level)}%`;
 /** A proportion of a count in percent, to one decimal (66.7%): a rate, not a level typed by the user. */
 export const ratePct = (x: number) => `${Math.round(x * 1000) / 10}%`;
 
-/** A P value for the sheet: 4 decimals, or "< 0.0001". */
-export const pCell = (p: number): string => (Number.isNaN(p) ? 'NA' : p < 0.0001 ? '< 0.0001' : p.toFixed(4));
-/** A P value for a sentence, as a report writes it (no zero before the point): "p = .009", "p < .001", "p > .999". */
-export const pText = (p: number): string => (Number.isNaN(p) ? 'p not available' : p < 0.001 ? 'p < .001' : p > 0.999 ? 'p > .999' : `p = ${p.toFixed(3).replace(/^0/, '')}`);
-
 /** The significance level the verdicts of the Interpretation and the summary of the sheet use. */
 export const ALPHA = 0.05;
 
-/** The P value a verdict uses: the adjusted one when there is one. */
-export const pUsed = (g: { p?: { raw: RNum; adjusted?: RNum } }): number => g.p?.adjusted?.value ?? g.p?.raw.value ?? NaN;
+/**
+ * The decimals of a P value: `fewest`, or more when rounding to them would write α for a P value that is not α, or carry it across α
+ * (0.0496 is not written .050 beside "significant", nor 0.0504 beside "not significant"); at most 6.
+ */
+function pDecimals(p: number, fewest: number): number {
+  let d = fewest;
+  for (; d < 6; d++) {
+    const shown = Number(p.toFixed(d));
+    if ((shown <= ALPHA) === (p <= ALPHA) && (shown !== ALPHA || p === ALPHA)) break;
+  }
+  return d;
+}
+
+/** A P value for the sheet: 4 decimals (more next to 0.05, see pDecimals), or "< 0.0001". */
+export const pCell = (p: number): string => (Number.isNaN(p) ? 'NA' : p < 0.0001 ? '< 0.0001' : p.toFixed(pDecimals(p, 4)));
+/** A P value for a sentence, as a report writes it (no zero before the point): "p = .009", "p < .001", "p > .999"; more decimals next to .05. */
+export const pText = (p: number): string => (Number.isNaN(p) ? 'p not available' : p < 0.001 ? 'p < .001' : p > 0.999 ? 'p > .999' : `p = ${p.toFixed(pDecimals(p, 3)).replace(/^0/, '')}`);
+
+/** The P value that decides a verdict (and is shown beside it): the adjusted one when there is one. */
+export const decidingP = (p: { raw: RNum; adjusted?: RNum } | undefined): RNum | undefined => p?.adjusted ?? p?.raw;
+/** The P value a verdict uses, as a number (NaN when there is none). */
+export const pUsed = (g: { p?: { raw: RNum; adjusted?: RNum } }): number => decidingP(g.p)?.value ?? NaN;
 
 /** The sides of a test as the sheet words them. */
 const SIDE_WORDS = { two: 'two-sided', less: 'one-sided, less', greater: 'one-sided, greater' } as const;
@@ -97,6 +112,10 @@ export function pSentence(p: { raw: RNum; adjusted?: RNum; calculation: string }
   const notes = [...(withCalculation ? [p.calculation] : []), ...(p.adjusted ? [`${ADJUST_INFO[adjust === 'none' ? 'holm' : adjust].short}-adjusted ${pText(p.adjusted.value)}`] : [])];
   return `${pText(p.raw.value)}${notes.length > 0 ? ` (${notes.join('; ')})` : ''}`;
 }
+
+/** The statistic of an overall test as a sentence writes it, with a comma after it ("chi-squared(2) = 5.12, "); '' when the test has none. */
+export const statText = (s: { name: string; value: RNum; df: RNum[] } | undefined, digits: number): string =>
+  s ? `${s.name}(${s.df.map((x) => fmt(x.value, digits)).join(', ')}) = ${fmt(s.value.value, digits)}, ` : '';
 
 /** The interval of a bullet: "95% CI [a, b]". */
 export const ciText = (level: number, interval: RInterval, digits: number): string => `${pct(level)} CI [${fmt(interval[0].value, digits)}, ${fmt(interval[1].value, digits)}]`;

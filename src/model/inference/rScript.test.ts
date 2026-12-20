@@ -87,4 +87,14 @@ describe('twoGroupRScript', () => {
     const signed = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, procedure: 'two_sample_wilcoxon', paired: true }, 0.95, [comparison], false, false)!, labels, 'Sleep');
     expect(signed).toContain('(sum(r[s > 0]) - sum(r[s < 0])) / (sum(r[s > 0]) + sum(r[s < 0]))');
   });
+
+  it('writes the line breaks of its cat() calls as \\n, so that no R string runs over two lines of the script', () => {
+    const one = oneSampleRScript(oneSampleRequest(DEFAULT_ONE_SAMPLE_TEST, 0.95, input('A'), true, true), { g1: 'A' }, 'T');
+    const unpaired = twoGroupRScript(twoGroupRequest(DEFAULT_TWO_GROUP_TEST, 0.95, [comparison], true, true)!, labels, 'Sleep');
+    const paired = twoGroupRScript(twoGroupRequest({ ...DEFAULT_TWO_GROUP_TEST, paired: true }, 0.95, [comparison], true, false)!, labels, 'Sleep');
+    for (const script of [one, unpaired, paired]) {
+      expect(script).toContain('cat("\\n#", name');
+      for (const line of script.split('\n').filter((l) => l.includes('cat("'))) expect((line.match(/"/g) ?? []).length % 2, line).toBe(0);
+    }
+  });
 });

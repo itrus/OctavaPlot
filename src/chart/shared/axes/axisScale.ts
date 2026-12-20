@@ -1,4 +1,4 @@
-import { format, precisionFixed } from 'd3';
+import { format, precisionFixed, scaleLog, ticks as linearTicks } from 'd3';
 import { logBaseOf } from '../../../model/graph/axis';
 import { extent } from '../../../model/units';
 import type { AxisBreak, AxisConfig } from '../../../model/types';
@@ -14,22 +14,35 @@ type AxisScaleSettings = Pick<AxisConfig, 'scale' | 'reverse' | 'minorTicks' | '
 
 const EPS = 1e-9;
 
-/** Writes axis numbers by the format settings; `step` is the distance between major ticks on a linear axis (null on a log axis). */
-export function makeFormatter(cfg: AxisScaleSettings, step: number | null): (v: number) => string {
+/** The digits after the point of a number as JavaScript writes it (0 for 1e-7 and other exponent forms, which the formats never reach here). */
+const decimalsOf = (v: number): number => /\.(\d+)$/.exec(String(v))?.[1].length ?? 0;
+
+/**
+ * Writes axis numbers by the format settings; `step` is the distance between major ticks on a linear axis (null on a log axis), and `logBase`
+ * the base of a log axis. The powers of e (an ln axis) are not round numbers: they are written to 4 significant digits (2.718, 7.389), not
+ * as 2.71828182846, and, when the format is fixed with automatic decimals, with the decimals that needs (not 3 and 7).
+ */
+export function makeFormatter(cfg: AxisScaleSettings, step: number | null, logBase: number | null = null): (v: number) => string {
   const group = cfg.thousands ? ',' : '';
+  const shown = (v: number): number => (logBase !== null && !Number.isInteger(logBase) ? Number(v.toPrecision(4)) : clean(v));
   let body: (v: number) => string;
   if (cfg.numberFormat === 'scientific') {
     const f = format(cfg.decimals === null ? '.3~e' : `.${cfg.decimals}e`);
     body = (v) => f(v);
   } else if (cfg.numberFormat === 'fixed') {
-    const p = cfg.decimals ?? Math.min(8, precisionFixed(Math.abs(step ?? 1) || 1));
-    const f = format(`${group}.${p}f`);
-    body = (v) => f(v);
+    if (cfg.decimals === null && step === null) {
+      // A log axis has no step: each number gets the decimals it needs (0.01 is not written 0).
+      body = (v) => format(`${group}.${Math.min(8, decimalsOf(shown(v)))}f`)(shown(v));
+    } else {
+      const p = cfg.decimals ?? Math.min(8, precisionFixed(Math.abs(step ?? 1) || 1));
+      const f = format(`${group}.${p}f`);
+      body = (v) => f(v);
+    }
   } else if (step === null) {
     // Automatic on a log axis: whole powers of the base, in plain digits unless very large or very small.
     const sci = format('.3~e');
     const grouped = format(`${group}.12~f`);
-    body = (v) => (v !== 0 && (Math.abs(v) >= 1e6 || Math.abs(v) < 1e-4) ? sci(v) : cfg.thousands ? grouped(v) : String(clean(v)));
+    body = (v) => (v !== 0 && (Math.abs(v) >= 1e6 || Math.abs(v) < 1e-4) ? sci(v) : cfg.thousands ? grouped(shown(v)) : String(shown(v)));
   } else {
     const abs = Math.abs(step);
     if (abs !== 0 && (abs >= 1e6 || abs < 1e-4)) {
@@ -130,16 +143,23 @@ function resolveLogAxis(input: YAxisInput, cfg: AxisScaleSettings, base: number)
   const stepPowers = interval ?? Math.max(1, Math.ceil((k1 - k0 + 1) / Math.max(2, input.tickCountHint)));
   const ticks: number[] = [];
   for (let k = k0; k <= k1 && ticks.length < MAX_TICKS_PER_AXIS; k += stepPowers) ticks.push(clean(base ** k));
-  const minorTicks = cfg.minorTicks > 0 && base === 10 && stepPowers === 1 ? logMinorTicks([lo, hi]) : [];
-  return { domain: [lo, hi], ticks, tickLabel: makeFormatter(cfg, null), warnings, minorTicks, log: base, reverse: cfg.reverse };
+  // Limits set inside one power (20 to 80 on a log10 axis) hold no whole power: the ticks are then the usual ones of a log scale there
+  // (20, 30 ... 80), or, where that gives fewer than two (an ln axis), round numbers as on a linear axis.
+  if (ticks.length === 0) {
+    const hint = Math.max(2, input.tickCountHint);
+    const inside = (list: number[]) => list.map(clean).filter((t) => t >= lo && t <= hi);
+    const logTicks = inside(scaleLog().base(base).domain([lo, hi]).ticks(hint));
+    ticks.push(...(logTicks.length >= 2 ? logTicks : inside(linearTicks(lo, hi, hint))).slice(0, MAX_TICKS_PER_AXIS));
+  }
+  const minorTicks = cfg.minorTicks > 0 && base === 10 && stepPowers === 1 ? logMinorTicks([lo, hi]).filter((t) => !ticks.includes(t)) : [];
+  return { domain: [lo, hi], ticks, tickLabel: makeFormatter(cfg, null, base), warnings, minorTicks, log: base, reverse: cfg.reverse };
 }
 
 /** Resolve one numeric axis by its input and its settings. */
 export function resolveAxis(input: YAxisInput, cfg: AxisScaleSettings): YAxisScale {
   const base = logBaseOf(cfg.scale);
   if (base !== null) return resolveLogAxis(input, cfg, base);
-  const lin = resolveYAxis(input);
-  const step = lin.ticks.length > 1 ? lin.ticks[1] - lin.ticks[0] : Math.abs(lin.domain[1] - lin.domain[0]) || 1;
+  const { step, ...lin } = resolveYAxis(input);
   const minor = linearMinorTicks(lin.domain, lin.ticks, cfg.minorTicks);
   const segments = cfg.reverse ? null : segmentsOf(lin.domain, cfg.breaks ?? []);
   const shared = { ...lin, tickLabel: makeFormatter(cfg, step), log: null, reverse: cfg.reverse };

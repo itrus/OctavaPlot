@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { TWO_WAY_POST_HOC_INFO, TWO_WAY_SS_INFO } from '../../model/inference/twoway/twoway';
 import type { TwoWayPostHoc, TwoWaySs, TwoWayTest } from '../../model/types';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
+import { AnalysisOptionsDialog, CheckChoice, ChoiceSelect, labelsOf } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
-import { OptionTabs } from './OptionTabs';
 
 /**
  * The options of a two-way ANOVA of a grouped table: whether the categories are a repeated factor (the replicates are subjects measured in every category: a
@@ -29,35 +28,19 @@ export function TwoWayOptionsDialog({ test, level, display, tableName, onApply, 
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
   const apply = () => chosenLevel !== null && onApply({ ssType: repeated ? 'III' : ssType, postHoc: chosenPostHoc, repeated }, chosenLevel, shown);
+  const comparisons = (Object.keys(TWO_WAY_POST_HOC_INFO) as TwoWayPostHoc[]).filter((p) => !(repeated && p === 'tukey'))
+    .map((p) => [p, repeated ? TWO_WAY_POST_HOC_INFO[p].repeatedLabel : TWO_WAY_POST_HOC_INFO[p].label] as const);
   return (
-    <Modal title="Two-way ANOVA" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null}>
-      <p className="muted">
-        In {tableName} the categories (rows) are one factor, the series the other, and the replicates of a series in a category are the values of that cell. Every category needs values in every series; the effect of each factor and their interaction are tested. With repeated measures the replicates are subjects instead: each series is a group of subjects, and every subject (the same replicate of the series in every category) is measured in every category.
-      </p>
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
-        <div className="test-options">
-          <label className="choice-label">
-            <input type="checkbox" checked={repeated} onChange={(e) => setRepeated(e.target.checked)} /> Repeated measures on the categories (the replicates are subjects measured in every category)
-          </label>
-          <label className="choice-label">
-            <span>Sums of squares</span>
-            <select value={repeated ? 'III' : ssType} disabled={repeated} onChange={(e) => setSsType(e.target.value as TwoWaySs)} aria-label="Sums of squares">
-              {(Object.keys(TWO_WAY_SS_INFO) as TwoWaySs[]).map((s) => <option key={s} value={s}>{TWO_WAY_SS_INFO[s].label}</option>)}
-            </select>
-          </label>
-          <label className="choice-label">
-            <span>Comparisons afterwards</span>
-            <select value={chosenPostHoc} onChange={(e) => setPostHoc(e.target.value as TwoWayPostHoc)} aria-label="Comparisons afterwards">
-              {(Object.keys(TWO_WAY_POST_HOC_INFO) as TwoWayPostHoc[]).filter((p) => !(repeated && p === 'tukey')).map((p) => <option key={p} value={p}>{repeated ? TWO_WAY_POST_HOC_INFO[p].repeatedLabel : TWO_WAY_POST_HOC_INFO[p].label}</option>)}
-            </select>
-          </label>
-          <LevelInput text={levelField.text} onChange={levelField.setText} />
-        </div>
-      </OptionTabs>
-    </Modal>
+    <AnalysisOptionsDialog
+      title="Two-way ANOVA" onRun={apply} onClose={onClose} ready={chosenLevel !== null} display={shown} onDisplay={setShown}
+      about={`In ${tableName} the categories (rows) are one factor, the series the other, and the replicates of a series in a category are the values of that cell. Every category needs values in every series; the effect of each factor and their interaction are tested. With repeated measures the replicates are subjects instead: each series is a group of subjects, and every subject (the same replicate of the series in every category) is measured in every category.`}
+    >
+      <div className="test-options">
+        <CheckChoice checked={repeated} onChange={setRepeated}>Repeated measures on the categories (the replicates are subjects measured in every category)</CheckChoice>
+        <ChoiceSelect label="Sums of squares" value={repeated ? 'III' : ssType} disabled={repeated} onChange={setSsType} options={labelsOf(TWO_WAY_SS_INFO)} />
+        <ChoiceSelect label="Comparisons afterwards" value={chosenPostHoc} onChange={setPostHoc} options={comparisons} />
+        <LevelInput text={levelField.text} onChange={levelField.setText} />
+      </div>
+    </AnalysisOptionsDialog>
   );
 }

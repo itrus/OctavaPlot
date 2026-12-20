@@ -7,9 +7,8 @@ import { outliersRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { OutlierMethod, OutliersTest } from '../../model/types';
 import { composeCommands, patchAnalysis, setOutliersTest } from '../../state/commands';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
-import { OptionTabs } from './OptionTabs';
+import { AnalysisOptionsDialog, CheckChoice, TypedField } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { ProcedurePicker } from './ProcedurePicker';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { GoneNotice } from './GoneNotice';
@@ -106,37 +105,24 @@ function OutliersOptionsDialog({ test, level, display, tableName, onApply, onClo
   const valid = method === 'rout' ? q !== null : alpha !== null;
   const apply = () => valid && onApply({ method, q: q ?? test.q, alpha: alpha ?? test.alpha, iterate }, level, shown);
   return (
-    <Modal title="Outliers" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={!valid}>
-      <p className="muted">Each column of {tableName} is searched on its own; each outlier is named by its row. Excluded values are left out, so an outlier you have excluded is not found again.</p>
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
-        <ProcedurePicker info={OUTLIER_INFO} value={method} onChange={setMethod} />
-        <div className="test-options">
-          {method === 'rout' ? (
-            <>
-              <label className="choice-label">
-                <span>Q (false discovery rate, %)</span>
-                <input type="text" inputMode="decimal" className="test-value" aria-label="Q (%)" value={qText} onChange={(e) => setQText(e.target.value)} aria-invalid={q === null} />
-              </label>
-              {q === null ? <div className="field-error">Q must be a percent above 0 and at most 50.</div> : <p className="muted small">1% is usual. A larger Q finds more outliers, and more values that are not.</p>}
-            </>
-          ) : (
-            <>
-              <label className="choice-label">
-                <span>Alpha</span>
-                <input type="text" inputMode="decimal" className="test-value" aria-label="Alpha" value={alphaText} onChange={(e) => setAlphaText(e.target.value)} aria-invalid={alpha === null} />
-              </label>
-              {alpha === null && <div className="field-error">Alpha must be above 0 and at most 0.5.</div>}
-              <label className="choice-label">
-                <input type="checkbox" checked={iterate} onChange={(e) => setIterate(e.target.checked)} /> Repeat without each outlier found, until none is found
-              </label>
-            </>
-          )}
-        </div>
-      </OptionTabs>
-    </Modal>
+    <AnalysisOptionsDialog
+      title="Outliers" onRun={apply} onClose={onClose} ready={valid} display={shown} onDisplay={setShown}
+      about={`Each column of ${tableName} is searched on its own; each outlier is named by its row. Excluded values are left out, so an outlier you have excluded is not found again.`}
+    >
+      <ProcedurePicker info={OUTLIER_INFO} value={method} onChange={setMethod} />
+      <div className="test-options">
+        {method === 'rout' ? (
+          <>
+            <TypedField label="Q (false discovery rate, %)" name="Q (%)" text={qText} onChange={setQText} error={q === null ? 'Q must be a percent above 0 and at most 50.' : null} />
+            {q !== null && <p className="muted small">1% is usual. A larger Q finds more outliers, and more values that are not.</p>}
+          </>
+        ) : (
+          <>
+            <TypedField label="Alpha" name="Alpha" text={alphaText} onChange={setAlphaText} error={alpha === null ? 'Alpha must be above 0 and at most 0.5.' : null} />
+            <CheckChoice checked={iterate} onChange={setIterate}>Repeat without each outlier found, until none is found</CheckChoice>
+          </>
+        )}
+      </div>
+    </AnalysisOptionsDialog>
   );
 }

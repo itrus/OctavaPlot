@@ -40,11 +40,20 @@ export function scriptNames(ids: readonly Id[], labels: Record<Id, string>): { n
 }
 
 /** A text as an R string literal. */
-const rString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
+export const rString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 /** A number as R reads it back exactly: JavaScript's shortest form is valid R. */
 const rNumber = (v: number) => String(v);
 
 /** The comment above the Shapiro-Wilk tests of a script: of the values, of their logarithms, or both, as asked for. */
+/**
+ * The lines of a script that test the values in `x` of the column or group `name` by Shapiro-Wilk, and their logarithms, as asked;
+ * `more` is what the heading line adds after the name (R arguments of cat, such as `, ", group", w`).
+ */
+export const shapiroLines = (o: { normality: boolean; lognormality: boolean }, indent = '  ', more = ''): string[] => [
+  ...(o.normality ? [`${indent}if (length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name${more}, "\\n"); print(shapiro.test(x)) }`] : []),
+  ...(o.lognormality ? [`${indent}if (all(x > 0) && length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name${more}, ", logarithms\\n"); print(shapiro.test(log(x))) }`] : []),
+];
+
 export const shapiroHeader = (o: { normality: boolean; lognormality: boolean }, of: string): string =>
   `# Shapiro-Wilk test of ${[o.normality ? 'normality of the values' : '', o.lognormality ? 'lognormality (the logarithms; all values above 0)' : ''].filter(Boolean).join(' and ')} of ${of}, for information only: it did not choose the test (3 to 5000 values).`;
 
@@ -104,8 +113,7 @@ export function oneSampleRScript(request: OneSampleRequest, labels: Record<Id, s
           shapiroHeader(options, 'each column'),
           'for (name in levels(data$column)) {',
           '  x <- data$value[data$column == name]',
-          ...(options.normality ? ['  if (length(x) >= 3 && length(x) <= 5000) { cat("\n#", name, "\n"); print(shapiro.test(x)) }'] : []),
-          ...(options.lognormality ? ['  if (all(x > 0) && length(x) >= 3 && length(x) <= 5000) { cat("\n#", name, ", logarithms\n"); print(shapiro.test(log(x))) }'] : []),
+          ...shapiroLines(options),
           '}',
         ]
       : []),
@@ -231,12 +239,11 @@ export function twoGroupRScript(request: TwoGroupRequest, labels: Record<Id, str
           'for (name in names(comparisons)) {',
           '  cmp <- comparisons[[name]]',
           ...(paired
-            ? !options.normality ? [] : ['  x <- cmp$a - cmp$b', '  if (length(x) >= 3 && length(x) <= 5000) { cat("\n#", name, ", differences\n"); print(shapiro.test(x)) }']
+            ? !options.normality ? [] : ['  x <- cmp$a - cmp$b', '  if (length(x) >= 3 && length(x) <= 5000) { cat("\\n#", name, ", differences\\n"); print(shapiro.test(x)) }']
             : [
                 '  for (w in c("a", "b")) {',
                 '    x <- cmp[[w]]',
-                ...(options.normality ? ['    if (length(x) >= 3 && length(x) <= 5000) { cat("\n#", name, ", group", w, "\n"); print(shapiro.test(x)) }'] : []),
-                ...(options.lognormality ? ['    if (all(x > 0) && length(x) >= 3 && length(x) <= 5000) { cat("\n#", name, ", group", w, ", logarithms\n"); print(shapiro.test(log(x))) }'] : []),
+                ...shapiroLines(options, '    ', ', ", group", w'),
                 '  }',
               ]),
           '}',
@@ -311,8 +318,7 @@ function multiGroupFamilyScript(request: MultiGroupRequest, groups: ReadonlyArra
           shapiroHeader(options, 'each group'),
           'for (name in levels(data$group)) {',
           '  x <- data$value[data$group == name]',
-          ...(options.normality ? ['  if (length(x) >= 3 && length(x) <= 5000) { cat("\n#", name, "\n"); print(shapiro.test(x)) }'] : []),
-          ...(options.lognormality ? ['  if (all(x > 0) && length(x) >= 3 && length(x) <= 5000) { cat("\n#", name, ", logarithms\n"); print(shapiro.test(log(x))) }'] : []),
+          ...shapiroLines(options),
           '}',
         ]
       : []),
@@ -790,8 +796,8 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     '}',
     '',
     'for (name in names(groups)) {',
-    '  cat("\n#", name, "minus the test value", "\n")',
-    '  if (length(groups[[name]]) < 2) { cat("no comparison: a column needs at least 2 values\n"); next }',
+    '  cat("\\n#", name, "minus the test value", "\\n")',
+    '  if (length(groups[[name]]) < 2) { cat("no comparison: a column needs at least 2 values\\n"); next }',
     '  print(bca(groups[[name]]), digits = 7, row.names = FALSE)',
     '}',
     '',
@@ -832,8 +838,8 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
     '}',
     '',
     'for (name in names(groups)[-1]) {',
-    '  cat("\n#", name, "against", names(groups)[1], "\n")',
-    '  if (length(control) < 2 || length(groups[[name]]) < 2) { cat("no comparison: a group needs at least 2 values\n"); next }',
+    '  cat("\\n#", name, "against", names(groups)[1], "\\n")',
+    '  if (length(control) < 2 || length(groups[[name]]) < 2) { cat("no comparison: a group needs at least 2 values\\n"); next }',
     '  print(bca(control, groups[[name]]), digits = 7, row.names = FALSE)',
     '}',
     '',

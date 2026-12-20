@@ -180,11 +180,11 @@ export function buildSurvivalModel(chart: Chart, table: DataTable): XyModel {
   // 2. Scales: time from 0, fraction 0 to 1.
   const allT = raw.flatMap((r) => [...r.km.steps.map((x) => x.time), ...r.km.marks.map((m) => m.time)]);
   const linear = { scale: 'linear' as const, reverse: false };
-  const xBase = resolveAxis({ values: allT.length ? [0, ...allT] : [], includeZero: true, min: chart.xAxis.min, max: chart.xAxis.max, majorInterval: chart.xAxis.majorInterval, tickCountHint: Math.max(3, Math.min(10, Math.round(W / 120))) }, { ...chart.xAxis, ...linear });
+  const xBase = resolveAxis({ values: allT.length ? [0, ...allT] : [], includeZero: true, min: chart.xAxis.min, max: chart.xAxis.max, majorInterval: chart.xAxis.majorInterval, tickCountHint: Math.max(3, Math.min(10, Math.round(W / 120))), axisName: 'X' }, { ...chart.xAxis, ...linear });
   const yBase = resolveAxis({ values: [0, 1], includeZero: true, min: chart.yAxis.min ?? 0, max: chart.yAxis.max ?? 1, majorInterval: chart.yAxis.majorInterval, tickCountHint: Math.max(3, Math.min(10, Math.round(H / 100))) }, { ...chart.yAxis, ...linear });
   const xAxis = withExtraTicksNoted(xBase, chart.xAxis, 'X', warnings);
   const yAxis = withExtraTicksNoted(yBase, chart.yAxis, 'Y', warnings);
-  warnings.push(...xAxis.warnings.map((w) => w.replace(/^Y /, 'X ').replace(/ Y limit/, ' X limit')), ...yAxis.warnings);
+  warnings.push(...xAxis.warnings, ...yAxis.warnings);
 
   // The at-risk table sits under the plot: one row per group and a heading, at the ticks of the time axis.
   const legendSeries = legendEntries(chart.legend, raw.map((r) => r.s.id));

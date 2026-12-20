@@ -25,6 +25,27 @@ describe('log axes', () => {
     const ln = resolveAxis(input([2, 9]), cfg({ scale: 'ln' }));
     expect(ln.ticks.map((t) => Math.round(Math.log(t)))).toEqual([0, 1, 2, 3]);
   });
+  it('write the powers of e to 4 significant digits, also in the fixed format, and the small powers of 10 with their decimals', () => {
+    const ln = resolveAxis(input([2, 9]), cfg({ scale: 'ln' }));
+    expect(ln.ticks.map(ln.tickLabel)).toEqual(['1', '2.718', '7.389', '20.09']);
+    const fixed = resolveAxis(input([2, 9]), cfg({ scale: 'ln', numberFormat: 'fixed', decimals: null }));
+    expect(fixed.ticks.map(fixed.tickLabel)).toEqual(['1', '2.718', '7.389', '20.09']);
+    const tenths = resolveAxis(input([0.01, 10]), cfg({ scale: 'log10', numberFormat: 'fixed', decimals: null }));
+    expect(tenths.ticks.map(tenths.tickLabel)).toEqual(['0.01', '0.1', '1', '10']);
+    // Powers of 2 stay whole numbers in full.
+    const two = resolveAxis(input([1, 20000], { majorInterval: 14 }), cfg({ scale: 'log2' }));
+    expect(two.ticks.map(two.tickLabel)).toEqual(['1', '16384']);
+  });
+  it('have ticks with numbers when the limits set by hand lie inside one power', () => {
+    const s = resolveAxis(input([25, 70], { min: 20, max: 80 }), cfg({ scale: 'log10', minorTicks: 1 }));
+    expect(s.domain).toEqual([20, 80]);
+    expect(s.ticks.length).toBeGreaterThanOrEqual(2);
+    expect(s.ticks.every((t) => t >= 20 && t <= 80)).toBe(true);
+    expect(s.ticks.map(s.tickLabel)).toContain('50');
+    expect((s.minorTicks ?? []).some((t) => s.ticks.includes(t))).toBe(false);
+    const ln = resolveAxis(input([3, 6], { min: 3, max: 6 }), cfg({ scale: 'ln' }));
+    expect(ln.ticks.length).toBeGreaterThanOrEqual(2);
+  });
   it('ignore values at or below 0 and say when none is left', () => {
     expect(resolveAxis(input([-5, 0, 50]), cfg({ scale: 'log10' })).domain).toEqual([10, 100]);
     const none = resolveAxis(input([-1, 0]), cfg({ scale: 'log10' }));

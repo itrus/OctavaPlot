@@ -7,10 +7,9 @@ import { aucRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { AucTest } from '../../model/types';
 import { composeCommands, patchAnalysis, setAucTest } from '../../state/commands';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
+import { AnalysisOptionsDialog, TypedField } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
-import { OptionTabs } from './OptionTabs';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
@@ -105,24 +104,14 @@ function AucOptionsDialog({ test, level, display, tableName, onApply, onClose }:
   const baseline = parseBaseline(baselineText);
   const apply = () => chosenLevel !== null && baseline !== null && onApply({ baseline }, chosenLevel, shown);
   return (
-    <Modal title="Area under the curve" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null || baseline === null}>
-      <p className="muted">
-        The area between each Y series of {tableName} and a baseline is measured by the trapezoidal rule, joining the mean Y at each X in the order of X; area below the baseline counts as negative. With two or more values at every X the area also gets a standard error and a confidence interval.
-      </p>
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
-        <div className="test-options">
-          <label className="choice-label">
-            <span>Baseline: Y =</span>
-            <input type="text" inputMode="decimal" className="test-value" aria-label="Baseline Y" value={baselineText} onChange={(e) => setBaselineText(e.target.value)} aria-invalid={baseline === null} />
-          </label>
-          {baseline === null && <div className="field-error">The baseline must be a number.</div>}
-          <LevelInput text={levelField.text} onChange={levelField.setText} />
-        </div>
-      </OptionTabs>
-    </Modal>
+    <AnalysisOptionsDialog
+      title="Area under the curve" onRun={apply} onClose={onClose} ready={chosenLevel !== null && baseline !== null} display={shown} onDisplay={setShown}
+      about={`The area between each Y series of ${tableName} and a baseline is measured by the trapezoidal rule, joining the mean Y at each X in the order of X; area below the baseline counts as negative. With two or more values at every X the area also gets a standard error and a confidence interval.`}
+    >
+      <div className="test-options">
+        <TypedField label="Baseline: Y =" name="Baseline Y" text={baselineText} onChange={setBaselineText} error={baseline === null ? 'The baseline must be a number.' : null} />
+        <LevelInput text={levelField.text} onChange={levelField.setText} />
+      </div>
+    </AnalysisOptionsDialog>
   );
 }

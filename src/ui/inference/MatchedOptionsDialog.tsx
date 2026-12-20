@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { MATCHED_INFO, MCNEMAR_TEST_INFO } from '../../model/inference/matched';
 import type { MatchedProcedure, MatchedTest, MatchedTestKind, TableKind } from '../../model/types';
-import { Modal } from '../dialogs/DialogShell';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
-import { OptionTabs } from './OptionTabs';
+import { AnalysisOptionsDialog, ChoiceSelect, labelsOf } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
 
@@ -31,36 +30,21 @@ export function MatchedOptionsDialog({ test, level, display, tableName, tableKin
   const [shown, setShown] = useState(display);
   const apply = () => chosenLevel !== null && onApply({ procedure, test: kind }, chosenLevel, shown);
   return (
-    <Modal title="Matched binary outcomes" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null}>
-      {counts ? (
-        <p className="muted">
-          {tableName} is read as a 2 × 2 table of pair counts: its first two rows are the result under the first condition and its first two columns the result under the second; the first row and the first column are the outcome, the second row and the second column are no outcome. Cell (outcome, outcome) holds the pairs with the outcome under both conditions.
-        </p>
-      ) : (
-        <p className="muted">
-          In {tableName} each column is a condition and each row a subject; write 1 where the subject has the outcome and 0 where it does not. {procedure === 'mcnemar' ? 'The first two columns are compared.' : 'Every column with values is compared.'} A subject with a value missing under a condition is left out.
-        </p>
-      )}
-      <OptionTabs more={
-        <div className="test-options">
-          <DisplayOptions value={shown} onChange={setShown} shapiro={false} />
-        </div>
-      }>
+    <AnalysisOptionsDialog
+      title="Matched binary outcomes" onRun={apply} onClose={onClose} ready={chosenLevel !== null} display={shown} onDisplay={setShown}
+      about={counts
+        ? `${tableName} is read as a 2 × 2 table of pair counts: its first two rows are the result under the first condition and its first two columns the result under the second; the first row and the first column are the outcome, the second row and the second column are no outcome. Cell (outcome, outcome) holds the pairs with the outcome under both conditions.`
+        : `In ${tableName} each column is a condition and each row a subject; write 1 where the subject has the outcome and 0 where it does not. ${procedure === 'mcnemar' ? 'The first two columns are compared.' : 'Every column with values is compared.'} A subject with a value missing under a condition is left out.`}
+    >
       {counts ? <ProcedurePicker info={{ mcnemar: MATCHED_INFO.mcnemar }} value="mcnemar" onChange={setProcedure} /> : <ProcedurePicker info={MATCHED_INFO} value={procedure} onChange={setProcedure} />}
       <div className="test-options">
         {procedure === 'mcnemar' && (
           <>
-            <label className="choice-label">
-              <span>Test</span>
-              <select value={kind} onChange={(e) => setKind(e.target.value as MatchedTestKind)} aria-label="Test">
-                {(Object.keys(MCNEMAR_TEST_INFO) as MatchedTestKind[]).map((m) => <option key={m} value={m}>{MCNEMAR_TEST_INFO[m].label}</option>)}
-              </select>
-            </label>
+            <ChoiceSelect label="Test" value={kind} onChange={setKind} options={labelsOf(MCNEMAR_TEST_INFO)} />
             <LevelInput text={levelField.text} onChange={levelField.setText} />
           </>
         )}
       </div>
-      </OptionTabs>
-    </Modal>
+    </AnalysisOptionsDialog>
   );
 }

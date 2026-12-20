@@ -3,6 +3,7 @@
  * on colours, symbol sizes, axis ranges or any other presentation setting.
  */
 
+import { upperFirst } from '../util/upperFirst';
 import type { CentreKind, Observation, SpreadKind, SummarySpec } from '../model/types';
 import { cachedCalc } from './calcCache';
 import { quantile6 } from './distribution';
@@ -142,7 +143,7 @@ export function isValidConfidence(level: number): boolean {
 function intervalLabel(centre: CentreKind, spread: SpreadKind): string {
   if (spread === 'ci') {
     const name = CENTRE_LOWER[centre];
-    return `${name.charAt(0).toUpperCase()}${name.slice(1)} CI`;
+    return `${upperFirst(name)} CI`;
   }
   return SPREAD_NAME[spread];
 }

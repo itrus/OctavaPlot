@@ -1,5 +1,5 @@
 import { b, r, type Rich } from '../methods';
-import { exact, pCell, pText, type ResultNote } from '../report';
+import { decidingP, exact, pCell, pText, type ResultNote } from '../report';
 import { need, readNum, ShapeError, str, type RNum } from '../rReply';
 import { isObj } from '../../../util/isObj';
 
@@ -40,7 +40,7 @@ function readPair(x: unknown, at: string): PairResult {
 export const readPairs = (v: unknown, at: string): PairResult[] | undefined => (Array.isArray(v) ? v.map((x, k) => readPair(x, `${at}[${k}]`)) : undefined);
 
 /** The p-value used for a pair: the adjusted one. */
-const pairP = (p: PairResult): RNum | undefined => p.p?.adjusted ?? p.p?.raw;
+const pairP = (p: PairResult): RNum | undefined => decidingP(p.p);
 
 /** The label of the row of a pair in a sheet, and its cell (the adjusted P value, NA when there is no test) in short and in full. */
 export const pairLabel = (p: PairResult, labels: Record<string, string>): string => `${labels[p.a] ?? p.a} vs ${labels[p.b] ?? p.b}: P value (Holm)`;

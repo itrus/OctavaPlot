@@ -294,59 +294,10 @@ const cleanText = (value: string): string => {
 };
 
 
-/**
- * Parse a Prism date cell as UTC — one frame for every shape, so a
- * duration never depends on the machine's timezone. Prism writes naive
- * datetimes (no zone); reading them as UTC is the only reading that is
- * the same everywhere. The old code parsed ISO datetimes as local time
- * but date-only strings as UTC, so a 7-day span across a US DST change
- * came out 6.958 days under America/Los_Angeles.
- *
- * Shapes: ISO datetime ("2024-09-06 00:00:00", "2024-09-06T00:00:00",
- * optional seconds/fraction/trailing Z), date-only ("2024-09-06"), bare
- * year ("2024"), US "MM/DD/YYYY" ("12/17/2024"). A slash date whose
- * first component is over 12 can't be month-first, so it reads as
- * DD/MM ("13/02/2024" = 13 Feb); anything ambiguous stays month-first.
- * Anything else — including impossible dates like 2024-13-40 — is null.
- */
-function parsePrismDate(value: string | null): number | null {
-  if (value === null || value === "") return null;
-  const s = value.trim();
-  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?(?:[Zz])?$/.exec(s);
-  if (iso) {
-    const y = Number(iso[1]);
-    const mo = Number(iso[2]);
-    const d = Number(iso[3]);
-    const h = iso[4] === undefined ? 0 : Number(iso[4]);
-    const mi = iso[5] === undefined ? 0 : Number(iso[5]);
-    const sec = iso[6] === undefined ? 0 : Number(iso[6]);
-    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null;
-    const ms = Date.UTC(y, mo - 1, d, h, mi, sec);
-    const back = new Date(ms);
-    if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
-    return ms;
-  }
-  const yearOnly = /^(\d{4})$/.exec(s);
-  if (yearOnly) return Date.UTC(Number(yearOnly[1]), 0, 1);
-  const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-  if (slash) {
-    const a = Number(slash[1]);
-    const b = Number(slash[2]);
-    const y = Number(slash[3]);
-    const [mo, d] = a > 12 ? [b, a] : [a, b];
-    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-    const ms = Date.UTC(y, mo - 1, d);
-    const back = new Date(ms);
-    if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
-    return ms;
-  }
-  return null;
-}
-
 /** Days between two Prism date cells, as Project stores numbers (text). */
 function daysBetween(start: string | null, end: string | null): string | null {
-  const a = parsePrismDate(start);
-  const b = parsePrismDate(end);
+  const a = parseDateCell(start);
+  const b = parseDateCell(end);
   if (a === null || b === null) return null;
   const days = (b - a) / 86_400_000;
   return Number.isInteger(days) ? String(days) : String(Number(days.toFixed(6)));

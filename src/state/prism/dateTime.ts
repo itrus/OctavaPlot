@@ -13,8 +13,10 @@ function utcMs(
   seconds = 0,
   ms = 0,
 ): number | null {
-  const t = Date.UTC(year, month, day, hours, minutes, seconds, ms);
-  const d = new Date(t);
+  // setUTCFullYear, not Date.UTC alone: Date.UTC reads a year from 0 to 99 as 1900 to 1999.
+  const d = new Date(Date.UTC(2000, month, day, hours, minutes, seconds, ms));
+  d.setUTCFullYear(year, month, day);
+  const t = d.getTime();
   return d.getUTCFullYear() === year &&
     d.getUTCMonth() === month &&
     d.getUTCDate() === day &&
@@ -39,18 +41,19 @@ function fullYear(year: number): number {
 /**
  * Read one free-form date cell as ms since the epoch (UTC), or null when it
  * can't be read. Shapes: ISO ("2024-01-16", with an optional time and an
- * optional offset, which is ignored — a date has no timezone), a bare year
- * ("2024" = Jan 1), month names ("16-Jan-2004", "16 Jan 2004", "Sep 6, 2024",
- * "6 Sep 2024"), and slashes ("03/04/2024" — month-first by default, or
- * day-first when `dayFirst` is set; a first component over 12 is always the
- * day). A time after the date contributes its hours/minutes/seconds.
+ * optional offset, which is ignored — a date has no timezone; the fraction of
+ * a second is kept to the millisecond), a bare year ("2024" = Jan 1), month
+ * names ("16-Jan-2004", "16 Jan 2004", "Sep 6, 2024", "6 Sep 2024"), and
+ * slashes ("03/04/2024" — month-first; a first component over 12 is the day).
+ * A time after the date contributes its hours/minutes/seconds. Impossible
+ * dates (2024-13-40, 31/02/2024) are null.
  */
-export function parseDateCell(text: string | null, dayFirst = false): number | null {
+export function parseDateCell(text: string | null): number | null {
   if (text === null) return null;
   const s = text.trim();
   if (s === "") return null;
   // ISO date, with an optional time and offset ("2024-01-16", "2024-01-16T09:30").
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
+  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:[Zz]|[+-]\d{2}:?\d{2})?)?$/.exec(s);
   if (m) {
     return utcMs(
       Number(m[1]),
@@ -59,11 +62,11 @@ export function parseDateCell(text: string | null, dayFirst = false): number | n
       m[4] === undefined ? 0 : Number(m[4]),
       m[5] === undefined ? 0 : Number(m[5]),
       m[6] === undefined ? 0 : Number(m[6]),
-      m[7] === undefined ? 0 : Number(m[7].padEnd(3, "0")),
+      m[7] === undefined ? 0 : Number(m[7].slice(0, 3).padEnd(3, "0")),
     );
   }
   // A bare year is Jan 1 of that year.
-  if (/^\d{4}$/.test(s)) return Date.UTC(Number(s), 0, 1);
+  if (/^\d{4}$/.test(s)) return utcMs(Number(s), 0, 1);
   // Day + month name + year ("16-Jan-2004", "16 Jan 2004").
   m = /^(\d{1,2})[ -]([A-Za-z]{3,9})[ -](\d{4})$/.exec(s);
   if (m) {
@@ -85,8 +88,8 @@ export function parseDateCell(text: string | null, dayFirst = false): number | n
     const a = Number(m[1]);
     const b = Number(m[2]);
     const year = fullYear(Number(m[3]));
-    const day = a > 12 ? a : b > 12 ? b : dayFirst ? a : b;
-    const month = a > 12 ? b : b > 12 ? a : dayFirst ? b : a;
+    const day = a > 12 ? a : b;
+    const month = a > 12 ? b : a;
     return utcMs(year, month - 1, day);
   }
   return null;

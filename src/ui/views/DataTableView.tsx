@@ -730,7 +730,12 @@ export function DataTableView({ table }: { table: DataTable }) {
       }
       case 'F2': e.preventDefault(); startEdit(sel.fr, sel.fc); return;
       case 'Delete':
-      case 'Backspace': e.preventDefault(); clearSelection(); return;
+      case 'Backspace':
+        // Ctrl+Delete is the app's "Delete it" (the table): left to the app's shortcuts, not taken as clearing the cells.
+        if (mod && e.key === 'Delete') return;
+        e.preventDefault();
+        clearSelection();
+        return;
       case 'Home':
       case 'End': {
         const to = gridJump(e.key, mod, f, nRows, nCols);

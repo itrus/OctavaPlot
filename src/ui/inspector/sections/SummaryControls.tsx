@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { CentreKind, InvalidPolicy, SmallSamplePolicy, SpreadKind } from '../../../model/types';
 import { centreName } from '../../../model/graph/summary';
 import { confidencePercentText, describeSummaryControls, parseConfidencePercent, spreadSelectModel } from '../common/summaryUi';
-import { Check, Field, FieldInput, type Overridden, SelectInput } from '../common/controls';
+import { Check, Field, FieldInput, type Overridden, SelectInput, useDraft } from '../common/controls';
 
 const CENTRES: CentreKind[] = ['mean', 'geometricMean', 'median'];
 
@@ -53,17 +53,8 @@ export function IntervalFields({
   const state = describeSummaryControls({ showErrorBars, centre, spread });
   const select = spreadSelectModel(centre, spread);
 
-  const [text, setText] = useState(confidencePercentText(confidenceLevel));
-  const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (!focused) {
-      setText(confidencePercentText(confidenceLevel));
-      setError(null);
-      setHint(null);
-    }
-  }, [confidenceLevel, focused]);
+  const { text, setText, error, setError, setFocused } = useDraft(confidencePercentText(confidenceLevel), () => setHint(null));
 
   const commit = (raw: string) => {
     const parsed = parseConfidencePercent(raw);

@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { TWO_GROUP_INFO, TWO_GROUP_SIDES } from '../../model/inference/twoGroup';
-import type { PAdjust, TestSides, TwoGroupTest } from '../../model/types';
-import { Modal } from '../dialogs/DialogShell';
+import type { PAdjust, TwoGroupTest } from '../../model/types';
 import { AdjustSelect } from './AdjustSelect';
-import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
-import { OptionTabs } from './OptionTabs';
-import { parseSeed, SeedField } from './SeedField';
+import { AnalysisOptionsDialog, CheckChoice, ChoiceSelect, labelsOf } from './AnalysisOptions';
+import type { DisplayChoice } from './DisplayOptions';
+import { SeedField, useSeedField } from './SeedField';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
+
+/** The choices of the variances of the t test of independent groups; the pooled SD is offered for a grouped table (or when it is the choice already). */
+const varianceOptions = (pooled: boolean): Array<[TwoGroupTest['variances'], string]> => [
+  ['welch', "Welch's test (does not assume equal variances)"],
+  ['student', "Student's test (assumes equal variances)"],
+  ['levene', "Chosen by Levene's test (Student's if p > .05, else Welch's)"],
+  ...(pooled ? [['pooled', "Student's test with one SD pooled over all the categories"] as [TwoGroupTest['variances'], string]] : []),
+];
 
 /**
  * The options of a test of two groups: the test, whether the groups are paired, the variances (t test), the sides and the
@@ -39,60 +46,41 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
-  const [seedText, setSeedText] = useState(String(seed));
-  const chosenSeed = parseSeed(seedText);
+  const seedField = useSeedField(seed);
+  const chosenSeed = seedField.seed;
   const apply = () => chosenLevel !== null && chosenSeed !== null && onApply({ procedure, paired, variances, hedges, sides, adjust: grouped ? adjust : 'none', ...(estimation ? {} : { estimation: false }) }, chosenLevel, shown, chosenSeed);
   return (
-    <Modal title="Test of two groups" confirmLabel="Run" onConfirm={apply} onClose={onClose} confirmDisabled={chosenLevel === null || chosenSeed === null}>
-      <p className="muted">{grouped ? `In each category of ${tableName} the first two series are compared, the first minus the second, with their replicates as the values; each value must be an independent unit (or, for paired groups, replicate by replicate).` : `The first two columns of ${tableName} are compared, the first minus the second; each value must be an independent unit (or, for paired groups, a row is one pair).`}</p>
-      <OptionTabs more={
-        <div className="test-options">
-          {!grouped && procedure !== 'paired_sign_test' && (
-          <label className="choice-label">
-            <input type="checkbox" checked={estimation} onChange={(e) => setEstimation(e.target.checked)} /> Estimation plot tab (difference of means, or of the pairs, with a BCa bootstrap interval)
-          </label>
-        )}
-          <SeedField text={seedText} onChange={setSeedText} global={globalSeed} />
-          <DisplayOptions value={shown} onChange={setShown} />
-        </div>
-      }>
+    <AnalysisOptionsDialog
+      title="Test of two groups" onRun={apply} onClose={onClose} ready={chosenLevel !== null && chosenSeed !== null} display={shown} onDisplay={setShown} shapiro
+      about={grouped ? `In each category of ${tableName} the first two series are compared, the first minus the second, with their replicates as the values; each value must be an independent unit (or, for paired groups, replicate by replicate).` : `The first two columns of ${tableName} are compared, the first minus the second; each value must be an independent unit (or, for paired groups, a row is one pair).`}
+      more={
+        <>
+          {!grouped && procedure !== 'paired_sign_test' && <CheckChoice checked={estimation} onChange={setEstimation}>Estimation plot tab (difference of means, or of the pairs, with a BCa bootstrap interval)</CheckChoice>}
+          <SeedField text={seedField.text} onChange={seedField.setText} global={globalSeed} />
+        </>
+      }
+    >
       <ProcedurePicker info={TWO_GROUP_INFO} value={procedure} onChange={setProcedure} />
       <div className="test-options">
-        <label className="choice-label">
-          <input type="checkbox" checked={paired} disabled={procedure === 'paired_sign_test'} onChange={(e) => setPaired(e.target.checked)} /> Paired groups (the values of a row belong together){procedure === 'paired_sign_test' ? ' — the sign test is of pairs only' : ''}
-        </label>
+        <CheckChoice checked={paired} disabled={procedure === 'paired_sign_test'} onChange={setPaired}>
+          Paired groups (the values of a row belong together){procedure === 'paired_sign_test' ? ' — the sign test is of pairs only' : ''}
+        </CheckChoice>
         {grouped && (
           <AdjustSelect value={adjust} onChange={setAdjust} what="the categories" />
         )}
         {procedure === 'two_sample_t' && !paired && (
           <>
-            <label className="choice-label">
-              <span>Variances</span>
-              <select value={variances} onChange={(e) => setVariances(e.target.value as TwoGroupTest['variances'])} aria-label="Variances">
-                <option value="welch">Welch&apos;s test (does not assume equal variances)</option>
-                <option value="student">Student&apos;s test (assumes equal variances)</option>
-                <option value="levene">Chosen by Levene&apos;s test (Student&apos;s if p &gt; .05, else Welch&apos;s)</option>
-                {(grouped || variances === 'pooled') && <option value="pooled">Student&apos;s test with one SD pooled over all the categories</option>}
-              </select>
-            </label>
+            <ChoiceSelect label="Variances" value={variances} onChange={setVariances} options={varianceOptions(grouped || variances === 'pooled')} />
             {variances === 'pooled' && <p className="muted small">Every category is taken to have the same scatter, as in a two-way ANOVA: more degrees of freedom, so narrower intervals, but wrong when the SD differs between the categories.</p>}
             {variances === 'levene' && <p className="muted small">Choosing the test from a test of the variances changes the error rates of the result; Welch&apos;s test is the safe default. Levene&apos;s test is reported in every case.</p>}
           </>
         )}
         {procedure === 'two_sample_t' && (
-          <label className="choice-label">
-            <input type="checkbox" checked={hedges} onChange={(e) => setHedges(e.target.checked)} /> Hedges&apos; g (Cohen&apos;s d with the small-sample correction) instead of Cohen&apos;s d
-          </label>
+          <CheckChoice checked={hedges} onChange={setHedges}>Hedges&apos; g (Cohen&apos;s d with the small-sample correction) instead of Cohen&apos;s d</CheckChoice>
         )}
-        <label className="choice-label">
-          <span>Sides</span>
-          <select value={sides} onChange={(e) => setSides(e.target.value as TestSides)} aria-label="Sides">
-            {(Object.keys(TWO_GROUP_SIDES) as TestSides[]).map((s) => <option key={s} value={s}>{TWO_GROUP_SIDES[s]}</option>)}
-          </select>
-        </label>
+        <ChoiceSelect label="Sides" value={sides} onChange={setSides} options={labelsOf(TWO_GROUP_SIDES)} />
         <LevelInput text={levelField.text} onChange={levelField.setText} />
       </div>
-      </OptionTabs>
-    </Modal>
+    </AnalysisOptionsDialog>
   );
 }

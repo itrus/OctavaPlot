@@ -4,7 +4,7 @@ import type { MatchedInput } from './matched';
 import type { CochranReply, CochranResult, McNemarReply, McNemarResult } from './matchedReply';
 import { stars } from './display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
-import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, sheetRows, span, spanExact, times100, type ResultNote } from './report';
+import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, sheetRows, statText, span, spanExact, times100, type ResultNote } from './report';
 import type { RNum } from './rReply';
 import { pairCell, pairExact, pairItems, pairLabel, pairNotes } from './pvalues/pairwise';
 
@@ -112,7 +112,7 @@ export function mcnemarInterpretation(reply: McNemarReply, labels: Labels, headi
     if (g.test.unavailable === undefined) {
       const tt = g.test;
       const significant = tt.p.value <= ALPHA;
-      const stat = tt.statistic ? `${tt.statistic.name}(${tt.statistic.df.map((x) => F(x.value)).join(', ')}) = ${F(tt.statistic.value.value)}, ` : '';
+      const stat = statText(tt.statistic, precision);
       items.push([`The outcome ${significant ? 'differed statistically significantly' : 'did not differ statistically significantly'} between the two conditions (${tt.name}: ${stat}${pText(tt.p.value)}).`]);
     } else items.push([`No test, because ${g.test.unavailable}.`]);
     if (g.oddsRatio.unavailable === undefined) {
@@ -143,13 +143,12 @@ export function mcnemarInterpretation(reply: McNemarReply, labels: Labels, headi
 /** The Interpretation of Cochran's Q test: the conditions with their rates, and the test, then the methods. */
 export function cochranInterpretation(reply: CochranReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT): Interpretation {
   const g = reply.results[0];
-  const F = (v: number) => fmt(v, precision);
   const items: Rich[] = [];
   if (g) {
     if (g.test.unavailable === undefined) {
       const tt = g.test;
       const significant = tt.p.value <= ALPHA;
-      const stat = tt.statistic ? `${tt.statistic.name}(${tt.statistic.df.map((x) => F(x.value)).join(', ')}) = ${F(tt.statistic.value.value)}, ` : '';
+      const stat = statText(tt.statistic, precision);
       items.push([`The proportion with the outcome ${significant ? 'differed statistically significantly' : 'did not differ statistically significantly'} among the ${g.groups.length} conditions (${tt.name}: ${stat}${pText(tt.p.value)}; ${g.n} subjects).`]);
     } else items.push([`No test, because ${g.test.unavailable}.`]);
     if (g.pairwise) items.push(...pairItems(g.pairwise, labels));

@@ -271,7 +271,7 @@ export interface ChartStyle {
   pointLabelItalic: boolean;
   /** null = Auto (black). */
   pointLabelColor: string | null;
-  /** null = auto (6 significant digits). */
+  /** null = auto (6 significant digits, the whole part in full). */
   pointLabelDecimals: number | null;
 }
 
@@ -501,7 +501,7 @@ export type BarLabelMode = 'none' | 'value' | 'n';
 /** Labels above the bars (spec 19.2 bound values); one setting for the whole chart. */
 export interface BarLabels {
   show: BarLabelMode;
-  /** Digits after the decimal point of a value; null = automatic (6 significant digits). */
+  /** Digits after the decimal point of a value; null = automatic (6 significant digits, the whole part in full). */
   decimals: number | null;
   thousands: boolean;
   prefix: string;

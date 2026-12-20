@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 import { formatTimeCell, parseTimeCell, type TimeColumn } from '../../../util/timeColumn';
-import { AutoCheck, Field, FieldInput } from './controls';
+import { AutoCheck, Field, FieldInput, useDraft } from './controls';
 
 /**
  * A value on a date, time or duration axis, typed as the column writes it (2025-03-04, 2025-03-04T10:30:00, 1:30:00). The stored value is
@@ -29,16 +29,7 @@ export function TimeField({
 }) {
   const id = useId();
   const write = (v: number | null) => (v === null ? '' : formatTimeCell(v, time));
-  const [text, setText] = useState(write(value));
-  const [error, setError] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (!focused) {
-      setText(write(value));
-      setError(null);
-    }
-    // The dependency list leaves out what does not change what is calculated, on purpose.
-  }, [value, focused, time.kind, time.unit]);
+  const { text, setText, error, setError, focused, setFocused } = useDraft(write(value));
 
   const commit = (raw: string) => {
     const read = parseTimeCell(raw, time);

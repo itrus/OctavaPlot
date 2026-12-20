@@ -342,7 +342,7 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
     return { values, includeZero: cfg.scale === 'linear' && (fromBaseline || values.every((v) => v >= 0)), min: cfg.min, max: cfg.max, majorInterval: cfg.majorInterval, tickCountHint: tickCountY };
   };
   const axisInput = {
-    x: { values: allX, includeZero: !timeX && xCfg.scale === 'linear' && nearZero(allX), min: chart.xAxis.min, max: chart.xAxis.max, majorInterval: chart.xAxis.majorInterval, tickCountHint: Math.max(3, Math.min(10, Math.round(W / 120))) },
+    x: { values: allX, includeZero: !timeX && xCfg.scale === 'linear' && nearZero(allX), min: chart.xAxis.min, max: chart.xAxis.max, majorInterval: chart.xAxis.majorInterval, tickCountHint: Math.max(3, Math.min(10, Math.round(W / 120))), axisName: 'X' },
     // Spikes and areas stand on a baseline of 0: it is always in range, as for bars.
     y: yInput('primary'),
   };
@@ -358,7 +358,7 @@ export function buildXyModel(chart: Chart, tableIn: DataTable, fitSettings: FitS
   const y2Axis: YAxisScale | null = dual ? resolveAxis(yInput('secondary'), { ...chart.y2Axis, breaks: [] }) : null;
   // Scale warnings name their axis only while two are in use.
   const named = (binding: AxisBinding, w: string): string => (dual ? `${AXIS_NAME[binding]}: ` : '') + w;
-  warnings.push(...xAxis.warnings.map((w) => w.replace(/^Y /, 'X ').replace(/ Y limit/, ' X limit')));
+  warnings.push(...xAxis.warnings);
   warnings.push(...yAxis.warnings.map((w) => named('primary', w)));
   if (y2Axis) warnings.push(...y2Axis.warnings.map((w) => named('secondary', w)));
   const count = (binding: AxisBinding) => raw.filter((r) => r.binding === binding).length;

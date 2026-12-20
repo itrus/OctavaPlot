@@ -14,7 +14,8 @@ import { crossingPosition, labelOffset } from '../shared/axes/axisTicks';
 import { backgroundElements, extraGridElements, frameElement, gridElements, legendElements, numericAxisElements, plotClipElement, referenceLineElements, regionElements, scaleBarElement, secondaryAxisElements, titleElements } from '../shared/scene/chrome';
 import { referenceLinesOf, regionsOf } from '../shared/scene/referenceLines';
 import { sizeKeyElements } from '../shared/scene/sizeLegend';
-import { LEGEND_KEY, Y_TICK_LABEL_GAP } from '../shared/parts/layout';
+import { Y_TICK_LABEL_GAP } from '../shared/parts/layout';
+import { lineAndSymbolKeys } from '../shared/scene/categoryChrome';
 import { fitLines } from './fitCurve';
 import { annotationPlacer } from '../shared/scene/annotationPlace';
 import type { ChartDrawing } from '../shared/scene/SceneChart';
@@ -172,11 +173,7 @@ function compileXyChrome(chart: Chart, model: XyModel): Pick<Scene, 'defs' | 'ba
       const st = legendKeyStyle(chart, s.groupId, s.style);
       const keys: SceneElement[] = [];
       if (s.bars) keys.push(el('rect', [['x', n2(it.x)], ['y', n2(it.y - 10)], ['width', w], ['height', 20], ['fill', st.barFill], ['fill-opacity', st.barOpacity], ['stroke', st.barBorderColor], ['stroke-width', st.barBorderWidthPt], ['stroke-opacity', st.barBorderOpacity < 1 ? st.barBorderOpacity : undefined]]));
-      if (st.showLines) {
-        const pattern = linePattern(st);
-        keys.push(el('path', [['d', `M${n2(it.x)},${n2(it.y)}H${n2(it.x + w)}`], ['stroke', st.lineColor], ['stroke-width', st.lineWidthPt], ['stroke-opacity', st.lineOpacity < 1 ? st.lineOpacity : undefined], ['stroke-dasharray', pattern.strokeDasharray], ['stroke-linecap', pattern.strokeLinecap], ['fill', 'none']]));
-      }
-      if (st.showSymbols) keys.push(el('path', [['d', symbolPath(st.symbolShape, it.x + w / 2, it.y, Math.min(st.symbolSizePt, LEGEND_KEY.height), st.symbolBorderWidthPt)], ['fill', st.symbolColor], ['fill-opacity', st.symbolFillOpacity < 1 ? st.symbolFillOpacity : undefined], ['stroke', st.symbolBorderColor], ['stroke-width', st.symbolBorderWidthPt], ['stroke-opacity', st.symbolBorderOpacity < 1 ? st.symbolBorderOpacity : undefined]]));
+      keys.push(...lineAndSymbolKeys(st, it.x, it.y, w));
       return { groupId: s.groupId, keys };
     }),
   ];

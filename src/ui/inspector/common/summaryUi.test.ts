@@ -165,6 +165,11 @@ describe('parseConfidencePercent', () => {
     expect(parseConfidencePercent(' 99.9% ')).toEqual({ ok: true, level: 0.999, hint: null });
   });
 
+  it('reads a decimal comma, as the level fields of the analyses do (one reader of typed numbers)', () => {
+    expect(parseConfidencePercent('97,5')).toEqual({ ok: true, level: 0.975, hint: null });
+    expect(parseConfidencePercent('97,5 %')).toEqual({ ok: true, level: 0.975, hint: null });
+  });
+
   it('hints for 1 or less but still accepts', () => {
     const r = parseConfidencePercent('0.95');
     expect(r.ok).toBe(true);

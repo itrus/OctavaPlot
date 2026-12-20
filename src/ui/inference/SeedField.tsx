@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { isSeed } from '../../model/inference/estimation/estimationReply';
+import { TypedField } from './AnalysisOptions';
 
 /** The seeds chosen in the Options of an analysis, by the analysis. They last for the session only: they are not saved in the project, and a reload starts again from Settings. */
 const LOCAL_SEEDS = new Map<string, number>();
@@ -21,17 +22,18 @@ export const parseSeed = (text: string): number | null => {
 
 /** The seed of the bootstrap of the Estimation plot, as the Options window asks for it (`text` is what is typed; the window keeps it). */
 export function SeedField({ text, onChange, global }: { text: string; onChange: (t: string) => void; global: number }) {
-  const bad = parseSeed(text) === null;
   return (
     <>
-      <label className="choice-label">
-        <span>Estimation plot seed</span>
-        <input type="text" inputMode="numeric" className="test-value" aria-label="Estimation plot seed" value={text} onChange={(e) => onChange(e.target.value)} aria-invalid={bad} />
-      </label>
-      {bad && <div className="field-error">The seed must be a whole number from 1 to 2147483647.</div>}
+      <TypedField label="Estimation plot seed" name="Estimation plot seed" inputMode="numeric" text={text} onChange={onChange} error={parseSeed(text) === null ? 'The seed must be a whole number from 1 to 2147483647.' : null} />
       <p className="muted small">It starts as the seed of Settings ({global}) and is kept for this session only; the project does not store it.</p>
     </>
   );
+}
+
+/** The text of the seed field of an Options window, and the seed it holds (null when it is not one). */
+export function useSeedField(seed: number): { text: string; setText: (text: string) => void; seed: number | null } {
+  const [text, setText] = useState(String(seed));
+  return { text, setText, seed: parseSeed(text) };
 }
 
 /** The seed in use by an analysis (its own, else Settings'), and how to choose its own: the view runs again with the new one. */

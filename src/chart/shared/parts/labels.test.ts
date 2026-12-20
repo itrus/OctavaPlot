@@ -88,6 +88,11 @@ describe('formatLabelValue', () => {
     [-1.25, 1, '-1.3'],
     [Number.NaN, null, ''],
     [Infinity, 2, ''],
+    // The whole part is written in full: a count of 1234567 is not rounded to 1234570 (nor a pie total).
+    [1234567, null, '1234567'],
+    [-1234567.891, null, '-1234568'],
+    [123456.789, null, '123457'],
+    [0.000123456789, null, '0.000123457'],
   ])('%s with %s -> %s', (v, d, out) => {
     expect(formatLabelValue(v, d)).toBe(out);
   });

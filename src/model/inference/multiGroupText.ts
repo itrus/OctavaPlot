@@ -1,3 +1,4 @@
+import { upperFirst } from '../../util/upperFirst';
 import type { Sheet, SheetRow } from '../project/resultSheet';
 import { seriesOfGroupId } from './groupedGroups';
 import type { Id, StarsConvention } from '../types';
@@ -21,7 +22,6 @@ type Col =
   | { id: string; label: string; kind: 'group'; group: Described }
   | { id: string; label: string; kind: 'pair'; pair: PostHocRow; a?: Described; b?: Described };
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The post-test as a table of pairs, when R gave one. */
 const postHocOf = (g: GroupsResult) => (g.postHoc && !g.postHoc.unavailable && g.postHoc.comparisons.length > 0 ? g.postHoc : undefined);
@@ -63,7 +63,7 @@ function sheetOfOne(reply: MultiGroupReply, labels: Labels, left: MultiGroupLeft
     ...(convention === 'none' ? [] : [row('stars', `P value summary${ph ? ' (pairs: adjusted)' : ''}`, (c) => { const p = useP(c); return p ? stars(p.value, convention) : ''; })]),
     ...(eff
       ? [
-          row('eff', capital(eff.name), (c) => (c.kind === 'all' ? n(eff.value, fineDigits(precision)) : ''), (c) => (c.kind === 'all' ? exact(eff.value) : '')),
+          row('eff', upperFirst(eff.name), (c) => (c.kind === 'all' ? n(eff.value, fineDigits(precision)) : ''), (c) => (c.kind === 'all' ? exact(eff.value) : '')),
           ...(eff.magnitude ? [row('mag', `Magnitude of ${eff.name}`, (c) => (c.kind === 'all' ? eff.magnitude ?? '' : ''))] : []),
         ]
       : []),
@@ -91,7 +91,7 @@ function sheetOfOne(reply: MultiGroupReply, labels: Labels, left: MultiGroupLeft
           row('median1', 'Median, first group', side('a', (d) => n(d.describe.median, precision)), side('a', (d) => exact(d.describe.median))),
           row('median2', 'Median, second group', side('b', (d) => n(d.describe.median, precision)), side('b', (d) => exact(d.describe.median))),
           gap('g3'),
-          row('est', capital(ph.estimateName), (c) => (c.kind === 'pair' ? n(c.pair.estimate, precision) : ''), (c) => (c.kind === 'pair' ? exact(c.pair.estimate) : '')),
+          row('est', upperFirst(ph.estimateName), (c) => (c.kind === 'pair' ? n(c.pair.estimate, precision) : ''), (c) => (c.kind === 'pair' ? exact(c.pair.estimate) : '')),
           ...(ph.level !== undefined ? [row('ci', `${pct(ph.level)} CI of the difference`, (c) => (c.kind === 'pair' ? span(c.pair.interval, precision) : ''), (c) => (c.kind === 'pair' ? spanExact(c.pair.interval) : ''))] : []),
           ...(ph.comparisons.some((p) => p.statistic) ? [row('z', ph.comparisons.find((p) => p.statistic)?.statistic?.name ?? 'z', (c) => (c.kind === 'pair' ? n(c.pair.statistic?.value, precision) : ''), (c) => (c.kind === 'pair' ? exact(c.pair.statistic?.value) : ''))] : []),
         ]

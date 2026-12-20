@@ -2,7 +2,7 @@
 import type { Id } from '../../types';
 import type { MultiGroupReply } from '../multiGroupReply';
 import type { OneSampleReply } from '../oneSampleReply';
-import { ALPHA, fmt, pText } from '../report';
+import { ALPHA, fmt, pText, pUsed } from '../report';
 import type { TwoGroupReply } from '../twoGroupReply';
 import { capital, contrastConclusion, equalSdCheck, leftOutWords, listWords, named, normalityCheck, pWords, type Check, type Conclusion, type ResultSummary } from './summary';
 
@@ -131,7 +131,7 @@ export function severalConclusion(c: {
 }): Conclusion {
   const label = c.label ? { label: c.label } : {};
   if (!c.p) return noTest(c.label, c.why);
-  const p = c.p.adjusted?.value ?? c.p.raw.value;
+  const p = pUsed(c);
   const among = `${c.what} of ${listWords(c.names)}`;
   const pw = pWords(c.p);
   if (Number.isNaN(p)) return { ...label, text: `R gave no p-value, so the data can't say whether ${among} differ.` };

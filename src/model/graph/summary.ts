@@ -4,6 +4,7 @@
  * Defaults and the layer/group split are P (spec 1.2 L57).
  */
 
+import { upperFirst } from '../../util/upperFirst';
 import { DEFAULT_SUMMARY } from '../defaults';
 import type { ChartLayer, Id, SummarySpec, CentreKind, SpreadKind } from '../types';
 import {
@@ -150,8 +151,7 @@ export function clearGroupSummary(layer: ChartLayer, groupId: Id): ChartLayer {
 
 
 export function centreName(centre: CentreKind): string {
-  const s = centreLower(centre);
-  return `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+  return upperFirst(centreLower(centre));
 }
 
 /** "95%"; an invalid level is shown as-is rather than hidden. */

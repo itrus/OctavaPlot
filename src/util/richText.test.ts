@@ -44,6 +44,14 @@ describe('rich text: scripts', () => {
     expect(runs('x^{\\alpha}')).toEqual(['normal:x', 'sup:α']);
     expect(runs('a_{\\_}')).toEqual(['normal:a', 'sub:_']);
   });
+  it('keeps a name ended by {} inside a script whole, as the symbol window writes it (c_{\\mu{}m} is c with μm below)', () => {
+    const inserted = insertSymbol('c_{m}', 3, 3, 'mu').text;
+    expect(inserted).toBe('c_{\\mu{}m}');
+    expect(runs(inserted)).toEqual(['normal:c', 'sub:μm']);
+    expect(runs('x^{\\alpha{}b}y')).toEqual(['normal:x', 'sup:αb', 'normal:y']);
+    // An empty script still closes at its own brace.
+    expect(plainText('a_{}b')).toBe('ab');
+  });
 });
 
 describe('rich text: Greek letters, symbols and escapes', () => {

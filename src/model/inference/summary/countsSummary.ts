@@ -2,7 +2,7 @@
 import type { Id } from '../../types';
 import type { ComparisonReply, ContingencyReply, TableReply, TrendReply } from '../contingency/contingencyReply';
 import type { CochranReply, McNemarReply } from '../matchedReply';
-import { ALPHA, fmt, pct, ratePct } from '../report';
+import { ALPHA, fmt, pct, pUsed, ratePct } from '../report';
 import { severalConclusion } from './groupsSummary';
 import { contrastConclusion, listWords, pWords, rangeWords, type Check, type Conclusion, type ResultSummary } from './summary';
 
@@ -145,7 +145,7 @@ export function cochranSummary(reply: CochranReply, labels: Labels, digits = 4):
     names: g.groups.map((x) => name(x.id)),
     p: g.test.unavailable === undefined ? { raw: g.test.p } : undefined,
     why: g.test.unavailable,
-    pairs: (g.pairwise ?? []).flatMap((x) => (x.p ? [{ a: x.a, b: x.b, p: x.p.adjusted?.value ?? x.p.raw.value }] : [])),
+    pairs: (g.pairwise ?? []).flatMap((x) => (x.p ? [{ a: x.a, b: x.b, p: pUsed(x) }] : [])),
     postHoc: g.pairwise && g.pairwise.length > 0 ? 'the pairwise post-test' : undefined,
     name,
     digits,

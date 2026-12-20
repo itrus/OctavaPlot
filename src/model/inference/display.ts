@@ -3,19 +3,20 @@ import type { Analysis, StarsConvention } from '../types';
 /** The asterisk conventions offered in Options, with how each is written. */
 export const STARS_INFO: Record<StarsConvention, { label: string }> = {
   four: { label: '* ≤ 0.05, ** ≤ 0.01, *** ≤ 0.001, **** ≤ 0.0001' },
-  three: { label: '* < 0.05, ** < 0.01, *** < 0.001' },
+  three: { label: '* ≤ 0.05, ** ≤ 0.01, *** ≤ 0.001' },
   none: { label: 'No asterisks' },
 };
 export const STARS_CONVENTIONS = Object.keys(STARS_INFO) as StarsConvention[];
 export const isStarsConvention = (v: unknown): v is StarsConvention => STARS_CONVENTIONS.includes(v as StarsConvention);
 
 /**
- * The asterisks of a P value by a convention: "ns" when it is not below the first level, and "" when the convention is
+ * The asterisks of a P value by a convention: "ns" when it is above the first level, and "" when the convention is
  * none or the P value is not a number.
  */
 export function stars(p: number, convention: StarsConvention = 'four'): string {
   if (convention === 'none' || Number.isNaN(p)) return '';
-  if (convention === 'three') return p < 0.001 ? '***' : p < 0.01 ? '**' : p < 0.05 ? '*' : 'ns';
+  // Both conventions count a P value equal to a level as below it, as the verdicts do (p ≤ α), so that p = 0.05 is never "ns" beside "significant".
+  if (convention === 'three') return p <= 0.001 ? '***' : p <= 0.01 ? '**' : p <= 0.05 ? '*' : 'ns';
   return p <= 0.0001 ? '****' : p <= 0.001 ? '***' : p <= 0.01 ? '**' : p <= 0.05 ? '*' : 'ns';
 }
 

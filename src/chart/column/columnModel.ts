@@ -306,7 +306,8 @@ export function buildColumnModel(chart: Chart, table: DataTable): ColumnModel {
   const linearFor = (scale: YAxisScale) => {
     // A broken axis: the stretches are laid out one after the other, with a gap between.
     if (scale.segments) return axisMapper(scale, plot.y + plot.height, -plot.height);
-    // Reversed: the low end of the domain is drawn at the top. A log axis has no position for 0 or less (NaN).
+    // Reversed: the low end of the domain is drawn at the top. A log axis has no position for 0 or less (NaN). Kept on d3's scales (not
+    // axisMapper, which gives the same positions to the last bit or so): the drawings recorded in family-baseline.json depend on it.
     const range = scale.reverse ? [plot.y, plot.y + plot.height] : [plot.y + plot.height, plot.y];
     if (scale.log) {
       const logScale = scaleLog().base(scale.log).domain(scale.domain).range(range);
@@ -320,7 +321,6 @@ export function buildColumnModel(chart: Chart, table: DataTable): ColumnModel {
   const axisOf = (binding: AxisBinding) => {
     const scale = binding === 'secondary' && y2 && y2Scale ? y2 : y;
     const toY = scale === y ? yScale : (y2Scale as (v: number) => number);
-    // Bars start at zero when it is visible, else at the nearest domain edge.
     // Bars start at the baseline (0 unless set) when it is visible, else at the nearest domain edge.
     const baseline = Math.min(Math.max(scale.log ? 0 : (chart.bars.baseline ?? 0), scale.domain[0]), scale.domain[1]);
     return { scale, toY, baseline };

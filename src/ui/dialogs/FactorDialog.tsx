@@ -1,15 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Modal } from './DialogShell';
+import { useState } from 'react';
+import { Modal, useFieldFocusOnOpen } from './DialogShell';
 
 /** Asks for the factor (the second grouping level) of the selected series; an empty name clears it. */
 export function FactorDialog({ series, current, onSet, onClose }: { series: number; current: string; onSet: (factor: string) => void; onClose: () => void }) {
   const [text, setText] = useState(current);
-  const field = useRef<HTMLInputElement>(null);
-  // The modal takes focus when it opens, before this effect runs; the field then takes it from the modal.
-  useEffect(() => {
-    field.current?.focus();
-    field.current?.select();
-  }, []);
+  const field = useFieldFocusOnOpen();
   const clearing = text.trim() === '';
   return (
     <Modal title="Factor" confirmLabel={clearing ? 'Clear factor' : 'Set factor'} onClose={onClose} onConfirm={() => onSet(text)}>

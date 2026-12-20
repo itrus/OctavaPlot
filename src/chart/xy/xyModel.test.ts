@@ -85,6 +85,13 @@ describe('XY model', () => {
     expect(m.warnings.join(' ')).toMatch(/not drawn/);
   });
 
+  it('names the X axis in the warnings of its limits (the linear resolver is told which axis it is)', () => {
+    const { chart, table } = project('xyLine');
+    const m = buildXyModel({ ...chart, xAxis: { ...chart.xAxis, min: 20, max: 0 } }, table);
+    expect(m.warnings).toContain('X minimum must be below the maximum; using automatic limits.');
+    expect(m.warnings.some((w) => w.startsWith('Y minimum'))).toBe(false);
+  });
+
   it('respects manual axis limits for X as well as Y', () => {
     const { chart, table } = project('xyLine');
     const m = buildXyModel({ ...chart, xAxis: { ...chart.xAxis, min: 0, max: 20 }, yAxis: { ...chart.yAxis, min: -5, max: 25 } }, table);

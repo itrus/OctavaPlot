@@ -153,7 +153,7 @@ export function twoGroupInterpretation(reply: TwoGroupReply, labels: Labels, hea
     const relation = sign
       ? sides === 'two'
         ? `the median of the differences ${significant ? 'differed from 0' : 'did not differ statistically significantly from 0'}`
-        : `the median of the differences (first minus second) was ${significant ? '' : 'not '}${sides === 'less' ? 'less' : 'greater'} than 0`
+        : `the median of the differences (first minus second) was ${significant ? '' : 'not statistically significantly '}${sides === 'less' ? 'less' : 'greater'} than 0`
       : relationWords(sides, significant, plural, singular);
     const pWords = pSentence(p, !t && !sign, reply.options.adjust);
     const ci = ciText(level, e.interval, precision);
@@ -212,7 +212,8 @@ function normalityParts(g: ComparisonResult, name: (id: string) => string, preci
 /** The sentences of the methods about the t test's effect size: Cohen's d or Hedges' g, and how its interval was calculated. */
 function effectMethods(reply: TwoGroupReply, gs: ComparisonResult[]): string {
   const { paired, variances, hedges } = reply.options;
-  const usedStudent = variances === 'student' || variances === 'pooled' || (variances === 'levene' && gs.some((g) => g.variances === 'student'));
+  // Levene's choice is worded on its own below; here the pooled SD is that of Student's test (or of every category).
+  const usedStudent = variances === 'student' || variances === 'pooled';
   const how = paired
     ? 'the mean of the differences divided by their standard deviation'
     : variances === 'levene'

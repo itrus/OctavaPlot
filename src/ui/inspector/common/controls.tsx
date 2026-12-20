@@ -269,17 +269,29 @@ function numChars(min: number | undefined, max: number | undefined, step: number
   return Math.min(8, Math.max(3, widest + (decimals > 0 ? decimals + 1 : 0)));
 }
 
-/** Numeric field: edits stay local until valid; invalid input shows a message and never reaches the chart. */
-export function NumField({ value, onCommit, min, max, disabled, unit, validate, label, hint, overridden, note, step, sliderMin, sliderMax, slider = true }: NumProps) {
-  const [text, setText] = useState(formatNum(value));
+/**
+ * The text of a field that is typed in and set as it is typed (or when it is left): while the field has the focus the text is the user's;
+ * otherwise it follows `shown` (the stored value written out), and the message of the last attempt is cleared. `onReset` runs then too.
+ */
+export function useDraft(shown: string, onReset?: () => void) {
+  const [text, setText] = useState(shown);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const reset = useRef(onReset);
+  reset.current = onReset;
   useEffect(() => {
     if (!focused) {
-      setText(formatNum(value));
+      setText(shown);
       setError(null);
+      reset.current?.();
     }
-  }, [value, focused]);
+  }, [shown, focused]);
+  return { text, setText, error, setError, focused, setFocused };
+}
+
+/** Numeric field: edits stay local until valid; invalid input shows a message and never reaches the chart. */
+export function NumField({ value, onCommit, min, max, disabled, unit, validate, label, hint, overridden, note, step, sliderMin, sliderMax, slider = true }: NumProps) {
+  const { text, setText, error, setError, focused, setFocused } = useDraft(formatNum(value));
 
   const commit = (raw: string) => {
     const v = Number(raw);
@@ -369,15 +381,7 @@ interface OptNumProps {
 /** "Auto" checkbox + number. */
 export function OptionalNumField({ label, value, onCommit, validate, hint, autoValue }: OptNumProps) {
   const id = useId();
-  const [text, setText] = useState(value === null ? '' : formatNum(value));
-  const [error, setError] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (!focused) {
-      setText(value === null ? '' : formatNum(value));
-      setError(null);
-    }
-  }, [value, focused]);
+  const { text, setText, error, setError, focused, setFocused } = useDraft(value === null ? '' : formatNum(value));
 
   const commit = (raw: string) => {
     const v = Number(raw);
