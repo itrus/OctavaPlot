@@ -461,7 +461,7 @@ export interface ChartFit {
 export interface FitSettings {
   /** A regression of the Results is chosen (false draws no line). */
   chosen: boolean;
-  /** A straight line from its two coefficients (linear regression), or the curve R calculated point by point (nonlinear regression). */
+  /** A straight line from its two coefficients (linear regression), or the curve R calculated point by point (nonlinear regression, polynomial). */
   shape: 'line' | 'curve';
   /** What R answered for the data as it is now; null while there is no answer (the line waits for it). */
   reply: RegressionReply | null;
@@ -1095,11 +1095,21 @@ export interface MultipleTest {
   dependent: Id;
   /** The predictors, by ID; absent = every other variable of the table. */
   predictors?: Id[];
+  /** Since 21 December 2026: fitted through the origin, with no intercept (absent = with an intercept). */
+  origin?: true;
+  /** Since 21 December 2026: the variable explained is fitted as a power of it (-2, -1, -0.5, 0 = log, 0.5 or 2; absent = 1, as it is; never with the origin). */
+  power?: number;
 }
 
-/** The settings of a linear regression of an XY table: whether the line is forced through the origin (0, 0), the intercept being 0. */
+/**
+ * The settings of a linear regression of an XY table: whether the line is forced through the origin (0, 0), the intercept being 0; since
+ * 21 December 2026 a polynomial in X of `degree` 2 to 10 (absent = 1, the straight line), with or without the origin, and a `power` of Y fitted in
+ * place of Y (-2, -1, -0.5, 0 = log Y, 0.5 or 2; absent = 1, Y as it is; never with the origin).
+ */
 export interface RegressionTest {
   origin: boolean;
+  degree?: number;
+  power?: number;
 }
 
 /** The settings of the area under the curve of an XY table. */
@@ -1229,7 +1239,7 @@ export interface Analysis {
   logistic?: LogisticTest;
   /** Multiple linear regression: the settings; absent until they are chosen the first time (the analysis is not run before). */
   multiple?: MultipleTest;
-  /** Linear regression of an XY table: the settings; absent = the usual line with an intercept (the regression runs without them). Only a line through the origin is written. */
+  /** Linear regression of an XY table: the settings; absent = the usual line with an intercept (the regression runs without them). Only a line through the origin, a polynomial or a power of Y is written. */
   regression?: RegressionTest;
   /** Area under the curve of an XY table: the settings; absent until they are chosen the first time (the analysis is not run before). */
   auc?: AucTest;
@@ -1304,8 +1314,11 @@ export interface LayoutLegend {
   hideGraphLegends: boolean;
 }
 
-/** The parts of an analysis that a panel of a page can show: its table, its Interpretation, the R input, the R output and, for a test of groups of a column table, the estimation plot. */
-export type ResultPart = 'table' | 'interpretation' | 'rinput' | 'routput' | 'plot';
+/**
+ * The parts of an analysis that a panel of a page can show: its table, its Interpretation, the R input, the R output, for a test of groups of a column table the
+ * estimation plot, and (since 21 December 2026) for a linear, nonlinear or multiple regression the plots of the residuals.
+ */
+export type ResultPart = 'table' | 'interpretation' | 'rinput' | 'routput' | 'plot' | 'residualPlots';
 
 /** A part of an analysis on a page (a live link: the text follows the analysis). Its text is shrunk to fit the panel, from `fontSizePt` down. */
 export interface LayoutResult {

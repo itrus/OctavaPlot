@@ -684,6 +684,106 @@ export function matchedRScript(request: MatchedRequest, labels: Record<Id, strin
   ].join('\n');
 }
 
+/**
+ * The checks of a linear fit as the server makes them (contract 36), as an R function `checks(fit, along, same, Z)`: each point's residuals and
+ * influence (influence.measures), Shapiro-Wilk, Breusch-Pagan (Koenker), Durbin-Watson (lmtest), the runs test, the lack-of-fit F test and the
+ * Bonferroni test of the largest studentised residual. `along` orders the residuals (NULL: the rows), `same` marks points with the same predictors,
+ * `Z` holds the predictors. The server leaves out a test that cannot be made (and every test of a fit with no scatter); this script does not.
+ */
+/** The R lines of the runs test of the signs of the residuals `e` in the order `order`, and of the lack of fit against the pure error of the points with the same `same`. */
+const runsAndLackOfFit = (order: string, same: string, df: string): string[] => [
+  `  s <- sign(e[${order}]); s <- s[s != 0]`,
+  '  a <- sum(s > 0); b <- sum(s < 0); runs <- 1 + sum(diff(s) != 0)',
+  '  pr <- function(r) { h <- r %/% 2; if (r %% 2 == 0) 2 * exp(lchoose(a - 1, h - 1) + lchoose(b - 1, h - 1) - lchoose(a + b, a))',
+  '    else exp(lchoose(a - 1, h - 1) + lchoose(b - 1, h) - lchoose(a + b, a)) + exp(lchoose(a - 1, h) + lchoose(b - 1, h - 1) - lchoose(a + b, a)) }',
+  '  cat("Runs test:", runs, "runs,", 1 + 2 * a * b / (a + b), "expected, p (too few runs) =", min(1, sum(sapply(2:runs, pr))), "\\n")',
+  `  g <- factor(${same}); pe <- sum((y - ave(y, g))^2); dfpe <- n - nlevels(g); dflof <- ${df} - dfpe`,
+  '  if (dfpe > 0 && dflof > 0) { f <- ((sum(e^2) - pe) / dflof) / (pe / dfpe)   # lack of fit against the pure error of the replicates',
+  '    cat("Lack of fit: F =", f, "on", dflof, "and", dfpe, "df, p =", pf(f, dflof, dfpe, lower.tail = FALSE), "\\n") }',
+];
+
+/**
+ * The checks of a nonlinear fit in R: the residuals standardised by the leverage of the tangent plane, the influence measures of the tangent plane (contract 40),
+ * and the tests of the residuals in the order of x.
+ */
+const NLS_CHECKS_FUNCTION = [
+  'library(lmtest)   # the Durbin-Watson test',
+  'checks <- function(fit, x) {',
+  '  e <- resid(fit); fv <- fitted(fit); y <- fv + e; n <- length(e); k <- length(coef(fit))',
+  '  J <- fit$m$gradient()                                                  # the gradient of the curve at the estimates (the tangent plane)',
+  '  h <- diag(J %*% solve(crossprod(J), t(J)))                             # the leverage of each point',
+  '  rs <- e / (summary(fit)$sigma * sqrt(1 - h))                           # standardised residuals',
+  '  df <- n - k; ts <- rs * sqrt((df - 1) / (df - rs^2))                    # studentised residuals (the formulas of a linear fit on the tangent plane)',
+  '  cooks <- rs^2 * h / (k * (1 - h)); dffits <- ts * sqrt(h / (1 - h))',
+  '  flag <- cbind(DFFITS = abs(dffits) > 3 * sqrt(k / df), "Cook\'s distance" = cooks > qf(0.5, k, df), leverage = h > 3 * k / n)   # the rules of influence.measures',
+  '  print(data.frame(x = x, fitted = fv, residual = e, standardised = rs, studentised = ts, leverage = h, cooks = cooks, dffits = dffits,',
+  '                   influential_by = apply(flag, 1, function(f) paste(colnames(flag)[f], collapse = ", "))))',
+  '  i <- which.max(abs(ts)); p <- 2 * pt(-abs(ts[i]), df - 1)',
+  '  cat("Largest studentised residual:", ts[i], "at point", i, "p =", p, "Bonferroni p =", min(1, n * p), "\\n")',
+  '  print(shapiro.test(e))                                                 # normality of the residuals',
+  '  aux <- lm(e^2 ~ fv); bp <- n * summary(aux)$r.squared                  # Breusch-Pagan (Koenker) on the fitted value',
+  '  cat("Breusch-Pagan (Koenker, on the fitted value): BP =", bp, "df = 1, p =", pchisq(bp, 1, lower.tail = FALSE), "\\n")',
+  '  o <- order(x)',
+  '  cat("Durbin-Watson (in the order of x): DW =", sum(diff(e[o])^2) / sum(e^2), "\\n")',
+  '  print(dwtest(lm(e ~ 0 + J), order.by = x, alternative = "two.sided"))  # its P value on the tangent plane (an approximation)',
+  ...runsAndLackOfFit('o', 'x', 'df.residual(fit)'),
+  '  # The plots of the residuals: the standardised residuals along X, and their normal Q-Q plot with the line y = x.',
+  '  plot(x, rs, xlab = "X", ylab = "Standardised residual"); abline(h = c(-2, 0, 2), lty = c(3, 2, 3))',
+  '  qqnorm(rs, ylab = "Standardised residual"); abline(0, 1, lty = 2)',
+  '}',
+];
+
+const CHECKS_FUNCTION = [
+  'library(lmtest)   # the Durbin-Watson test',
+  'checks <- function(fit, along, same, Z) {',
+  '  e <- resid(fit); y <- fitted(fit) + e; n <- length(e)',
+  '  im <- influence.measures(fit)',
+  '  print(data.frame(fitted = fitted(fit), residual = e, standardised = rstandard(fit), studentised = rstudent(fit), im$infmat,',
+  '                   influential = apply(im$is.inf, 1, any), check.names = FALSE))   # each point; influential by the rules of influence.measures',
+  '  print(shapiro.test(e))                                                 # normality of the residuals',
+  '  aux <- lm(e^2 ~ Z); bp <- n * summary(aux)$r.squared                   # Breusch-Pagan (Koenker): n R squared of the squared residuals',
+  '  cat("Breusch-Pagan (Koenker): BP =", bp, "df =", aux$rank - 1, "p =", pchisq(bp, aux$rank - 1, lower.tail = FALSE), "\\n")',
+  '  print(dwtest(fit, order.by = along, alternative = "two.sided"))       # correlation of successive residuals',
+  ...runsAndLackOfFit('if (is.null(along)) seq_len(n) else order(along)', 'same', 'fit$df.residual'),
+  '  t <- rstudent(fit); i <- which.max(abs(t)); p <- 2 * pt(-abs(t[i]), fit$df.residual - 1)',
+  '  cat("Largest studentised residual:", t[i], "at", names(t)[i], "p =", p, "Bonferroni p =", min(1, n * p), "\\n")',
+  '  # The plots of the residuals: the standardised residuals along X (or the fitted value), and their normal Q-Q plot with the line y = x.',
+  '  plot(if (is.null(along)) fitted(fit) else along, rstandard(fit), xlab = if (is.null(along)) "Fitted value" else "X", ylab = "Standardised residual")',
+  '  abline(h = c(-2, 0, 2), lty = c(3, 2, 3))',
+  '  qqnorm(rstandard(fit), ylab = "Standardised residual"); abline(0, 1, lty = 2)',
+  '}',
+];
+
+/**
+ * The Box-Cox power of Y as the server finds it (contract 39), as an R function `boxcox_power(fit, level)`: the profile log-likelihood of the powers of Y on the same
+ * predictors, maximised, its likelihood-ratio interval, and the likelihood-ratio tests of λ = 1 and λ = 0. Not for a line through the origin.
+ */
+const BOXCOX_FUNCTION = [
+  'boxcox_power <- function(fit, level) {   # the power of Y the same model fits best (Box-Cox); MASS::boxcox(fit) plots the same likelihood on a grid',
+  '  y <- model.response(model.frame(fit))',
+  '  if (any(y <= 0)) { cat("Box-Cox: not calculated (a power of Y needs every Y above 0)\\n"); return(invisible()) }',
+  '  n <- length(y); ly <- log(y)',
+  '  ll <- function(la) -n / 2 * log(sum(qr.resid(fit$qr, if (la == 0) ly else expm1(la * ly) / la)^2) / n) + (la - 1) * sum(ly)   # the profile log-likelihood',
+  '  grid <- seq(-5, 5, by = 0.05); g <- which.max(sapply(grid, ll))   # the server says "not found" when the best is at -5 or 5',
+  '  best <- optimize(ll, grid[c(max(1, g - 1), min(length(grid), g + 1))], maximum = TRUE, tol = 1e-10); top <- best$objective',
+  '  cut <- top - qchisq(level, 1) / 2',
+  '  ends <- sapply(c(-5, 5), function(edge) if (ll(edge) >= cut) NA else uniroot(function(la) ll(la) - cut, sort(c(edge, best$maximum)), tol = 1e-10)$root)',
+  '  lr <- function(la) { s <- max(0, 2 * (top - ll(la))); c(chisq = s, p = pchisq(s, 1, lower.tail = FALSE)) }',
+  '  cat("Box-Cox: lambda =", best$maximum, " interval:", ends, "\\n")',
+  '  print(rbind("lambda = 1 (Y as it is)" = lr(1), "lambda = 0 (log Y)" = lr(0)))',
+  '}',
+];
+
+/** Y fitted as a power of Y (contract 40): the transformation, and the curve and its bands taken back to the scale of Y as the server does. */
+function powerFunctions(power: number): string[] {
+  return [
+    `power <- ${rNumber(power)}   # Y is fitted as ${power === 0 ? 'log(Y)' : `Y^${rNumber(power)}`}; every Y must be above 0`,
+    'to_power <- function(y) if (power == 0) log(y) else y^power',
+    'from_power <- function(v) { out <- rep(NaN, length(v)); ok <- is.finite(v) & (power == 0 | v > 0); out[ok] <- if (power == 0) exp(v[ok]) else v[ok]^(1 / power); out }   # NaN where the power has no inverse',
+    'back <- function(b) { o <- as.data.frame(lapply(as.data.frame(b), from_power)); if (power < 0) o[c("lwr", "upr")] <- o[c("upr", "lwr")]; o }   # a negative power reverses the order of the ends',
+  ];
+}
+
 /** The R script of a linear regression: lm of each series, its summary and analysis of variance table, and the line with its bands. */
 export function regressionRScript(request: RegressionRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
   const series = request.input.series;
@@ -692,10 +792,18 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
   const pct = levelPercent(request.options.level);
   const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
   const origin = 'origin' in request.options && request.options.origin === true;
+  const degree = 'degree' in request.options ? request.options.degree : undefined;
+  const power = 'power' in request.options && request.options.power !== undefined && !origin ? request.options.power : 1;
+  if (degree !== undefined && degree > 1) return polynomialRScript(degree, series.map((s) => ({ name: names[s.id], x: s.x, y: s.y })), note, level, pct, tableName, xLabel, origin, power);
+  const fitted = power !== 1;
   return [
-    `# OctavaPlot: linear regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm${origin ? ', through the origin' : ''}).`,
-    `# ${origin ? 'Y = Slope * X (the intercept is 0)' : 'Y = Intercept + Slope * X'}, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).`,
+    `# OctavaPlot: linear regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm${origin ? ', through the origin' : ''}) and lmtest (the Durbin-Watson test of the checks).`,
+    `# ${origin ? 'Y = Slope * X (the intercept is 0)' : fitted ? `${power === 0 ? 'log(Y)' : `Y^${rNumber(power)}`} = Intercept + Slope * X` : 'Y = Intercept + Slope * X'}, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).`,
     ...note,
+    '',
+    ...CHECKS_FUNCTION,
+    ...(origin || fitted ? [] : BOXCOX_FUNCTION),
+    ...(fitted ? powerFunctions(power) : []),
     '',
     'series <- list(',
     ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
@@ -710,14 +818,86 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
     '  d <- series[[name]]',
     '  cat("\\n#", name, "\\n")',
     origin ? '  if (!usable(d)) { cat("no line: fewer than 2 points, or every x equal to 0\\n"); next }' : '  if (!usable(d)) { cat("no line: fewer than 3 points, or every x the same\\n"); next }',
+    ...(fitted ? ['  if (any(d$y <= 0)) { cat("no line: a power of Y needs every Y above 0\\n"); next }', '  d$y <- to_power(d$y)                        # the line is fitted to the power of Y'] : []),
     origin ? '  fit <- lm(y ~ 0 + x, data = d)' : '  fit <- lm(y ~ x, data = d)',
     '  print(summary(fit))                         # the coefficients with their t tests, R squared, the residual standard error',
     `  print(confint(fit, level = ${level}))         # the confidence intervals of the coefficients`,
     '  print(anova(fit))                           # the analysis of variance table (F tests the slope)',
+    '  checks(fit, d$x, d$x, d$x)             # the checks of the fit: residuals, influence, tests of the residuals',
+    ...(origin || fitted ? [] : [`  boxcox_power(fit, ${level})`]),
     origin ? '  grid <- data.frame(x = seq(min(d$x, 0), max(d$x, 0), length.out = 101))   # the line is drawn from the origin' : '  grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 101))',
-    `  band <- predict(fit, grid, interval = "confidence", level = ${level})    # where the line itself lies`,
-    `  new <- predict(fit, grid, interval = "prediction", level = ${level})     # where new values lie`,
+    ...(fitted
+      ? [
+          `  band <- back(predict(fit, grid, interval = "confidence", level = ${level}))    # where the curve itself lies, on the scale of Y`,
+          `  new <- back(predict(fit, grid, interval = "prediction", level = ${level}))     # where new values lie, on the scale of Y`,
+        ]
+      : [
+          `  band <- predict(fit, grid, interval = "confidence", level = ${level})    # where the line itself lies`,
+          `  new <- predict(fit, grid, interval = "prediction", level = ${level})     # where new values lie`,
+        ]),
     '  print(head(cbind(grid, band, new), 3))',
+    '}',
+    '',
+  ].join('\n');
+}
+
+/**
+ * The R script of a polynomial regression: X centred and scaled before the powers are taken, as the server fits it, and the coefficients and their covariance
+ * converted to those of the powers of X, so that it prints the numbers of the app.
+ */
+function polynomialRScript(degree: number, series: ReadonlyArray<{ name: string; x: number[]; y: number[] }>, note: string[], level: string, pct: number, tableName: string, xLabel: string, origin = false, power = 1): string {
+  const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
+  const fitted = power !== 1;
+  const yName = !fitted ? 'Y' : power === 0 ? 'log(Y)' : `Y^${rNumber(power)}`;
+  const k = degree + (origin ? 0 : 1);
+  const minX = degree + (origin ? 0 : 1);
+  return [
+    `# OctavaPlot: polynomial regression of degree ${degree}${origin ? ' through the origin' : ''} of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm) and lmtest (the Durbin-Watson test of the checks).`,
+    `# ${yName} = ${origin ? 'B1 X' : 'B0 + B1 X'}${Array.from({ length: degree - 1 }, (_, i) => ` + B${i + 2} X^${i + 2}`).join('')}, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled.`,
+    origin
+      ? '# X is scaled by its root mean square before the powers are taken (the curve still goes through the origin); the coefficients are then converted to those of the powers of X.'
+      : '# X is centred on its mean and scaled by its SD before the powers are taken (the powers of an X far from 0 are nearly collinear); the coefficients are then converted to those of the powers of X.',
+    ...note,
+    '',
+    ...CHECKS_FUNCTION,
+    ...(origin || fitted ? [] : BOXCOX_FUNCTION),
+    ...(fitted ? powerFunctions(power) : []),
+    '',
+    'series <- list(',
+    ...series.map((s, i) => `  ${rString(s.name)} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    `degree <- ${degree}`,
+    `level <- ${level}`,
+    '',
+    `# A series the server cannot fit is skipped here too: fewer than ${k + 1} points, or fewer than ${minX} different x values${origin ? ' other than 0' : ''}.`,
+    origin ? 'usable <- function(d) nrow(d) >= degree + 1 && length(unique(d$x[d$x != 0])) >= degree' : 'usable <- function(d) nrow(d) >= degree + 2 && length(unique(d$x)) > degree',
+    '',
+    'for (name in names(series)) {',
+    '  d <- series[[name]]',
+    '  cat("\\n#", name, "\\n")',
+    `  if (!usable(d)) { cat("no curve: fewer than ${k + 1} points, or fewer than ${minX} different x values${origin ? ' other than 0' : ''}\\n"); next }`,
+    ...(fitted ? ['  if (any(d$y <= 0)) { cat("no curve: a power of Y needs every Y above 0\\n"); next }', '  d$y <- to_power(d$y)                        # the curve is fitted to the power of Y'] : []),
+    origin ? '  c0 <- 0; s0 <- sqrt(mean(d$x^2)); d$z <- d$x / s0' : '  c0 <- mean(d$x); s0 <- sd(d$x); d$z <- (d$x - c0) / s0',
+    origin ? '  fit <- lm(y ~ 0 + poly(z, degree, raw = TRUE), data = d)' : '  fit <- lm(y ~ poly(z, degree, raw = TRUE), data = d)',
+    '  # From the coefficients of z to those of x: z^k = sum over j of choose(k, j) (-c0)^(k - j) x^j / s0^k.',
+    '  tm <- matrix(0, degree + 1, degree + 1)',
+    '  for (k in 0:degree) for (j in 0:k) tm[j + 1, k + 1] <- choose(k, j) * (-c0)^(k - j) / s0^k',
+    ...(origin ? ['  tm <- tm[-1, -1, drop = FALSE]               # no intercept: the powers 1 to degree only'] : []),
+    '  beta <- drop(tm %*% coef(fit)); se <- sqrt(diag(tm %*% vcov(fit) %*% t(tm))); df <- df.residual(fit); tq <- qt(1 - (1 - level) / 2, df)',
+    '  co <- cbind(estimate = beta, se = se, t = beta / se, p = 2 * pt(-abs(beta / se), df), lower = beta - tq * se, upper = beta + tq * se)',
+    origin ? '  rownames(co) <- c("x", paste0("x^", 2:degree))' : '  rownames(co) <- c("Intercept", "x", paste0("x^", 2:degree))',
+    '  print(co)                                   # the coefficients of the powers of x',
+    '  s <- summary(fit)                           # its coefficients are those of z; R squared, sigma and F are those of the polynomial',
+    '  cat("R squared:", s$r.squared, " adjusted:", s$adj.r.squared, " sigma:", s$sigma, "\\n")',
+    '  print(anova(fit))                           # the analysis of variance table (F tests all the powers together)',
+    `  checks(fit, d$x, d$x, model.matrix(fit)${origin ? '' : '[, -1]'})   # the checks of the fit (the DFBETAS printed are of the coefficients of z; the app gives those of the powers of x)`,
+    ...(origin || fitted ? [] : ['  boxcox_power(fit, level)']),
+    origin
+      ? '  grid <- data.frame(x = seq(min(d$x, 0), max(d$x, 0), length.out = 101)); grid$z <- grid$x / s0   # the curve is drawn from the origin'
+      : '  grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 101)); grid$z <- (grid$x - c0) / s0',
+    fitted ? '  band <- back(predict(fit, grid, interval = "confidence", level = level))    # where the curve itself lies, on the scale of Y' : '  band <- predict(fit, grid, interval = "confidence", level = level)    # where the curve itself lies',
+    fitted ? '  new <- back(predict(fit, grid, interval = "prediction", level = level))     # where new values lie, on the scale of Y' : '  new <- predict(fit, grid, interval = "prediction", level = level)     # where new values lie',
+    '  print(head(cbind(grid["x"], band, new), 3))',
     '}',
     '',
   ].join('\n');
@@ -968,7 +1148,7 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
   }[model];
   const keep = dose && !log ? 'x > 0' : model === 'hyperbola' ? 'x >= 0' : null;
   return [
-    `# OctavaPlot: nonlinear regression (${NONLINEAR_EQUATION[model]}) of the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls.`,
+    `# OctavaPlot: nonlinear regression (${NONLINEAR_EQUATION[model]}) of the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls, and lmtest (the Durbin-Watson test of the checks).`,
     '# The starting values are taken from the data; the server tries other starts, and the port algorithm with bounds, if this one does not converge.',
     ...note,
     '',
@@ -980,9 +1160,12 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     'fit_one <- function(d) {',
     ...(keep ? [`  d <- subset(d, ${keep})  // the curve is not defined elsewhere`.replace('//', '#')] : []),
     '  x <- d$x; y <- d$y',
-    `  nls(y ~ ${rhs}, data = d, start = ${start})`,
+    `  nls(y ~ ${rhs}, data = d, start = ${start}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))   # scaleOffset: the convergence test of near-exact data`,
     '}',
     'fits <- lapply(series, fit_one)',
+    '',
+    ...NLS_CHECKS_FUNCTION,
+    '',
     'for (name in names(fits)) {',
     '  cat("\\n# ", name, "\\n", sep = "")',
     '  m <- fits[[name]]',
@@ -994,6 +1177,8 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     ...(ecx !== undefined && dose && model === 'dr4'
       ? [`  # EC${ecx}: EC50 * (${ecx} / ${100 - ecx})^(1 / HillSlope), on the log scale`, `  cat("EC${ecx}:", ${log ? '10^(est[["logec50"]]' : '10^(log10(est[["ec50"]])'} + log10(${ecx} / ${100 - ecx}) / est[["hill"]]), "\\n")`]
       : []),
+    `  d <- series[[name]]${keep ? `; d <- subset(d, ${keep})` : ''}`,
+    '  checks(m, d$x)   # the checks of the fit',
     '}',
     ...(series.length >= 2
       ? [
@@ -1004,17 +1189,18 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
           ...(model === 'dr3' ? [`hill0 <- with(d[d$g == 1, ], if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1)  # the fixed Hill slope, of the first series`] : []),
           `rhs <- "${rhs.replace(/\(if \(cor\(.*?, y\) >= 0\) 1 else -1\)/, 'hill0')}"`,
           'all <- names(coef(fits[[1]]))',
+          'ctl <- nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(d$y)))',
           'start <- lapply(setNames(all, all), function(q) sapply(fits, function(m) coef(m)[[q]]))',
           'for (p in all) {',
           '  # p is shared (one value), every other parameter has a value for each series',
           '  text <- rhs; for (q in setdiff(all, p)) text <- gsub(paste0("\\\\b", q, "\\\\b"), paste0(q, "[g]"), text)',
           '  st <- start; st[[p]] <- mean(st[[p]])',
-          '  sh <- nls(as.formula(paste("y ~", text)), data = d, start = st)',
+          '  sh <- nls(as.formula(paste("y ~", text)), data = d, start = st, control = ctl)',
           '  f <- ((sum(resid(sh)^2) - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)',
           '  cat("Same", p, "in all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
           '}',
           '# One curve for all the series: every parameter shared.',
-          'sh <- nls(as.formula(paste("y ~", rhs)), data = d, start = lapply(start, mean))',
+          'sh <- nls(as.formula(paste("y ~", rhs)), data = d, start = lapply(start, mean), control = ctl)',
           'f <- ((sum(resid(sh)^2) - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)',
           'cat("One curve for all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
         ]
@@ -1357,15 +1543,19 @@ export function logisticRScript(request: LogisticRequest, labels: Record<Id, str
   ].join('\n');
 }
 
-/** The R script of a multiple linear regression: base R only (lm), with the variables used in it; it prints the numbers the server sends. */
+/** The R script of a multiple linear regression: base R (lm) and lmtest, with the variables used in it; it prints the numbers the server sends, the checks of the fit included. */
 export function multipleRScript(request: MultipleRequest, labels: Record<Id, string>, tableName: string): string {
   const variables = request.input.variables;
   const { names, note } = scriptNames(variables.map((v) => v.id), labels);
   const cell = (v: number | null) => (v === null ? 'NA' : rNumber(v));
   const dependent = names[request.options.dependent];
+  const origin = request.options.origin === true;
+  const power = request.options.power !== undefined && !origin ? request.options.power : 1;
+  const fitted = power !== 1;
   return [
-    `# OctavaPlot: multiple linear regression of ${rString(dependent)} on ${request.options.predictors.map((id) => rString(names[id])).join(', ')} (${rString(tableName)}), base R (lm).`,
-    `# On the rows where every variable has a value (NA: an empty or excluded cell); ${levelPercent(request.options.level)}% confidence intervals.`,
+    `# OctavaPlot: multiple linear regression of ${rString(dependent)} on ${request.options.predictors.map((id) => rString(names[id])).join(', ')} (${rString(tableName)}), base R (lm) and lmtest (the Durbin-Watson test of the checks).`,
+    `# On the rows where every variable has a value (NA: an empty or excluded cell); ${levelPercent(request.options.level)}% confidence intervals.${origin ? ' Through the origin: no intercept.' : ''}`,
+    ...(fitted ? [`# The first column is fitted as ${power === 0 ? 'its log' : `its power ${rNumber(power)}`} (every value must be above 0).`] : []),
     ...note,
     '',
     'data <- data.frame(',
@@ -1373,7 +1563,8 @@ export function multipleRScript(request: MultipleRequest, labels: Record<Id, str
     '  check.names = FALSE',
     ')',
     'd <- data[complete.cases(data), , drop = FALSE]          # the complete rows; the first column is explained by the others',
-    'fit <- lm(d[[1]] ~ ., data = d[-1])',
+    ...(fitted ? [`d[[1]] <- ${power === 0 ? 'log(d[[1]])' : `d[[1]]^${rNumber(power)}`}                          # the power of the first column`] : []),
+    origin ? 'fit <- lm(d[[1]] ~ 0 + ., data = d[-1])                  # no intercept (through the origin)' : 'fit <- lm(d[[1]] ~ ., data = d[-1])',
     'print(summary(fit))                                       # the coefficients with their t tests, R squared, the F test of the model',
     `print(confint(fit, level = ${rNumber(request.options.level)}))`,
     '# The variance inflation factor of each predictor: 1 / (1 - R squared of it on the other predictors).',
@@ -1381,6 +1572,10 @@ export function multipleRScript(request: MultipleRequest, labels: Record<Id, str
     'vif <- sapply(seq_along(X), function(j) if (ncol(X) == 1) 1 else 1 / (1 - summary(lm(X[[j]] ~ ., data = X[-j]))$r.squared))',
     'names(vif) <- names(X)',
     'print(vif)',
+    ...CHECKS_FUNCTION,
+    ...(origin || fitted ? [] : BOXCOX_FUNCTION),
+    'checks(fit, NULL, do.call(paste, X), as.matrix(X))   # the checks of the fit, in the order of the rows: residuals, influence, tests of the residuals',
+    ...(origin || fitted ? [] : [`boxcox_power(fit, ${rNumber(request.options.level)})`]),
     '',
   ].join('\n');
 }

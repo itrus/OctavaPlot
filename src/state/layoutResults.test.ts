@@ -43,6 +43,17 @@ describe('a part of an analysis in a panel of a layout', () => {
     expect(layoutOf(setLayoutResult('lay', 0, 'r1', 'two', 'plot', 'Plot')(test)).results?.[0].part).toBe('plot');
   });
 
+  it('offers the plots of the residuals only for the regressions, and keeps them in the file', () => {
+    const p = project();
+    expect(setLayoutResult('lay', 0, 'r1', 'an', 'residualPlots', 't')(p)).toBe(p);
+    const withPlots = setLayoutResult('lay', 0, 'r1', 'fit', 'residualPlots', 'Residual plots')(p);
+    expect(layoutOf(withPlots).results?.[0]).toMatchObject({ analysisId: 'fit', part: 'residualPlots', title: 'Residual plots' });
+    const back = parseProjectWithNotes(stringifyProject(withPlots));
+    expect(back.notes).toEqual([]);
+    expect(layoutOf(back.project).results?.[0].part).toBe('residualPlots');
+    expect(sanitizeResults([{ id: 'a', analysisId: 'x', part: 'residualPlots' }])[0]?.part).toBe('residualPlots');
+  });
+
   it('takes a new part, title or size, and checks the size; the same values again change nothing', () => {
     const base = setLayoutResult('lay', 0, 'r1', 'an', 'table', 'T')(project());
     const next = patchLayoutResult('lay', 'r1', { part: 'routput', title: 'New', fontSizePt: 6 })(base);

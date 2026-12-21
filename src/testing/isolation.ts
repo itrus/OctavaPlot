@@ -1,6 +1,7 @@
 import { afterEach, beforeEach } from 'vitest';
 import { forgetPlaces } from '../state/inspectorNav';
 import { clearCalcCache, calcStats } from '../stats/calcCache';
+import { clearFreshAnalyses } from '../state/freshAnalyses';
 
 /**
  * The test files share one process (isolate: false, which cuts the run from about 56 s to about 20 s), so the module-level state that a
@@ -12,6 +13,7 @@ function reset(): void {
   clearCalcCache();
   Object.assign(calcStats, { computed: 0, hits: 0 });
   forgetPlaces();
+  clearFreshAnalyses();
 }
 
 beforeEach(reset);

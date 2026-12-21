@@ -25,6 +25,8 @@ test('Copy waits for R when the request changed: the old results are not copied 
   await openApp(page);
   await page.getByRole('menubar').getByRole('menuitem', { name: 'Analyze' }).click();
   await page.getByRole('menuitem', { name: 'Descriptive statistics' }).click();
+  // A new analysis asks for its options first.
+  await page.getByRole('dialog', { name: 'Descriptive statistics' }).getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('table').first()).toContainText('Std. Error of Mean');
   // Change the level in Options: R is asked again, and the answer is held, while the results of the request before stay on screen.
   await page.getByRole('button', { name: 'Options…' }).click();

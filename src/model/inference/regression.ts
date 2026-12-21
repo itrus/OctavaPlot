@@ -41,18 +41,41 @@ export function regressionInput(table: DataTable): RegressionInput {
 /** The line has an intercept unless it is forced through the origin. */
 export const DEFAULT_REGRESSION_TEST: RegressionTest = { origin: false };
 
+/** The highest degree of a polynomial: what the server takes. */
+export const MAX_POLYNOMIAL_DEGREE = 10;
+
+/** The degree of the polynomial of the settings: 1 (a straight line) unless a whole number from 2 to 10 is given (with or without the origin). */
+export const polynomialDegree = (test: Partial<RegressionTest>): number =>
+  test.degree !== undefined && Number.isInteger(test.degree) && test.degree >= 2 && test.degree <= MAX_POLYNOMIAL_DEGREE ? test.degree : 1;
+
+/** The powers of Y that can be fitted in place of Y (0 = log Y), as the server takes them; 1 (Y as it is) is the default and is not listed. */
+export const Y_POWERS: readonly number[] = [-2, -1, -0.5, 0, 0.5, 2];
+
+/** A power of Y in words. */
+export const powerName = (power: number): string => ({ '-2': '1/Y²', '-1': '1/Y', '-0.5': '1/√Y', '0': 'log Y', '0.5': '√Y', '2': 'Y²' } as Record<string, string>)[String(power)] ?? 'Y';
+
+/** The power of Y of the settings: 1 (Y as it is) unless one of Y_POWERS is given and the fit is not through the origin. */
+export const yPower = (test: Partial<RegressionTest>): number => (!test.origin && test.power !== undefined && Y_POWERS.includes(test.power) ? test.power : 1);
+
+/** The settings as they are kept: the origin, a degree above 1 and a power other than 1 only (a power never with the origin). */
+export const normalRegressionTest = (test: RegressionTest): RegressionTest => {
+  const degree = polynomialDegree(test);
+  const power = yPower(test);
+  return { origin: test.origin === true, ...(degree > 1 ? { degree } : {}), ...(power !== 1 ? { power } : {}) };
+};
+
 export const regressionTestOf = (analysis: Pick<Analysis, 'regression'>): RegressionTest => ({ ...DEFAULT_REGRESSION_TEST, ...analysis.regression });
 
 /**
- * The request of protocol 1 (null when the table is refused). `origin` is sent only when it is true, so that the request of a line with an
- * intercept stays what it was (and so does the result kept with an older analysis).
+ * The request of protocol 1 (null when the table is refused). `origin` is sent only when it is true and `degree` only above 1, so that the request of a
+ * line with an intercept stays what it was (and so does the result kept with an older analysis).
  */
 export function regressionRequest(level: number, input: RegressionInput, test: RegressionTest = DEFAULT_REGRESSION_TEST) {
   if (input.refusal) return null;
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'lm' as const,
-    options: { level, ...(test.origin ? { origin: true as const } : {}) },
+    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

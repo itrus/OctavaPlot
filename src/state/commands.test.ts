@@ -626,6 +626,11 @@ describe('matched binary outcomes', () => {
     expect(setMultipleTest('m', { dependent: 'g1', predictors: ['g2'] }, 0.95)(m)).toBe(m);
     expect(setMultipleTest('m', { dependent: 'g1' }, 0.95)(m).analyses?.[0].multiple).toEqual({ dependent: 'g1' });
     expect(setMultipleTest('m', { dependent: 'g1', predictors: ['g1'] }, 0.95)(m)).toBe(m);
+    const origin = setMultipleTest('m', { dependent: 'g1', origin: true, power: 0 }, 0.95)(m);
+    expect(origin.analyses?.[0].multiple).toEqual({ dependent: 'g1', origin: true });
+    expect(setMultipleTest('m', { dependent: 'g1', origin: true }, 0.95)(origin)).toBe(origin);
+    expect(setMultipleTest('m', { dependent: 'g1', power: 0.5 }, 0.95)(origin).analyses?.[0].multiple).toEqual({ dependent: 'g1', power: 0.5 });
+    expect(setMultipleTest('m', { dependent: 'g1', power: 1 }, 0.95)(origin).analyses?.[0].multiple).toEqual({ dependent: 'g1' });
     expect(addAnalysis('m2', 'xy', 'multiple')(xy).analyses).toHaveLength(3);
     expect(addAnalysis('m3', 'sv', 'multiple')(addDataTable('sv', 'survival', { sample: true })(createExampleProject())).analyses).toBeUndefined();
   });

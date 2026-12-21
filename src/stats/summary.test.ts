@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Observation, SummarySpec } from '../model/types';
+import { setCalcCacheLimits } from './calcCache';
 import { quantile6 } from './distribution';
 import { SPREADS_BY_CENTRE, SUMMARY_ALGORITHM_VERSION, computeGroupStats, effectiveSpreadOf, formatPercent, statsFor, summarize, describeValues, formatResult } from './summary';
 
@@ -321,10 +322,12 @@ describe('statsFor', () => {
     expect(statsFor(o, spec({ spread: 'sd', invalidPolicy: 'rejectGroup' }))).not.toBe(a);
   });
 
+  // At a cap of 50 results, not the real 20 000 (calcCache.ts): the same rule, without 20 000 summaries.
   it('keeps a bounded number of results, the least recently used going first', () => {
+    setCalcCacheLimits({ maxEntries: 50 });
     const o = obs(base);
     const first = statsFor(o, spec({ spread: 'sd' }));
-    for (let i = 1; i <= 20001; i++) statsFor(obs([i, ...tail]), spec({ spread: 'sd' }));
+    for (let i = 1; i <= 50; i++) statsFor(obs([i, ...tail]), spec({ spread: 'sd' }));
     expect(statsFor(o, spec({ spread: 'sd' }))).not.toBe(first);
     expect(SUMMARY_ALGORITHM_VERSION).toBe(1);
   });

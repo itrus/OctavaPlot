@@ -18,6 +18,7 @@ import { NewAnalysisDialog } from '../dialogs/NewAnalysisDialog';
 import { NewLayoutDialog, type NewLayoutOptions } from '../dialogs/NewLayoutDialog';
 import { NewGraphDialog } from '../dialogs/NewGraphDialog';
 import { analysesOf, analysisKindApplies, entryOfKind, isAnalysisKind, ANALYSIS_ENTRIES } from '../../model/project/analysis';
+import { markFreshAnalysis } from '../../state/freshAnalyses';
 import { NewTableDialog } from '../dialogs/NewTableDialog';
 
 const sameView = (a: ViewRef, b: ViewRef) => a.kind === b.kind && a.id === b.id;
@@ -77,6 +78,7 @@ export function Navigator() {
   };
   const createAnalysis = (tableId: Id, kind: AnalysisKind) => {
     const id = newId('analysis');
+    markFreshAnalysis(id);
     run('New analysis', addAnalysis(id, tableId, kind));
     setView({ kind: 'analysis', id });
     setDialog(null);

@@ -1,47 +1,36 @@
-import type { ComponentType } from 'react';
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import type { AnalysisKind } from '../../model/types';
-import { AssumptionsView } from './AssumptionsView';
-import { AucView } from './AucView';
-import { ContingencyView } from './ContingencyView';
-import { CorrelationView } from './CorrelationView';
-import { DescriptiveView } from './DescriptiveView';
-import { LogisticView } from './LogisticView';
-import { LogRankView } from './LogRankView';
-import { MatchedView } from './MatchedView';
-import { MultipleView } from './MultipleView';
-import { MultiGroupView } from './MultiGroupView';
-import { NonlinearView } from './NonlinearView';
-import { OneSampleView } from './OneSampleView';
-import { OutliersView } from './OutliersView';
-import { RegressionView } from './RegressionView';
-import { RepeatedView } from './RepeatedView';
-import { TwoGroupView } from './TwoGroupView';
-import { TwoWayView } from './TwoWayView';
 import type { ContentOut } from './useContentOut';
 
 /** What every view of an analysis takes: its analysis, and (for a probe, which draws nothing) where to put its four texts. */
-export type AnalysisViewProps = { analysisId: string; onContent?: ContentOut };
+type AnalysisViewProps = { analysisId: string; onContent?: ContentOut };
+
+type AnalysisViewComponent = LazyExoticComponent<ComponentType<AnalysisViewProps>>;
+
+/** A view loaded the first time it is drawn, as its own chunk: the code of an analysis is not in the bundle the app starts with. */
+const view = (load: () => Promise<ComponentType<AnalysisViewProps>>): AnalysisViewComponent => lazy(() => load().then((c) => ({ default: c })));
 
 /**
  * The view of each kind of analysis: the one list, which the page of an analysis (views/AnalysisView.tsx) and the probes behind a layout page
- * (ResultProbes.tsx) both read. A new kind of analysis does not compile until it has a view here.
+ * (ResultProbes.tsx) both read. A new kind of analysis does not compile until it has a view here. Each view loads on first use, so whoever
+ * draws one puts it inside a Suspense boundary.
  */
-export const ANALYSIS_VIEWS: Record<AnalysisKind, ComponentType<AnalysisViewProps>> = {
-  descriptive: DescriptiveView,
-  regression: RegressionView,
-  onesample: OneSampleView,
-  twogroup: TwoGroupView,
-  multigroup: MultiGroupView,
-  correlation: CorrelationView,
-  contingency: ContingencyView,
-  matched: MatchedView,
-  logrank: LogRankView,
-  repeated: RepeatedView,
-  assumptions: AssumptionsView,
-  twoway: TwoWayView,
-  nonlinear: NonlinearView,
-  logistic: LogisticView,
-  multiple: MultipleView,
-  auc: AucView,
-  outliers: OutliersView,
+export const ANALYSIS_VIEWS: Record<AnalysisKind, AnalysisViewComponent> = {
+  descriptive: view(() => import('./DescriptiveView').then((m) => m.DescriptiveView)),
+  regression: view(() => import('./RegressionView').then((m) => m.RegressionView)),
+  onesample: view(() => import('./OneSampleView').then((m) => m.OneSampleView)),
+  twogroup: view(() => import('./TwoGroupView').then((m) => m.TwoGroupView)),
+  multigroup: view(() => import('./MultiGroupView').then((m) => m.MultiGroupView)),
+  correlation: view(() => import('./CorrelationView').then((m) => m.CorrelationView)),
+  contingency: view(() => import('./ContingencyView').then((m) => m.ContingencyView)),
+  matched: view(() => import('./MatchedView').then((m) => m.MatchedView)),
+  logrank: view(() => import('./LogRankView').then((m) => m.LogRankView)),
+  repeated: view(() => import('./RepeatedView').then((m) => m.RepeatedView)),
+  assumptions: view(() => import('./AssumptionsView').then((m) => m.AssumptionsView)),
+  twoway: view(() => import('./TwoWayView').then((m) => m.TwoWayView)),
+  nonlinear: view(() => import('./NonlinearView').then((m) => m.NonlinearView)),
+  logistic: view(() => import('./LogisticView').then((m) => m.LogisticView)),
+  multiple: view(() => import('./MultipleView').then((m) => m.MultipleView)),
+  auc: view(() => import('./AucView').then((m) => m.AucView)),
+  outliers: view(() => import('./OutliersView').then((m) => m.OutliersView)),
 };

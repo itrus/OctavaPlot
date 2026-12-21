@@ -1,21 +1,35 @@
+import { useEffect, useRef, type WheelEvent } from 'react';
 import type { Interpretation, Rich } from '../../model/inference/methods';
 import { OptionsIcon } from '../components/icons';
 import { useRoving } from '../inspector/common/roving';
 
 const TABS = [
   { id: 'results', label: 'Results' },
+  // More tables of an analysis, each a tab named by the analysis (the cleaned data and the outliers of the outlier search).
+  { id: 'table', label: 'Table' },
   { id: 'plot', label: 'Estimation plot' },
   { id: 'risk', label: 'Number at risk' },
+  { id: 'residuals', label: 'Residuals' },
+  { id: 'residualPlots', label: 'Residual plots' },
   { id: 'interpretation', label: 'Interpretation' },
   { id: 'input', label: 'R input' },
   { id: 'output', label: 'R output' },
 ] as const;
 export type ResultTab = (typeof TABS)[number]['id'];
 
+/** The tabs that come once for each data set (each fit of a regression): their part is the index of the data set. */
+const PER_DATA_SET: ReadonlySet<ResultTab> = new Set<ResultTab>(['table', 'residuals', 'residualPlots']);
+
+/** The id of a tab's button, which its panel is labelled by. */
+export const resultTabId = (tab: ResultTab, part = 0): string => (PER_DATA_SET.has(tab) ? `result-tab-${tab}-${part}` : `result-tab-${tab}`);
+
 const COPY_TITLE: Record<ResultTab, string> = {
   results: 'Copy the selected cells, or all the results, as tab-separated text',
+  table: 'Copy the selected cells, or the whole table, as tab-separated text',
   plot: 'Copy the plot as SVG text',
   risk: 'Copy the number-at-risk table as tab-separated text',
+  residuals: 'Copy the residuals and the influence of each point as tab-separated text',
+  residualPlots: 'Copy the plots of the residuals as SVG text',
   interpretation: 'Copy the results, the methods and the references as text',
   input: 'Copy the R script',
   output: 'Copy what R printed',
@@ -24,12 +38,30 @@ const COPY_TITLE: Record<ResultTab, string> = {
 /**
  * The top of an analysis calculated by R: its tabs (the table of numbers, the interpretation, the R script, what R printed),
  * with Options… in front of them and Copy after them, which copies what the tab chosen shows. The panel of the tab chosen is
- * drawn by the view, under it.
+ * drawn by the view, under it. The Residuals and Residual plots tabs come once for each data set (`residuals`, `residualPlots`: their names), as
+ * "Residuals: A", "Residuals: B" when there are several; the tabs scroll sideways when they do not fit (the wheel scrolls them too).
  */
-export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalculate, onGraph, hasPlot = false, hasRisk = false }: { hasPlot?: boolean; hasRisk?: boolean; tab: ResultTab; onTab: (tab: ResultTab) => void; onOptions?: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void; onGraph?: () => void }) {
+export function ResultTabBar({ tab, part = 0, onTab, onOptions, onCopy, canCopy, onRecalculate, onGraph, hasPlot = false, hasRisk = false, tables = [], residuals = [], residualPlots = [] }: { hasPlot?: boolean; hasRisk?: boolean; tables?: readonly string[]; residuals?: readonly string[]; residualPlots?: readonly string[]; tab: ResultTab; part?: number; onTab: (tab: ResultTab, part: number) => void; onOptions?: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void; onGraph?: () => void }) {
   // The Estimation plot tab comes right after Results, for the tests that have one.
-  const tabs = TABS.filter((t) => (t.id !== 'plot' || hasPlot) && (t.id !== 'risk' || hasRisk));
-  const roving = useRoving(tabs.map(() => true), tabs.findIndex((t) => t.id === tab), (i) => onTab(tabs[i].id));
+  const perDataSet: Partial<Record<ResultTab, readonly string[]>> = { table: tables, residuals, residualPlots };
+  const tabs = TABS.filter((t) => (t.id !== 'plot' || hasPlot) && (t.id !== 'risk' || hasRisk)).flatMap((t) => {
+    const names = perDataSet[t.id];
+    if (names === undefined) return [{ id: t.id, part: 0, label: t.label as string }];
+    // The extra tables are named by the analysis; the tabs of the residuals by the kind and, when there are several, the data set.
+    return names.map((name, i) => ({ id: t.id, part: i, label: t.id === 'table' ? name : names.length > 1 ? `${t.label}: ${name}` : t.label }));
+  });
+  const current = tabs.findIndex((t) => t.id === tab && t.part === (PER_DATA_SET.has(tab) ? part : 0));
+  const roving = useRoving(tabs.map(() => true), current, (i) => onTab(tabs[i].id, tabs[i].part));
+  // The tab chosen is scrolled into view when the tabs do not all fit.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
+  // The wheel scrolls the tabs sideways when they overflow (a mouse has no sideways wheel).
+  const onWheel = (e: WheelEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
+  };
   return (
     <div className="result-bar">
       {onOptions && (
@@ -48,9 +80,9 @@ export function ResultTabBar({ tab, onTab, onOptions, onCopy, canCopy, onRecalcu
         </button>
       )}
       <button className="result-copy" onClick={onCopy} disabled={!canCopy} title={COPY_TITLE[tab]}>Copy</button>
-      <div className="format-tabs" role="tablist" aria-label="Results calculated by R" {...roving.groupProps}>
+      <div ref={strip} className="format-tabs" role="tablist" aria-label="Results calculated by R" onWheel={onWheel} {...roving.groupProps}>
         {tabs.map((t, i) => (
-          <button key={t.id} id={`result-tab-${t.id}`} role="tab" aria-selected={tab === t.id} aria-controls="result-tab-panel" {...roving.itemProps(i)} className={`format-tab${tab === t.id ? ' active' : ''}`} onClick={() => onTab(t.id)}>
+          <button key={resultTabId(t.id, t.part)} id={resultTabId(t.id, t.part)} role="tab" aria-selected={i === current} aria-controls="result-tab-panel" {...roving.itemProps(i)} className={`format-tab${i === current ? ' active' : ''}`} onClick={() => onTab(t.id, t.part)}>
             {t.label}
           </button>
         ))}

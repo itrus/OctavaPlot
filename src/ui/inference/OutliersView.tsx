@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { withSoftware } from '../../model/inference/rReply';
 import { OUTLIER_INFO, outliersInput, outliersRequest, outliersTestOf } from '../../model/inference/outliers/outliers';
 import { readOutliersReply } from '../../model/inference/outliers/outliersReply';
-import { outliersInterpretation, outliersNotes, outliersSheet } from '../../model/inference/outliers/outliersText';
+import { outliersDataSheets, outliersInterpretation, outliersNotes, outliersSheet } from '../../model/inference/outliers/outliersText';
 import { outliersRScript } from '../../model/inference/rScript';
 import { displayPatch } from '../../model/inference/display';
 import type { OutlierMethod, OutliersTest } from '../../model/types';
@@ -19,7 +19,7 @@ import { typedWhere } from '../../util/typedNumber';
 
 /**
  * The outliers of each column of a column table, found by R: ROUT (a robust centre and the false discovery rate) or Grubbs' test (once or repeated),
- * each outlier named by its row, with the mean and SD without them. Whenever its table or its options change, it is run again. The options are asked
+ * the number of outliers of each column with the mean and SD without them, and the data split in two tabs: the cleaned data and the outliers. Whenever its table or its options change, it is run again. The options are asked
  * for in a window before the first run; Options… opens it again.
  */
 export function OutliersView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
@@ -38,9 +38,14 @@ export function OutliersView({ analysisId, onContent }: { analysisId: string; on
     if (!read?.ok || !table || !input) return null;
     const reply = read.reply;
     const rInput = request ? outliersRScript(request, labels, table.name) : '';
+    const data = outliersDataSheets(reply, labels, input, precision);
     return {
-      sheet: outliersSheet(reply, labels, input, precision),
-      interpretation: outliersInterpretation(reply, labels, input, 'Outliers', precision),
+      sheet: outliersSheet(reply, labels, precision),
+      tables: [
+        { label: 'Cleaned data', sheet: data.cleaned, note: 'The values of each column without its outliers, in their rows of the table. Excluded values are not here: they were not searched.' },
+        { label: 'Outliers', sheet: data.outliers, note: 'The outliers of each column, in their rows of the table. To leave one out of the graphs and the other analyses, select its cell in the table and choose Exclude.' },
+      ],
+      interpretation: outliersInterpretation(reply, labels, 'Outliers', precision),
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not search any column. The notes below say why.' : undefined,

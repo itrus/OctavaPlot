@@ -3,7 +3,9 @@ import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo, useState } from 'react';
 import { analysesOf } from '../../model/project/analysis';
 import { descriptiveInterpretation, descriptiveInput, descriptiveRequest, descriptiveRScript, descriptiveSheet, readDescriptiveReply } from '../../model/inference/descriptive';
-import { useCommands, usePreferences, useProject } from '../../state/AppContext';
+import { useCommands, useHistory, useNavigation, usePreferences, useProject } from '../../state/AppContext';
+import { isFreshAnalysis, settleFreshAnalysis } from '../../state/freshAnalyses';
+import { blockedMessage } from './useAnalysisBase';
 import { patchAnalysis } from '../../state/commands';
 import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
 import { Modal } from '../dialogs/DialogShell';
@@ -39,7 +41,11 @@ export function DescriptiveView({ analysisId, onContent }: { analysisId: string;
   const { project } = useProject();
   const { run } = useCommands();
   const { settings } = usePreferences();
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  const { cancelNewAnalysis } = useHistory();
+  const { setView } = useNavigation();
+  // Descriptive statistics the user has just made ask for their options first, and nothing is asked of R until they are applied (state/freshAnalyses.ts).
+  const [pending, setPending] = useState(() => !onContent && isFreshAnalysis(analysisId));
+  const [optionsOpen, setOptionsOpen] = useState(pending);
   const analysis = analysesOf(project).find((a) => a.id === analysisId);
   const table = analysis ? project.dataTables.find((t) => t.id === analysis.dataTableId) : undefined;
   const normality = analysis ? normalityOf(analysis) : false;
@@ -49,7 +55,7 @@ export function DescriptiveView({ analysisId, onContent }: { analysisId: string;
   const geometric = analysis?.geometric === true;
   const input = useMemo(() => (table ? descriptiveInput(table) : null), [table]);
   const request = useMemo(() => (input && analysis ? descriptiveRequest(input, analysis.level, normality, lognormality) : null), [input, analysis?.level, normality, lognormality]);
-  const r = useStoredRun(analysis, request);
+  const r = useStoredRun(analysis, pending ? null : request);
   const read = useMemo(() => (r.shown === undefined ? null : readDescriptiveReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);
   const content = useMemo<RContent | null>(() => {
@@ -69,11 +75,20 @@ export function DescriptiveView({ analysisId, onContent }: { analysisId: string;
   if (onContent) return null;
   if (!analysis) return <GoneNotice what="analysis" />;
   if (!table || !input) return <GoneNotice what="table" />;
+  /** Cancelled before the options were ever chosen: the new analysis is taken back and the table shown again, as for the other tests. */
+  const closeOptions = () => {
+    setOptionsOpen(false);
+    if (!pending) return;
+    settleFreshAnalysis(analysis.id);
+    setPending(false);
+    cancelNewAnalysis(analysis.id);
+    setView({ kind: 'table', id: table.id });
+  };
 
   return (
     <RAnalysisView
       name={analysis.name}
-      blocked={!request ? <div className="empty">The table has no columns to analyse.</div> : undefined}
+      blocked={!request ? <div className="empty">The table has no columns to analyse.</div> : pending ? blockedMessage(null, false, () => setOptionsOpen(true)) : undefined}
       run={r}
       readError={read && !read.ok ? read.error : undefined}
       content={content}
@@ -86,9 +101,11 @@ export function DescriptiveView({ analysisId, onContent }: { analysisId: string;
             display={{ normality, lognormality, stars: convention, precision }}
             onApply={(level, geo, display) => {
               run('Change options', patchAnalysis(analysis.id, { level, geometric: geo ? true : undefined, ...displayPatch(display, analysis.kind, settings) }));
+              settleFreshAnalysis(analysis.id);
+              setPending(false);
               setOptionsOpen(false);
             }}
-            onClose={() => setOptionsOpen(false)}
+            onClose={closeOptions}
           />
         )
       }

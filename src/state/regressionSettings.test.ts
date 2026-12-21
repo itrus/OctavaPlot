@@ -45,14 +45,14 @@ describe('the setting of a linear regression through the origin', () => {
 });
 
 describe('the setting of a polynomial regression', () => {
-  it('is written with its degree, goes back to no setting at degree 1, and is replaced by the origin when that is chosen', () => {
+  it('is written with its degree, goes back to no setting at degree 1, and keeps its degree through the origin', () => {
     const cubic = setRegressionTest('reg', { origin: false, degree: 3 }, 0.95)(base());
     expect(regression(cubic)?.regression).toEqual({ origin: false, degree: 3 });
     expect(setRegressionTest('reg', { origin: false, degree: 3 }, 0.95)(cubic)).toBe(cubic);
     const quadratic = setRegressionTest('reg', { origin: false, degree: 2 }, 0.95)(cubic);
     expect(regression(quadratic)?.regression).toEqual({ origin: false, degree: 2 });
     expect(regression(setRegressionTest('reg', { origin: false, degree: 1 }, 0.95)(cubic))).not.toHaveProperty('regression');
-    expect(regression(setRegressionTest('reg', { origin: true, degree: 3 }, 0.95)(cubic))?.regression).toEqual({ origin: true });
+    expect(regression(setRegressionTest('reg', { origin: true, degree: 3 }, 0.95)(cubic))?.regression).toEqual({ origin: true, degree: 3 });
     expect(regression(setRegressionTest('reg', { origin: false, degree: 12 }, 0.95)(cubic))).not.toHaveProperty('regression');
   });
 
@@ -80,9 +80,51 @@ describe('the setting of a polynomial regression', () => {
     expect(one.notes).toEqual([]);
   });
 
-  it('keeps the origin and leaves the degree out, with a note, when a file asks for both', () => {
+  it('keeps both the origin and the degree when a file asks for both (since 21 Dec 2026)', () => {
     const back = read({ origin: true, degree: 2 });
-    expect(regression(back.project)?.regression).toEqual({ origin: true });
-    expect(back.notes.join(' ')).toMatch(/not fitted through the origin/);
+    expect(regression(back.project)?.regression).toEqual({ origin: true, degree: 2 });
+    expect(back.notes).toEqual([]);
+  });
+});
+
+describe('the setting of a power of Y', () => {
+  const read = (setting: unknown) => {
+    const json = JSON.parse(stringifyProject(base())) as { project: { analyses: Array<Record<string, unknown>> } };
+    json.project.analyses[0].regression = setting;
+    return parseProjectWithNotes(JSON.stringify(json));
+  };
+
+  it('is written with the power, with a degree too, and goes back to no setting at 1', () => {
+    const log = setRegressionTest('reg', { origin: false, power: 0 }, 0.95)(base());
+    expect(regression(log)?.regression).toEqual({ origin: false, power: 0 });
+    expect(setRegressionTest('reg', { origin: false, power: 0 }, 0.95)(log)).toBe(log);
+    expect(regression(setRegressionTest('reg', { origin: false, degree: 2, power: -0.5 }, 0.95)(log))?.regression).toEqual({ origin: false, degree: 2, power: -0.5 });
+    expect(regression(setRegressionTest('reg', { origin: false, power: 1 }, 0.95)(log))).not.toHaveProperty('regression');
+  });
+
+  it('is never kept with the origin, nor when it is not one of the powers offered', () => {
+    expect(regression(setRegressionTest('reg', { origin: true, power: 0 }, 0.95)(base()))?.regression).toEqual({ origin: true });
+    expect(regression(setRegressionTest('reg', { origin: false, power: 3 }, 0.95)(base()))).not.toHaveProperty('regression');
+  });
+
+  it('is kept in the file', () => {
+    const p = setRegressionTest('reg', { origin: false, degree: 3, power: 0.5 }, 0.95)(base());
+    const back = parseProjectWithNotes(stringifyProject(p));
+    expect(regression(back.project)?.regression).toEqual({ origin: false, degree: 3, power: 0.5 });
+    expect(back.notes).toEqual([]);
+  });
+
+  it('is read as Y, with a note, when the power is not one offered, and is left out, with a note, through the origin', () => {
+    for (const power of [3, -3, '0', 0.25]) {
+      const back = read({ origin: false, power });
+      expect(regression(back.project)).not.toHaveProperty('regression');
+      expect(back.notes.join(' ')).toMatch(/power could not be read \(one of -2, -1, -0\.5, 0, 0\.5, 1 and 2\); Y is fitted as it is/);
+    }
+    const one = read({ origin: false, power: 1 });
+    expect(regression(one.project)).not.toHaveProperty('regression');
+    expect(one.notes).toEqual([]);
+    const both = read({ origin: true, power: -1 });
+    expect(regression(both.project)?.regression).toEqual({ origin: true });
+    expect(both.notes.join(' ')).toMatch(/power was left out: a power of Y is not fitted through the origin/);
   });
 });

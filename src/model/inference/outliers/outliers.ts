@@ -32,6 +32,8 @@ interface OutliersColumn {
   values: number[];
   /** The row of each value, as the table names it (its title, or "Row 3"). */
   rows: string[];
+  /** The index of the row of each value in the table (from 0): the tables of the cleaned data and of the outliers line the columns up by it. */
+  index?: number[];
 }
 
 export interface OutliersInput {
@@ -50,7 +52,7 @@ export function outliersInput(table: DataTable): OutliersInput {
   const columns = scanned
     .map((c) => {
       const at = c.cells.flatMap((v, i) => (v === null ? [] : [i]));
-      return { id: c.id, label: c.label, values: at.map((i) => c.cells[i] as number), rows: at.map(rowName), excluded: c.excluded };
+      return { id: c.id, label: c.label, values: at.map((i) => c.cells[i] as number), rows: at.map(rowName), index: at, excluded: c.excluded };
     })
     .filter((c) => c.values.length > 0);
   const empty = scanned.filter((c) => c.cells.every((v) => v === null)).map((c) => c.label);
@@ -58,7 +60,7 @@ export function outliersInput(table: DataTable): OutliersInput {
   const excluded = columns.filter((c) => c.excluded > 0);
   if (excluded.length > 0) notes.push(`Excluded values were left out of ${excluded.map((c) => c.label).join(', ')}: they are not searched again.`);
   if (columns.length === 0) return { columns: [], notes, refusal: 'No column has a value.' };
-  return { columns: columns.map((c) => ({ id: c.id, label: c.label, values: c.values, rows: c.rows })), notes, refusal: null };
+  return { columns: columns.map((c) => ({ id: c.id, label: c.label, values: c.values, rows: c.rows, index: c.index })), notes, refusal: null };
 }
 
 /** The request of protocol 1 (null when there is nothing to search). Only the settings of the method chosen are sent. */

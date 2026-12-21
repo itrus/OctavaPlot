@@ -3,7 +3,7 @@ import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
 import { nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../../model/inference/nonlinear/nonlinear';
 import { readNonlinearReply } from '../../model/inference/nonlinear/nonlinearReply';
-import { nonlinearInterpretation, nonlinearNotes, nonlinearSheet } from '../../model/inference/nonlinear/nonlinearText';
+import { nonlinearInterpretation, nonlinearNotes, nonlinearPlotFits, nonlinearPointsSheets, nonlinearSheet } from '../../model/inference/nonlinear/nonlinearText';
 import { nonlinearRScript } from '../../model/inference/rScript';
 import { addChart, composeCommands, patchAnalysis, patchLook, setNonlinearTest } from '../../state/commands';
 import { newId } from '../../model/ids';
@@ -40,15 +40,20 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
     if (!read?.ok || !table || !input) return null;
     const reply = read.reply;
     const rInput = request ? nonlinearRScript(request, labels, table.name, input.xLabel) : '';
+    const plots = nonlinearPlotFits(reply, labels, input.series, precision);
     return {
       sheet: nonlinearSheet(reply, labels, precision),
       interpretation: nonlinearInterpretation(reply, labels, 'Nonlinear regression', input, precision),
+      residuals: nonlinearPointsSheets(reply, labels, input.series, precision),
+      residualsNote: 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised, with the leverage of the tangent plane) and its leverage: how much the curve at the point depends on its own Y. "High leverage" marks a leverage above 3k/n (k parameters, n points).',
+      residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not fit a curve to any series. The notes below say why.' : undefined,
       notes: [
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => nonlinearNotes(g, labels, reply)),
+        ...plots.notes,
       ],
     };
   }, [read, labels, precision, request, table, input]);

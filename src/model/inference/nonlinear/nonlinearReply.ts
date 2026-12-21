@@ -2,6 +2,7 @@ import type { NonlinearModel, NonlinearXScale } from '../../types';
 import { isObj } from '../../../util/isObj';
 import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from '../rReply';
 import { readCoefficient, readCurve, type Coefficient, type LmCurve } from '../regressionReply';
+import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnosticsReply';
 
 /** Reading the reply of R to a nonlinear regression (protocol 1, procedure "nonlinear", scripts/plumber2.R), on the readers of rReply.ts and regressionReply.ts. */
 
@@ -36,6 +37,8 @@ export interface NonlinearResult {
   adjustedRSquared?: RNum;
   sigma?: RNum;
   curve?: LmCurve;
+  /** The checks of the fit (contract 38; absent before). */
+  diagnostics?: FitDiagnostics;
   unavailable?: string;
   unavailableCode?: 'too_few_points' | 'constant_x' | 'constant_y' | 'no_convergence' | 'error';
   warnings: string[];
@@ -82,6 +85,8 @@ function readResult(g: unknown, i: number): NonlinearResult {
   if (typeof g.formula === 'string') out.formula = g.formula;
   for (const k of ['sumSq', 'rSquared', 'adjustedRSquared', 'sigma'] as const) if (g[k] !== undefined) out[k] = readNum(g[k], `${at}.${k}`);
   if (isObj(g.curve)) out.curve = readCurve(g.curve, `${at}.curve`);
+  const diagnostics = readDiagnostics(g.diagnostics, `${at}.diagnostics`);
+  if (diagnostics) out.diagnostics = diagnostics;
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   const code = (['too_few_points', 'constant_x', 'constant_y', 'no_convergence', 'error'] as const).find((c) => c === g.unavailableCode);
   if (code) out.unavailableCode = code;

@@ -3,7 +3,7 @@ import { DEFAULT_SUMMARY } from '../model/defaults';
 import { buildXyModel } from '../chart/xy/xyModel';
 import { createChart, createXyTable } from '../model/defaults';
 import { recordedFit } from '../testing/lmFit';
-import { cachedCalc, calcKey, calcStats, clearCalcCache, type CalcIdentity } from './calcCache';
+import { cachedCalc, calcKey, calcStats, clearCalcCache, setCalcCacheLimits, type CalcIdentity } from './calcCache';
 import { summaryOf } from './summary';
 
 const id = (patch: Partial<CalcIdentity> = {}): CalcIdentity => ({ kind: 'k', algorithm: 1, data: [1, 2, null, 4], method: 'm', ...patch });
@@ -76,8 +76,9 @@ describe('the cost of a key and the size of the cache', () => {
     calc([1, 2, 3.0000000001]);
     expect(n).toBe(2);
   });
+  // The one test at a real size: a walk of the data must cost clearly more than a hundred lookups.
   it('the second lookup of a large array does not walk it again', () => {
-    const data = Array.from({ length: 1_000_000 }, (_, i) => i * 0.5);
+    const data = Array.from({ length: 250_000 }, (_, i) => i * 0.5);
     const t0 = performance.now();
     calcKey(id({ data }));
     const first = performance.now() - t0;
@@ -88,9 +89,11 @@ describe('the cost of a key and the size of the cache', () => {
     expect(hundred).toBeLessThan(first);
     expect(calcKey(id({ data }))).toBe(calcKey(id({ data: data.slice() })));
   });
+  // The next two at a thousandth of the real budget (4 000 values for 4 000 000): the same rules, without millions of values.
   it('keeps results by the size of their input, dropping the least recently used first', () => {
+    setCalcCacheLimits({ budget: 4_000 });
     let n = 0;
-    const big = (k: number) => Array.from({ length: 1_000_000 }, (_, i) => i + k);
+    const big = (k: number) => Array.from({ length: 1_000 }, (_, i) => i + k);
     const calc = (k: number) => cachedCalc(id({ data: big(k) }), () => ++n);
     calc(0);
     calc(1);
@@ -98,7 +101,7 @@ describe('the cost of a key and the size of the cache', () => {
     calc(0); // 0 is now the most recent of three
     expect(n).toBe(3);
     calc(3);
-    calc(4); // five million of input: the oldest (1, then 2) are dropped
+    calc(4); // five thousand of input: the oldest (1, then 2) are dropped
     const before = n;
     calc(0);
     expect(n).toBe(before);
@@ -106,8 +109,9 @@ describe('the cost of a key and the size of the cache', () => {
     expect(n).toBe(before + 1);
   });
   it('does not keep an input larger than the whole budget, and does not keep a throw', () => {
+    setCalcCacheLimits({ budget: 4_000 });
     let n = 0;
-    const huge = Array.from({ length: 4_100_000 }, () => 1);
+    const huge = Array.from({ length: 4_100 }, () => 1);
     cachedCalc(id({ data: huge }), () => ++n);
     cachedCalc(id({ data: huge }), () => ++n);
     expect(n).toBe(2);

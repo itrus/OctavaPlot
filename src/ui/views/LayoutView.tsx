@@ -13,7 +13,7 @@ import { useCommands, useLayoutViewport, useProject } from '../../state/AppConte
 import { useResultTexts } from '../../state/resultTexts';
 import { newId } from '../../model/ids';
 import { analysesOf } from '../../model/project/analysis';
-import { RESULT_PARTS } from '../../model/project/layoutResults';
+import { RESIDUAL_PLOT_KINDS, RESULT_PARTS } from '../../model/project/layoutResults';
 import { LayoutResultsEditor } from '../inspector/sections/LayoutResultsEditor';
 import { addDrawing, addFreePanel, composeCommands, freeLayout, patchDrawings, patchLayout, removeDrawings, removeFreePanel, setFrame, setLayoutPanel, setLayoutResult } from '../../state/commands';
 import { createDrawing, DRAWING_WIDTH, pointsOfDrag, presetById } from '../../model/graph/drawingPresets';
@@ -36,6 +36,7 @@ import { Check, ColorInput, Field, NumField, Section, SelectInput, TextInput } f
 /** Marks a choice in a panel's list that is an analysis to put there (a graph's or a held table's value is its own ID). */
 const ANALYSIS_PREFIX = 'analysis:';
 const PLOT_PREFIX = 'plot:';
+const RESIDUALS_PREFIX = 'residuals:';
 
 /** A position on the page as a fraction, kept on the page (a text must stay grabbable) and rounded to a thousandth. */
 const clampFrac = (v: number) => Math.min(0.98, Math.max(0, Math.round(v * 1000) / 1000));
@@ -588,10 +589,14 @@ function LayoutPage({ layout }: { layout: Layout }) {
                     ...project.charts.map((c) => ({ value: c.id, label: c.name })),
                     ...analysesOf(project).map((x) => ({ value: ANALYSIS_PREFIX + x.id, label: `Analysis: ${x.name}` })),
                     ...analysesOf(project).filter((x) => (x.kind === 'twogroup' || x.kind === 'multigroup' || x.kind === 'onesample') && project.dataTables.find((t) => t.id === x.dataTableId)?.kind === 'column').map((x) => ({ value: PLOT_PREFIX + x.id, label: `Estimation plot: ${x.name}` })),
+                    ...analysesOf(project).filter((x) => RESIDUAL_PLOT_KINDS.includes(x.kind)).map((x) => ({ value: RESIDUALS_PREFIX + x.id, label: `Residual plots: ${x.name}` })),
                     ...(layout.results ?? []).filter((r) => r.id === id).map((r) => ({ value: r.id, label: `Analysis: ${analysesOf(project).find((x) => x.id === r.analysisId)?.name ?? 'missing'}${r.part === 'table' ? '' : ` (${RESULT_PARTS.find((p) => p.part === r.part)?.label ?? r.part})`}` })),
                   ]}
                   onChange={(v) => {
-                    if (v.startsWith(PLOT_PREFIX)) {
+                    if (v.startsWith(RESIDUALS_PREFIX)) {
+                      const chosen = analysesOf(project).find((x) => x.id === v.slice(RESIDUALS_PREFIX.length));
+                      if (chosen) run('Residual plots in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'residualPlots', `Residual plots`));
+                    } else if (v.startsWith(PLOT_PREFIX)) {
                       const chosen = analysesOf(project).find((x) => x.id === v.slice(PLOT_PREFIX.length));
                       if (chosen) run('Estimation plot in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'plot', `Estimation plot`));
                     } else if (v.startsWith(ANALYSIS_PREFIX)) {

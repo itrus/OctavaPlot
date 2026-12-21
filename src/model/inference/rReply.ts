@@ -54,7 +54,7 @@ interface RAdjustment {
  * rstatix when the script loads it), as the server reported them, and when. `script` is the R input shown beside the output.
  */
 export function withSoftware(output: string, p: { r?: string; platform?: string; time?: string; packages?: Record<string, string> }, script: string): string {
-  const used = ['stats', ...['rstatix', 'survival', 'lme4', 'pbkrtest'].filter((name) => script.includes(`library(${name})`))];
+  const used = ['stats', ...['rstatix', 'survival', 'lme4', 'pbkrtest', 'lmtest'].filter((name) => script.includes(`library(${name})`))];
   const versions = used.map((n) => `${n} ${p.packages?.[n] ?? 'version not reported'}`).join(', ');
   const head = [`# R version ${p.r ?? 'not reported'}${p.platform ? ` (${p.platform})` : ''}`, `# Packages: ${versions}`, ...(p.time ? [`# Calculated ${p.time}`] : [])];
   return `${head.join('\n')}\n\n${output}`;

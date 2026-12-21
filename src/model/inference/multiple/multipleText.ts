@@ -6,6 +6,9 @@ import type { RNum } from '../rReply';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, span, spanExact, type ResultNote } from '../report';
 import type { MultipleInput } from './multiple';
 import type { MultipleCoefficient, MultipleReply, MultipleResult } from './multipleReply';
+import { checkLines, checksMethods, checksNotes, checksSentence, pLabelOf, pointsSheets, rowPointName, type PointsTable } from '../diagnostics/diagnosticsText';
+import { residualPlotFits } from '../diagnostics/residualPlotData';
+import { powerName } from '../regression';
 
 /** The results of a multiple linear regression as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
 
@@ -13,6 +16,12 @@ type Labels = Record<Id, string>;
 
 /** The name of a coefficient: "Intercept", or the name of its predictor. */
 const termName = (c: Pick<MultipleCoefficient, 'name'>, labels: Labels) => (c.name === 'Intercept' ? 'Intercept' : labels[c.name] ?? c.name);
+
+/** The predictors' coefficients: every coefficient but the intercept (a fit through the origin has none). */
+const predictorTerms = <C extends Pick<MultipleCoefficient, 'name'>>(coefficients: readonly C[]): C[] => coefficients.filter((c) => c.name !== 'Intercept');
+
+/** The variable explained as it was fitted: its name, or a power of it (log Weight, √Weight, 1/Weight, ...). */
+const fittedName = (name: string, power: number | undefined) => (power === undefined ? name : powerName(power).replace('Y', name));
 
 /** A variance inflation factor this large says the predictor is largely a combination of the others (a common rule of thumb). */
 const VIF_HIGH = 10;
@@ -55,8 +64,9 @@ export function multipleSheet(reply: MultipleReply, labels: Labels, convention: 
   if (g.incomplete > 0) rows.push(line('incomplete', 'Rows left out (a value missing)', String(g.incomplete)));
   if (done) {
     rows.push(line('df', 'Residual degrees of freedom', String(g.df ?? '')));
-    rows.push(line('r2', 'R squared', n(g.rSquared, precision), exact(g.rSquared)));
-    rows.push(line('adj', 'Adjusted R squared', n(g.adjustedRSquared, precision), exact(g.adjustedRSquared)));
+    const about0 = reply.options.origin === true ? ' (about 0)' : '';
+    rows.push(line('r2', `R squared${about0}`, n(g.rSquared, precision), exact(g.rSquared)));
+    rows.push(line('adj', `Adjusted R squared${about0}`, n(g.adjustedRSquared, precision), exact(g.adjustedRSquared)));
     rows.push(line('sigma', 'Residual standard error (Sy.x)', n(g.sigma, precision), exact(g.sigma)));
     if (g.fTest) rows.push(line('f', `F test of the model (df ${g.fTest.df1}, ${g.fTest.df2})`, n(g.fTest.statistic, precision), exact(g.fTest.statistic), g.fTest.p));
     rows.push(gap('g-coefficients'));
@@ -65,8 +75,13 @@ export function multipleSheet(reply: MultipleReply, labels: Labels, convention: 
       const exactCells = [exact(c.estimate), exact(c.se), spanExact(c.interval), exact(c.statistic), exact(c.p), ...(convention !== 'none' ? [''] : []), c.vif ? exact(c.vif) : ''];
       rows.push({ key: `c${i}`, label: termName(c, labels), cells, exact: exactCells });
     });
+    // The checks of the fit (contract 36): each test with its statistic in the first column and its P value in its own.
+    if (g.diagnostics) {
+      rows.push(gap('g-checks'), line('chk', 'Checks of the fit', ''));
+      for (const c of checkLines(g.diagnostics, precision)) rows.push({ ...line(`chk-${c.key}`, c.pKind ? `${c.label}; ${pLabelOf(c)}` : c.label, c.value, c.full, c.p), indent: true });
+    }
   }
-  return { corner: `${labels[g.id] ?? g.id} (multiple regression, lm)`, columns, rows };
+  return { corner: `${fittedName(labels[g.id] ?? g.id, reply.options.power)} (multiple regression${reply.options.origin === true ? ' through the origin' : ''}, lm)`, columns, rows };
 }
 
 /** What R said besides its numbers, and what the browser left out, one line each. */
@@ -81,7 +96,9 @@ export function multipleNotes(g: MultipleResult, labels: Labels): ResultNote[] {
   for (const w of g.warnings) out.push({ id: g.id, label, text: `R: ${w.replace(/\s+/g, ' ')}.` });
   const high = g.coefficients.filter((c) => c.vif && c.vif.value >= VIF_HIGH);
   if (high.length > 0) out.push({ id: g.id, label, text: `${high.map((c) => termName(c, labels)).join(', ')} ${high.length === 1 ? 'has' : 'have'} a variance inflation factor of ${VIF_HIGH} or more: ${high.length === 1 ? 'it is' : 'they are'} largely explained by the other predictors, so ${high.length === 1 ? 'its coefficient is' : 'their coefficients are'} uncertain and hard to read on ${high.length === 1 ? 'its' : 'their'} own.` });
-  if (g.unavailable === undefined && g.df !== undefined && g.df < 10 && g.coefficients.length > 2) out.push({ id: g.id, label, text: `Only ${g.df} residual degrees of freedom for ${g.coefficients.length - 1} predictors: the estimates are imprecise.` });
+  const predictors = predictorTerms(g.coefficients).length;
+  if (g.unavailable === undefined && g.df !== undefined && g.df < 10 && predictors > 1) out.push({ id: g.id, label, text: `Only ${g.df} residual degrees of freedom for ${predictors} predictors: the estimates are imprecise.` });
+  out.push(...checksNotes(g.id, label, g.diagnostics, g.unavailable === undefined));
   return out;
 }
 
@@ -90,13 +107,16 @@ export function multipleInterpretation(reply: MultipleReply, labels: Labels, hea
   const F = (v: number) => fmt(v, precision);
   const level = pct(reply.options.level);
   const g = reply.results[0];
-  const dependent = labels[reply.options.dependent] ?? reply.options.dependent;
+  const named = labels[reply.options.dependent] ?? reply.options.dependent;
+  const power = reply.options.power;
+  const origin = reply.options.origin === true;
+  const dependent = fittedName(named, power);
   const items: Rich[] = [];
   if (!g || g.unavailable !== undefined || !g.fTest || !g.rSquared || g.df === undefined) items.push(r`${b(dependent)}: no fit, because ${g?.unavailable ?? 'R gave no fit'}.`);
   else {
     const f = g.fTest;
-    items.push(r`The predictors together ${f.p.value <= ALPHA ? 'explained a statistically significant part' : 'did not explain a statistically significant part'} of ${b(dependent)} (F(${f.df1}, ${f.df2}) = ${F(f.statistic.value)}, ${pText(f.p.value)}): R² = ${F(g.rSquared.value)}, adjusted R² = ${F(g.adjustedRSquared?.value ?? NaN)}, Sy.x = ${F(g.sigma?.value ?? NaN)}; ${g.n} complete rows.`);
-    for (const c of g.coefficients.slice(1)) {
+    items.push(r`The predictors together ${f.p.value <= ALPHA ? 'explained a statistically significant part' : 'did not explain a statistically significant part'} of ${b(dependent)} (F(${f.df1}, ${f.df2}) = ${F(f.statistic.value)}, ${pText(f.p.value)}): R² = ${F(g.rSquared.value)}, adjusted R² = ${F(g.adjustedRSquared?.value ?? NaN)}${origin ? ' (about 0)' : ''}, Sy.x = ${F(g.sigma?.value ?? NaN)}; ${g.n} complete rows.`);
+    for (const c of predictorTerms(g.coefficients)) {
       const name = termName(c, labels);
       const significant = c.p.value <= ALPHA;
       items.push(r`${b(name)}: ${significant ? 'statistically significant' : 'not statistically significant'} with the other predictors held fixed (B = ${F(c.estimate.value)}, ${level} CI [${F(c.interval[0].value)}, ${F(c.interval[1].value)}], t(${g.df}) = ${F(c.statistic.value)}, ${pText(c.p.value)}${c.vif ? `; VIF = ${F(c.vif.value)}` : ''}).`);
@@ -104,9 +124,26 @@ export function multipleInterpretation(reply: MultipleReply, labels: Labels, hea
   }
   const predictors = reply.options.predictors.map((id) => labels[id] ?? id);
   const methods: Rich[] = [
-    r`A ${b('multiple linear regression')} of ${dependent} on ${predictors.join(', ')} was fitted by least squares with ${b('lm')}, on the rows where every one of these variables had a value${input.averaged ? ' (the replicates of a series were averaged, for one value in each row)' : ''}.`,
+    r`A ${b('multiple linear regression')} of ${dependent} on ${predictors.join(', ')}${origin ? ', through the origin (no intercept),' : ''} was fitted by least squares with ${b('lm')}, on the rows where every one of these variables had a value${input.averaged ? ' (the replicates of a series were averaged, for one value in each row)' : ''}.`,
     r`The ${b('coefficients')} are given with their standard errors, ${level} confidence intervals and t tests against 0; each is the change of ${dependent} for one unit of its predictor with the other predictors held fixed. The ${b('F test')} compares the model with the one with no predictor. The ${b('variance inflation factor')} of a predictor is 1 / (1 - R²) of it regressed on the other predictors.`,
+    ...(power !== undefined ? [r`Each value of ${named} was replaced by ${b(dependent)} before the fit (every value must be above 0): the coefficients, R², the tests and the checks of the fit are those of ${dependent}.`] : []),
+    ...(origin ? [r`Without an intercept the residual degrees of freedom are n − p (p predictors), and ${b('R²')} and the adjusted R² are measured about 0, as R does for a model without an intercept, not about the mean: they are larger than for a model with an intercept and are not comparable with it. The ${b('F test')} then compares the model with ${dependent} = 0.`] : []),
     r`The tests assume that the rows are independent, that ${dependent} depends linearly on the predictors, and that the residuals are roughly normal with the same spread throughout.`,
   ];
-  return buildInterpretation({ heading, items, tested: [], methods, software: reply.provenance, usesRstatix: false });
+  // The checks of the fit (contract 36), when R sent them.
+  const checks = g && g.unavailable === undefined && g.diagnostics ? [checksSentence(dependent, g.diagnostics, 'the model', rowPointName, precision)] : [];
+  if (checks.length > 0) methods.push(...checksMethods('rows', 'lm', g?.diagnostics?.boxCox?.level));
+  return buildInterpretation({ heading, items, after: checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [], tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
+}
+
+/** The Residuals tab: each complete row with its residuals and influence. */
+export function multiplePointsSheets(reply: MultipleReply, precision = PRECISION_DEFAULT): PointsTable[] | undefined {
+  const g = reply.results[0];
+  return g && g.unavailable === undefined && g.diagnostics ? pointsSheets([{ label: g.id, d: g.diagnostics }], 'rows', precision, reply.options.power === undefined ? 'Y' : powerName(reply.options.power)) : undefined;
+}
+
+/** The plots of the residuals (the Residual plots tab), against the fitted value, and a note when there are none. */
+export function multiplePlotFits(reply: MultipleReply, labels: Labels) {
+  const g = reply.results[0];
+  return residualPlotFits(g && g.unavailable === undefined ? [{ id: g.id, label: labels[g.id] ?? g.id, d: g.diagnostics, name: rowPointName }] : []);
 }

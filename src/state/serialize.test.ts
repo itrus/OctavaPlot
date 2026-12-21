@@ -701,6 +701,18 @@ describe('logistic regression, multiple regression and area under the curve anal
     const badPredictors = read({ kind: 'multiple', multiple: { dependent: 'g1', predictors: ['g1', 'g2'] } }, 'column');
     expect(badPredictors.project.analyses?.[0].multiple).toEqual({ dependent: 'g1' });
     expect(badPredictors.notes.join(' ')).toMatch(/every other variable is a predictor/);
+    // The origin and a power (since 21 Dec 2026): kept when they can be read, a power never with the origin.
+    expect(read({ kind: 'multiple', multiple: { dependent: 'g1', origin: true } }, 'column').project.analyses?.[0].multiple).toEqual({ dependent: 'g1', origin: true });
+    expect(read({ kind: 'multiple', multiple: { dependent: 'g1', predictors: ['g2'], power: -0.5 } }, 'column').project.analyses?.[0].multiple).toEqual({ dependent: 'g1', predictors: ['g2'], power: -0.5 });
+    const both = read({ kind: 'multiple', multiple: { dependent: 'g1', origin: true, power: 0 } }, 'column');
+    expect(both.project.analyses?.[0].multiple).toEqual({ dependent: 'g1', origin: true });
+    expect(both.notes.join(' ')).toMatch(/multiple.power was left out: a power is not fitted through the origin/);
+    const badPower = read({ kind: 'multiple', multiple: { dependent: 'g1', power: 3 } }, 'column');
+    expect(badPower.project.analyses?.[0].multiple).toEqual({ dependent: 'g1' });
+    expect(badPower.notes.join(' ')).toMatch(/multiple.power could not be read/);
+    const badOrigin = read({ kind: 'multiple', multiple: { dependent: 'g1', origin: 'yes' } }, 'column');
+    expect(badOrigin.project.analyses?.[0].multiple).toEqual({ dependent: 'g1' });
+    expect(badOrigin.notes.join(' ')).toMatch(/multiple.origin could not be read/);
   });
 
   it('refuse a table of the wrong kind', () => {

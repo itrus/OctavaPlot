@@ -1,4 +1,4 @@
-import { dropOrphanResults, hasResultTexts, pruneResults, RESULT_PT_DEFAULT, sanitizeResults } from '../model/project/layoutResults';
+import { dropOrphanResults, hasResultTexts, pruneResults, RESIDUAL_PLOT_KINDS, RESULT_PT_DEFAULT, sanitizeResults } from '../model/project/layoutResults';
 import { MAX_EXTRA_TICKS, sanitizeAxis } from '../model/graph/axis';
 import { sanitizeBarLabels, sanitizeBars } from '../model/options/columnOptions';
 import { sanitizeDistribution } from '../model/options/distributionOptions';
@@ -10,6 +10,8 @@ import { type ChartStart, createChart, createColumnTable, createContingencyTable
 import { kindChangeEffects } from '../model/table/tableKind';
 import { analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
 import { DEFAULT_NONLINEAR_TEST } from '../model/inference/nonlinear/nonlinear';
+import { normalRegressionTest, regressionTestOf } from '../model/inference/regression';
+import { normalMultipleTest } from '../model/inference/multiple/multiple';
 import { inheritChart } from '../model/graph/chartLink';
 import { clampFrame, defaultLayout, FREE_MAX, framesOf, newFrame, resizePanels, sanitizeLayout, turnFrames } from '../model/project/layout';
 import { effectiveTable } from '../model/table/chartTable';
@@ -834,13 +836,13 @@ export const setLogisticTest = (id: Id, test: LogisticTest, level: number): Comm
     return same ? a : { ...a, logistic: test.xAt === undefined ? {} : { xAt: test.xAt }, level };
   });
 
-/** The settings of a multiple regression, from its settings window: the variable explained, the predictors and the confidence level in one step. The same settings again make no undo step, except the first time. */
+/** The settings of a multiple regression, from its settings window: the variable explained, the predictors, the origin, the power and the confidence level in one step. The same settings again make no undo step, except the first time. */
 export const setMultipleTest = (id: Id, test: MultipleTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'multiple' || !(level > 0 && level < 1) || test.dependent === '' || test.predictors?.includes(test.dependent)) return a;
-    const samePredictors = (x?: Id[], y?: Id[]) => (x === undefined || y === undefined ? x === y : x.length === y.length && x.every((v, i) => v === y[i]));
-    const same = a.multiple !== undefined && a.level === level && a.multiple.dependent === test.dependent && samePredictors(a.multiple.predictors, test.predictors);
-    return same ? a : { ...a, multiple: { dependent: test.dependent, ...(test.predictors === undefined ? {} : { predictors: [...test.predictors] }) }, level };
+    const next = normalMultipleTest(test);
+    const same = a.multiple !== undefined && a.level === level && JSON.stringify(normalMultipleTest(a.multiple)) === JSON.stringify(next);
+    return same ? a : { ...a, multiple: next, level };
   });
 
 /** The settings of the outliers, from their settings window: the method, its alpha or Q, and whether Grubbs' test is repeated. The same settings again make no undo step, except the first time. */
@@ -853,16 +855,19 @@ export const setOutliersTest = (id: Id, test: OutliersTest, level: number): Comm
   });
 
 /**
- * The settings of a linear regression, from its settings window: whether the line goes through the origin, and the confidence level, in one step. Only a line through the
- * origin is written (a line with an intercept has no settings, as before). The same settings again make no undo step.
+ * The settings of a linear regression, from its settings window: whether the line goes through the origin or is a polynomial of a degree, and the confidence
+ * level, in one step. Only a line through the origin or a polynomial is written (a straight line with an intercept has no settings, as before); a degree
+ * with the origin, or one that is not 2 to 10, is the straight line. The same settings again make no undo step.
  */
 export const setRegressionTest = (id: Id, test: RegressionTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'regression' || !(level > 0 && level < 1)) return a;
-    const origin = test.origin === true;
-    if (a.level === level && (a.regression?.origin === true) === origin) return a;
+    const next = normalRegressionTest(test);
+    const same = JSON.stringify(normalRegressionTest(regressionTestOf(a))) === JSON.stringify(next);
+    if (a.level === level && same) return a;
     const { regression: _old, ...rest } = a;
-    return { ...rest, level, ...(origin ? { regression: { origin: true } } : {}) };
+    // The usual line (no origin, degree 1, Y as it is) is not written.
+    return { ...rest, level, ...(next.origin || next.degree !== undefined || next.power !== undefined ? { regression: next } : {}) };
   });
 
 /** The settings of the area under the curve, from its settings window: the baseline and the confidence level in one step. The same settings again make no undo step, except the first time. */
@@ -1288,7 +1293,7 @@ export const setLayoutPanel = (id: Id, slot: number, chartId: Id | null): Comman
 export const setLayoutResult = (id: Id, slot: number, resultId: Id, analysisId: Id, part: ResultPart, title: string): Command => (p) =>
   mapLayout(p, id, (l) => {
     const analysis = (p.analyses ?? []).find((a) => a.id === analysisId);
-    if (!analysis || !hasResultTexts(analysis.kind) || (part === 'plot' && analysis.kind !== 'twogroup' && analysis.kind !== 'multigroup' && analysis.kind !== 'onesample') || slot < 0 || slot >= l.panels.length || (l.results ?? []).some((r) => r.id === resultId)) return l;
+    if (!analysis || !hasResultTexts(analysis.kind) || (part === 'plot' && analysis.kind !== 'twogroup' && analysis.kind !== 'multigroup' && analysis.kind !== 'onesample') || (part === 'residualPlots' && !RESIDUAL_PLOT_KINDS.includes(analysis.kind)) || slot < 0 || slot >= l.panels.length || (l.results ?? []).some((r) => r.id === resultId)) return l;
     const panels = [...l.panels];
     panels[slot] = resultId;
     return pruneResults({ ...l, panels, results: [...(l.results ?? []), { id: resultId, analysisId, part, title: title.slice(0, 200), fontSizePt: RESULT_PT_DEFAULT }] });

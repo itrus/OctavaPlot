@@ -31,10 +31,14 @@ describe('calendar arithmetic', () => {
   });
 
   it('is its own inverse over every day of the stored range', () => {
+    // About 215 000 days: compared here and asserted once (one expect per day took seconds), with the first days that fail if any do.
+    const wrong: Array<{ d: number; back: number }> = [];
     for (let d = MIN_DAY; d <= MAX_DAY; d += 17) {
       const { year, month, day } = civilFromDays(d);
-      expect(daysFromCivil(year, month, day)).toBe(d);
+      const back = daysFromCivil(year, month, day);
+      if (back !== d && wrong.length < 5) wrong.push({ d, back });
     }
+    expect(wrong).toEqual([]);
     expect(civilFromDays(11016)).toEqual({ year: 2000, month: 2, day: 29 });
     expect(civilFromDays(MAX_DAY)).toEqual({ year: 9999, month: 12, day: 31 });
   });

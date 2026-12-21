@@ -74,11 +74,18 @@ function sampleXs(lo: number, hi: number, log: boolean): number[] {
   });
 }
 
+/** x lies in the range of the data (to rounding). */
+const within = (x: number, [lo, hi]: [number, number]): boolean => {
+  const tolerance = 1e-9 * Math.max(1, Math.abs(hi - lo));
+  return x >= lo - tolerance && x <= hi + tolerance;
+};
+
 /** The Y values the line takes over the range of the data, so the axis can be made to hold it. */
 export function curveYValues(run: FitRun): number[] {
   const { result, xRange } = run;
   if (!result || !xRange) return [];
-  if (run.shape === 'curve' && result.curve) return result.curve.fit.filter(Number.isFinite);
+  // A curve over the data only: the grid of a polynomial runs half the range of the data beyond each end, which the axis need not hold.
+  if (run.shape === 'curve' && result.curve) return result.curve.fit.filter((y, i) => Number.isFinite(y) && within(result.curve?.x[i] ?? NaN, xRange));
   return xRange.map((x) => lineAt(result, x)).filter(Number.isFinite);
 }
 
@@ -112,7 +119,6 @@ export function drawFit(run: FitRun, fit: FitSettings, m: Mappers): FittedCurve 
   // The band is drawn from the grid R calculated it on (the data and half of its range beyond each end); it stops where the grid does.
   const lower = fit.band === 'prediction' ? curve.predLower : curve.confLower;
   const upper = fit.band === 'prediction' ? curve.predUpper : curve.confUpper;
-  const tolerance = 1e-9 * Math.max(1, Math.abs(curve.to - curve.from));
   let bandPath = '';
   let band: Array<{ px: number; up: number; down: number }> = [];
   const flush = () => {
@@ -124,7 +130,7 @@ export function drawFit(run: FitRun, fit: FitSettings, m: Mappers): FittedCurve 
   };
   if (fit.band !== 'none') {
     curve.x.forEach((x, i) => {
-      const inRange = fit.extend ? onAxis(m.xAxis, x) : x >= xRange[0] - tolerance && x <= xRange[1] + tolerance;
+      const inRange = fit.extend ? onAxis(m.xAxis, x) : within(x, xRange);
       const [up, down] = [upper[i], lower[i]];
       const px = m.xScale(x);
       // A band end with no position (below 0 on a log axis, a break of the axis) ends the band there rather than bending it.
@@ -136,8 +142,9 @@ export function drawFit(run: FitRun, fit: FitSettings, m: Mappers): FittedCurve 
     });
     flush();
   }
-  // A curve is drawn through the points R evaluated it at (no coefficients are used here: the model is R's).
-  const points = isCurve ? curve.x.map((x, i) => ({ x, y: curve.fit[i] })).filter((q) => onAxis(m.xAxis, q.x)) : xs.map((x) => ({ x, y: lineAt(result, x) }));
+  // A curve is drawn through the points R evaluated it at (no coefficients are used here: the model is R's), over the data unless it is extended (as far as
+  // R's grid goes: half the range of the data beyond each end for a polynomial, the data alone for a nonlinear curve).
+  const points = isCurve ? curve.x.map((x, i) => ({ x, y: curve.fit[i] })).filter((q) => onAxis(m.xAxis, q.x) && (fit.extend || within(q.x, xRange))) : xs.map((x) => ({ x, y: lineAt(result, x) }));
   const seq: Array<{ x: number; y: number } | null> = points.map(({ x, y }) => {
     return onAxis(m.yAxis, y) && placed(m.xScale(x)) && placed(m.yScale(y)) ? { x, y } : null;
   });

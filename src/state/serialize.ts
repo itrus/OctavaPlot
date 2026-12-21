@@ -22,6 +22,7 @@ import { isObj, type Obj } from '../util/isObj';
 import { highlightOf } from '../model/project/highlight';
 import { FILE_FORMAT, FILE_VERSION, migrateRead, migrateShape, upgradeToCurrent } from './migrate';
 import { DEFAULT_ONE_SAMPLE_TEST } from '../model/inference/oneSample';
+import { MAX_POLYNOMIAL_DEGREE, normalRegressionTest, Y_POWERS } from '../model/inference/regression';
 import { DEFAULT_TWO_GROUP_TEST } from '../model/inference/twoGroup';
 import { DEFAULT_MULTI_GROUP_TEST, MULTI_GROUP_INFO } from '../model/inference/multiGroup';
 import { DEFAULT_CORRELATION_TEST } from '../model/inference/correlation';
@@ -225,21 +226,48 @@ function parseMultipleTest(raw: unknown, path: string, notes: string[]): Multipl
     return undefined;
   }
   const dependent = raw.dependent;
+  const origin = raw.origin === true;
+  if (raw.origin !== undefined && typeof raw.origin !== 'boolean') notes.push(`${path}.origin could not be read; the model has an intercept.`);
+  const w = raw.power;
+  let power = typeof w === 'number' && (w === 1 || Y_POWERS.includes(w)) ? w : 1;
+  if (w !== undefined && !(typeof w === 'number' && (w === 1 || Y_POWERS.includes(w)))) notes.push(`${path}.power could not be read (one of -2, -1, -0.5, 0, 0.5, 1 and 2); the variable is fitted as it is.`);
+  if (origin && power !== 1) {
+    notes.push(`${path}.power was left out: a power is not fitted through the origin.`);
+    power = 1;
+  }
+  const extra = { ...(origin ? { origin: true as const } : {}), ...(power !== 1 ? { power } : {}) };
   const p = raw.predictors;
-  if (p === undefined) return { dependent };
+  if (p === undefined) return { dependent, ...extra };
   const predictors = Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string' && x !== '' && x !== dependent) : [];
   if (!Array.isArray(p) || predictors.length === 0 || predictors.length !== p.length || new Set(predictors).size !== predictors.length) {
     notes.push(`${path}.predictors could not be read; every other variable is a predictor.`);
-    return { dependent };
+    return { dependent, ...extra };
   }
-  return { dependent, predictors };
+  return { dependent, predictors, ...extra };
 }
 
-/** The settings of a linear regression: only a line through the origin is written; anything else is the usual line, with a note when it was not a setting this version knows. */
+/**
+ * The settings of a linear regression: only the origin, a polynomial (`degree` 2 to 10) and a `power` of Y are written; anything else is the usual line,
+ * with a note when it was not a setting this version knows. A power with the origin is dropped, with a note: the server fits no power of Y through the origin.
+ */
 function parseRegressionTest(raw: unknown, path: string, notes: string[]): { regression?: RegressionTest } {
-  if (isObj(raw) && raw.origin === true) return { regression: { origin: true } };
-  if (!isObj(raw) || (raw.origin !== undefined && typeof raw.origin !== 'boolean')) notes.push(`${path} could not be read; the line has an intercept.`);
-  return {};
+  if (!isObj(raw) || (raw.origin !== undefined && typeof raw.origin !== 'boolean')) {
+    notes.push(`${path} could not be read; the line has an intercept.`);
+    return {};
+  }
+  const d = raw.degree;
+  const degree = typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= MAX_POLYNOMIAL_DEGREE ? d : undefined;
+  if (d !== undefined && degree === undefined) notes.push(`${path}.degree could not be read (a whole number from 1 to ${MAX_POLYNOMIAL_DEGREE}); the line is straight.`);
+  const w = raw.power;
+  let power = typeof w === 'number' && (w === 1 || Y_POWERS.includes(w)) ? w : undefined;
+  if (w !== undefined && power === undefined) notes.push(`${path}.power could not be read (one of -2, -1, -0.5, 0, 0.5, 1 and 2); Y is fitted as it is.`);
+  const origin = raw.origin === true;
+  if (origin && power !== undefined && power !== 1) {
+    notes.push(`${path}.power was left out: a power of Y is not fitted through the origin.`);
+    power = undefined;
+  }
+  const test = normalRegressionTest({ origin, ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}) });
+  return test.origin || test.degree !== undefined || test.power !== undefined ? { regression: test } : {};
 }
 
 /** The settings of the area under the curve; a baseline that is not a finite number is reset to 0, with a note. */

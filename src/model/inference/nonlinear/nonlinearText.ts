@@ -5,6 +5,9 @@ import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, 
 import type { NonlinearInput } from './nonlinear';
 import { NONLINEAR_INFO } from './nonlinear';
 import type { NonlinearReply, NonlinearResult } from './nonlinearReply';
+import { checkSheetRows, checksMethods, checksNotes, checksSentence, pointsSheets, xyPointName, type PointsTable } from '../diagnostics/diagnosticsText';
+import { residualPlotFits } from '../diagnostics/residualPlotData';
+import type { RegressionInput } from '../regression';
 
 /** The results of a nonlinear regression as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
 
@@ -47,6 +50,8 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
     rows.push(row(`d${i}`, d0.name, ok((g) => n(of(g)?.value, precision)), ok((g) => exact(of(g)?.value))));
     rows.push(row(`d${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g)?.interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g)?.interval) : '')), { indent: true }));
   });
+  const checks = checkSheetRows(cols, (c) => (c.result && c.result.unavailable === undefined ? c.result.diagnostics : undefined), precision);
+  if (checks.length > 0) rows.push(gap('g-checks'), ...checks);
   if (compared) {
     rows.push(gap('g-compare'));
     reply.comparison.forEach((c, i) => {
@@ -67,6 +72,7 @@ export function nonlinearNotes(g: NonlinearResult, labels: Labels, reply: Nonlin
   for (const f of g.fixed) out.push({ id: g.id, label, text: `${f.name} is fixed at ${fmt(f.value.value)}: ${f.reason}.` });
   for (const w of g.warnings) out.push({ id: g.id, label, text: `R: ${w.replace(/\s+/g, ' ')}.` });
   if (g.unavailable === undefined && g.df !== undefined && g.df < 3) out.push({ id: g.id, label, text: `Only ${g.df} degrees of freedom are left: the intervals are wide and the fit may not be reliable.` });
+  out.push(...checksNotes(g.id, label, g.diagnostics, g.unavailable === undefined));
   if (g === reply.results.find((x) => x.unavailable === undefined)) {
     for (const c of reply.comparison) if (c.unavailable) out.push({ id: 'comparison', label: 'Comparison', text: `${c.parameter}: no test, because ${c.unavailable}.` });
   }
@@ -74,7 +80,7 @@ export function nonlinearNotes(g: NonlinearResult, labels: Labels, reply: Nonlin
 }
 
 /** The Interpretation: a paragraph for each series, the comparison, then the methods. */
-export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, heading: string, input: Pick<NonlinearInput, 'xLabel' | 'pooled'>, precision = PRECISION_DEFAULT): Interpretation {
+export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, heading: string, input: Pick<NonlinearInput, 'xLabel' | 'pooled'> & Partial<Pick<NonlinearInput, 'series'>>, precision = PRECISION_DEFAULT): Interpretation {
   const F = (v: number) => fmt(v, precision);
   const level = pct(reply.options.level);
   const info = NONLINEAR_INFO[reply.options.model];
@@ -103,5 +109,30 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
     ...(done >= 2 ? [r`With more than one series, the ${b('extra sum-of-squares F test')} compares, for each parameter, a fit that shares it among the series (the others kept separate) with the separate fits: F = ((SS shared - SS separate) / (df shared - df separate)) / (SS separate / df separate). A small P value says the parameter is not the same; the last test shares all of them (one curve for all).`] : []),
     r`The tests assume that the points are independent, that the scatter around the curve is roughly normal and has the same spread all along it, and that the curve describes the relation; the intervals of a nonlinear fit are approximate.`,
   ];
-  return buildInterpretation({ heading, items, tested: [], methods, software: reply.provenance, usesRstatix: false });
+  // The checks of each curve: a block after the results, and their methods, when R sent them (contract 38).
+  const checks = reply.results.flatMap((g) => {
+    if (g.unavailable !== undefined || !g.diagnostics) return [];
+    const s = input.series?.find((v) => v.id === g.id);
+    return [checksSentence(labels[g.id] ?? g.id, g.diagnostics, 'the curve', xyPointName(s?.x, s?.y, precision), precision)];
+  });
+  if (checks.length > 0) methods.push(...checksMethods('x', 'nls', undefined, reply.results.some((g) => g.diagnostics?.outlier !== undefined)));
+  return buildInterpretation({ heading, items, after: checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [], tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
+}
+
+/** The Residuals tabs: for each curve a table of its points with their residuals and leverage (undefined when no result has checks). */
+export function nonlinearPointsSheets(reply: NonlinearReply, labels: Labels, series: RegressionInput['series'], precision = PRECISION_DEFAULT): PointsTable[] | undefined {
+  const fits = reply.results.flatMap((g) => {
+    if (g.unavailable !== undefined || !g.diagnostics) return [];
+    const s = series.find((v) => v.id === g.id);
+    return [{ label: labels[g.id] ?? g.id, d: g.diagnostics, x: s?.x, y: s?.y }];
+  });
+  return fits.length > 0 ? pointsSheets(fits, 'xy', precision) : undefined;
+}
+
+/** The plots of the residuals of each curve, against X. */
+export function nonlinearPlotFits(reply: NonlinearReply, labels: Labels, series: RegressionInput['series'], precision = PRECISION_DEFAULT) {
+  return residualPlotFits(reply.results.filter((g) => g.unavailable === undefined).map((g) => {
+    const s = series.find((v) => v.id === g.id);
+    return { id: g.id, label: labels[g.id] ?? g.id, d: g.diagnostics, name: xyPointName(s?.x, s?.y, precision), x: s?.x };
+  }));
 }

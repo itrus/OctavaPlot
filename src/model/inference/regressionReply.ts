@@ -1,5 +1,6 @@
 import { isObj, type Obj } from '../../util/isObj';
 import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from './rReply';
+import { readDiagnostics, type FitDiagnostics } from './diagnostics/diagnosticsReply';
 
 /** Reading the reply of R to a linear regression (protocol 1, procedure "lm", scripts/plumber2.R), on the readers of rReply.ts. */
 
@@ -47,6 +48,8 @@ export interface LmResult {
   adjustedRSquared?: RNum;
   sigma?: RNum;
   curve?: LmCurve;
+  /** The checks of the fit (contract 36); absent in a result kept from before. */
+  diagnostics?: FitDiagnostics;
   unavailable?: string;
   unavailableCode?: 'too_few_points' | 'constant_x' | 'error';
   warnings: string[];
@@ -104,6 +107,8 @@ function readResult(g: unknown, i: number): LmResult {
   if (g.adjustedRSquared !== undefined) out.adjustedRSquared = readNum(g.adjustedRSquared, `${at}.adjustedRSquared`);
   if (g.sigma !== undefined) out.sigma = readNum(g.sigma, `${at}.sigma`);
   if (isObj(g.curve)) out.curve = readCurve(g.curve, `${at}.curve`);
+  const diagnostics = readDiagnostics(g.diagnostics, `${at}.diagnostics`);
+  if (diagnostics) out.diagnostics = diagnostics;
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   const code = (['too_few_points', 'constant_x', 'error'] as const).find((c) => c === g.unavailableCode);
   if (code) out.unavailableCode = code;
@@ -112,5 +117,5 @@ function readResult(g: unknown, i: number): LmResult {
 
 /** The reply as typed values, or what about its shape this version cannot read. */
 export const readRegressionReply = (reply: unknown) =>
-  readTestReply(reply, ['lm'] as const, (o): { level: number; origin?: true } => ({ level: need(num(o.level), 'options.level'), ...(o.origin === true ? { origin: true as const } : {}) }), readResult);
+  readTestReply(reply, ['lm'] as const, (o): { level: number; origin?: true; degree?: number; power?: number } => ({ level: need(num(o.level), 'options.level'), ...(o.origin === true ? { origin: true as const } : {}), ...(typeof o.degree === 'number' && o.degree > 1 ? { degree: o.degree } : {}), ...(typeof o.power === 'number' && o.power !== 1 ? { power: o.power } : {}) }), readResult);
 export type RegressionReply = Extract<ReturnType<typeof readRegressionReply>, { ok: true }>['reply'];

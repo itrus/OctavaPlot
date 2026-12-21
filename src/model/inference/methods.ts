@@ -82,7 +82,7 @@ function citedDate(time: string | undefined): { year: string; cited: string } {
  * The sentence that says what the analyses were performed with, with its numbered citations, and the references it cites:
  * R first and then, when the analysis used it, the rstatix package.
  */
-function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = false, usesMixed = false): { sentence: string; references: string[] } {
+function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = false, usesMixed = false, usesLmtest = false): { sentence: string; references: string[] } {
   const { year, cited } = citedDate(sw.time);
   const when = year ? `${year}${cited ? ` [cited ${cited}]` : ''}` : '';
   const references: string[] = [];
@@ -114,6 +114,11 @@ function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = fals
     references.push('Halekoh U, Højsgaard S. A Kenward-Roger approximation and parametric bootstrap methods for tests in linear mixed models: the R package pbkrtest. J Stat Softw. 2014;59(9):1-32. doi:10.18637/jss.v059.i09');
     parts.push(`the pbkrtest package version ${pbkrtest} [${references.length}]`);
   }
+  const lmtest = sw.packages.lmtest;
+  if (usesLmtest && lmtest && lmtest !== 'not installed') {
+    references.push('Zeileis A, Hothorn T. Diagnostic checking in regression relationships. R News. 2002;2(3):7-10. Available from: https://CRAN.R-project.org/doc/Rnews/');
+    parts.push(`the lmtest package version ${lmtest} [${references.length}]`);
+  }
   return { sentence: `Analyses were performed through OctavaPlot using ${parts.join(' and ')}.`, references };
 }
 
@@ -137,8 +142,10 @@ export function buildInterpretation(p: {
   usesSurvival?: boolean;
   /** The analysis used the lme4 and pbkrtest packages (the mixed-effects model). */
   usesMixed?: boolean;
+  /** The analysis used the lmtest package (the Durbin-Watson test of the checks of a linear fit). */
+  usesLmtest?: boolean;
 }): Interpretation {
-  const software = softwareMethods(p.software, p.usesRstatix, p.usesSurvival, p.usesMixed);
+  const software = softwareMethods(p.software, p.usesRstatix, p.usesSurvival, p.usesMixed, p.usesLmtest);
   const methods = [...p.methods, ...normalityMethods(p.tested).map((s): Rich => [s]), [software.sentence]];
   return {
     results: [...(p.before ?? []), { heading: p.heading, items: p.items }, ...(p.after ?? [])].map((block) => ({ heading: [b(block.heading)], items: block.items })),

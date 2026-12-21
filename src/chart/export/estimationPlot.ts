@@ -1,4 +1,4 @@
-import { DEFAULT_PALETTE_ID, paletteById } from '../../model/graph/palettes';
+import { AXIS_W, escape, f, FONT, GRID, INK, labelPx, niceTicks, PLOT_COLORS as COLORS, TICK, TICK_PX, tickText, TITLE_PX, type PlotPicture } from './plotParts';
 import type { EstimationData, EstimationResult } from '../../model/inference/estimation/estimationReply';
 
 /**
@@ -11,15 +11,6 @@ import type { EstimationData, EstimationResult } from '../../model/inference/est
 
 export type PlotGroup = EstimationData['groups'][number];
 
-/**
- * The look of the graphs at their defaults (model/defaults.ts), scaled to this picture: the colours of the default palette in the order of
- * the groups, Arial, bold tick labels and axis titles, black axes with outward ticks, black error bars with caps, a thin grey dashed
- * reference line.
- */
-const COLORS = paletteById(DEFAULT_PALETTE_ID)?.colors ?? ['#3B4992', '#EE0000', '#008B45', '#631879', '#008280'];
-const INK = '#000000';
-const GRID = '#808080';
-
 /** The width of a group's place, and the width the whole drawing keeps to however many groups there are (the places shrink to fit it). */
 const MAX_SLOT = 170;
 const MIN_SLOT = 46;
@@ -28,35 +19,34 @@ const RIGHT = 24;
 const TOP = 30;
 const PANEL_HEIGHT = 380;
 const LABELS_HEIGHT = 104;
-const AXIS_W = 3;
-const TICK = 8;
-const TICK_PX = 17;
-const TITLE_PX = 19;
-const FONT = 'font-family="Arial, Helvetica, sans-serif"';
+/** The legends: a key (LEGEND_KEY px with its gap), then the text, in lines of at most the room under the panel (at least LEGEND_TEXT_MIN, the drawing widens for it). */
+const LEGEND_KEY = 52;
+const LEGEND_ROW = 22;
+const LEGEND_LINE = 18;
+const LEGEND_TEXT_MIN = 230;
+const LEGEND_GAP = 24;
+const LEGEND_PX = TICK_PX - 2;
 
-const escape = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const f = (v: number): string => (Math.round(v * 100) / 100).toString();
+/** The width of a text in the legend's font, estimated (Arial averages about half an em a character). */
+const textPx = (t: string): number => t.length * LEGEND_PX * 0.52;
 
-/** "Nice" tick values covering [lo, hi]: steps of 1, 2 or 5 times a power of ten, about `count` of them. */
-function niceTicks(lo: number, hi: number, count = 5): { ticks: number[]; lo: number; hi: number } {
-  if (!(hi > lo)) {
-    const pad = Math.abs(lo) > 0 ? Math.abs(lo) * 0.5 : 1;
-    return niceTicks(lo - pad, hi + pad, count);
+/** A text broken at spaces into lines no wider than max px (a word longer than that keeps its own line). */
+function wrap(t: string, max: number): string[] {
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of t.split(' ')) {
+    const next = cur === '' ? w : cur + ' ' + w;
+    if (cur !== '' && textPx(next) > max) {
+      lines.push(cur);
+      cur = w;
+    } else cur = next;
   }
-  const raw = (hi - lo) / count;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
-  const start = Math.floor(lo / step) * step;
-  const end = Math.ceil(hi / step) * step;
-  const ticks: number[] = [];
-  for (let v = start; v <= end + step * 1e-9; v += step) ticks.push(Math.abs(v) < step * 1e-9 ? 0 : Math.round(v / step) * step);
-  return { ticks, lo: start, hi: end };
+  if (cur !== '') lines.push(cur);
+  return lines;
 }
 
-const tickText = (v: number, step: number): string => {
-  const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  return v.toFixed(Math.min(digits, 8));
-};
+/** The height of a row of a legend: one line of text, or more when it wraps. */
+const rowHeight = (lines: number): number => Math.max(LEGEND_ROW, lines * LEGEND_LINE + 4);
 
 /** A deterministic spread of the points of a group across the width of its slot, so that the file is the same every time. */
 function jitter(values: number[], halfWidth: number): number[] {
@@ -73,20 +63,11 @@ const sd = (v: number[]): number => {
   return Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1));
 };
 
-export interface EstimationPlot {
-  /** The whole picture, for a file and the screen. */
-  svg: string;
-  /** Its elements without the outer svg, to place on a page (in a box of `width` × `height`). */
-  body: string;
-  width: number;
-  height: number;
-}
-
 /**
  * The drawing, or null when there is nothing to draw (no group has values). The control is the first group, unless `reference` is given
  * (a one-sample test: the test value): then every group is compared with it and zero of the difference scale is the test value.
  */
-export function estimationPlot(groups: readonly PlotGroup[], results: readonly EstimationResult[], title = '', reference?: number, ranked?: 'pooled' | 'signed'): EstimationPlot | null {
+export function estimationPlot(groups: readonly PlotGroup[], results: readonly EstimationResult[], title = '', reference?: number, ranked?: 'pooled' | 'signed'): PlotPicture | null {
   const used = groups.filter((g) => g.values.length > 0);
   const compared = reference === undefined ? groups.slice(1) : groups;
   if (used.length === 0 || compared.length === 0 || (reference === undefined && groups.length < 2)) return null;
@@ -110,7 +91,6 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
   const diffStep = diffScale.ticks.length > 1 ? diffScale.ticks[1] - diffScale.ticks[0] : 1;
 
   // The room an axis needs on its left: the tick labels, then its title close to them.
-  const labelPx = (ticks: number[], step: number) => Math.max(...ticks.map((t) => [...tickText(t, step)].reduce((w, c) => w + (/[0-9]/.test(c) ? 0.58 : c === '-' ? 0.36 : 0.3), 0)), 1) * TICK_PX;
   const padLeft = 12 + TITLE_PX + 6 + labelPx(scale.ticks, valueStep) + 6 + TICK;
   const padMid = 14 + TITLE_PX + 6 + labelPx(diffTicks, diffStep) + 6 + TICK;
   const slots = groups.length + 0.7 * compared.length;
@@ -121,10 +101,26 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
   const slotR = slot * 0.7;
   const rightW = slotR * compared.length;
   const rightX0 = LEFT + leftW + padMid;
-  const width = rightX0 + rightW + RIGHT;
-  const LEGEND_ROW = 22;
+  // Two legends, each under its own panel: what the marks of the values are, and what the marks of the differences are.
+  const level = Number(((done[0]?.difference?.level ?? 0.95) * 100).toPrecision(12));
+  const leftTexts = [
+    groups.length === 1 ? (ranked === undefined ? 'Values' : ranked === 'signed' ? 'Signed ranks of the values' : 'Ranks of the values') : ranked === undefined ? 'Values of each group (one colour per group)' : 'Ranks of the values of each group (one colour per group)',
+    'Mean ± SD (the gap is the mean)',
+    reference === undefined ? 'Mean of the control' : 'Test value',
+  ];
+  const rightTexts = [
+    `${ranked === undefined ? 'Difference of means' : 'Difference of mean ranks'} with its ${level}% bootstrap interval (BCa)`,
+    'Distribution of the difference over the bootstrap resamples',
+    reference === undefined ? 'Zero: the mean of the control' : 'Zero: the test value',
+  ];
+  const lx = LEFT - TICK;
+  const rx = Math.max(rightX0 - TICK, lx + LEGEND_KEY + LEGEND_TEXT_MIN + LEGEND_GAP);
+  const leftLines = leftTexts.map((t) => wrap(t, rx - LEGEND_GAP - lx - LEGEND_KEY));
+  const width = Math.max(rightX0 + rightW + RIGHT, rx + LEGEND_KEY + LEGEND_TEXT_MIN + RIGHT);
+  const rightLines = rightTexts.map((t) => wrap(t, width - RIGHT - rx - LEGEND_KEY));
+  const legendHeight = (rows: string[][]) => rows.reduce((h, l) => h + rowHeight(l.length), 0);
   const legendTop = y0 + PANEL_HEIGHT + LABELS_HEIGHT;
-  const height = legendTop + 8 + 5 * LEGEND_ROW + 10;
+  const height = legendTop + 8 + Math.max(legendHeight(leftLines), legendHeight(rightLines)) + 10;
   const cxLeft = (i: number) => LEFT + slot * (i + 0.5);
   const cxRight = (j: number) => rightX0 + slotR * (j + 0.5);
 
@@ -206,29 +202,57 @@ export function estimationPlot(groups: readonly PlotGroup[], results: readonly E
   groups.forEach((g, i) => label(cxLeft(i), g.label, [...(i === 0 && reference === undefined ? ['control'] : []), `n = ${g.values.length}`]));
   compared.forEach((g, j) => label(cxRight(j), g.label, reference === undefined ? ['minus', 'control'] : ['minus', 'test', 'value']));
 
-  // The legend, under the labels: what each mark is.
-  const level = Number(((done[0]?.difference?.level ?? 0.95) * 100).toPrecision(12));
-  const ly = (k: number) => legendTop + 8 + k * LEGEND_ROW + LEGEND_ROW / 2;
-  const lx = LEFT - TICK;
-  const lt = (k: number, t: string) => out.push(`<text x="${f(lx + 52)}" y="${f(ly(k) + 5)}" font-size="${TICK_PX - 2}" fill="${INK}">${escape(t)}</text>`);
+  // The legends, under the labels: under each panel what its marks are.
   const dot = (cx: number, cy: number, r: number, color: string, sw: number) => out.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${r}" fill="${color}" stroke="${INK}" stroke-width="${sw}"/>`);
-  dot(lx + 10, ly(0), 5.5, COLORS[0], 1.5);
-  dot(lx + 28, ly(0), 5.5, COLORS[1 % COLORS.length], 1.5);
-  lt(0, ranked === undefined ? 'Values of each group (one colour per group)' : 'Ranks of the values of each group (one colour per group)');
-  line(lx + 19, ly(1) - 9, lx + 19, ly(1) - 2, AXIS_W);
-  line(lx + 19, ly(1) + 2, lx + 19, ly(1) + 9, AXIS_W);
-  cap(lx + 19, ly(1) - 9);
-  cap(lx + 19, ly(1) + 9);
-  lt(1, 'Mean ± SD (the gap is the mean)');
-  out.push(`<line x1="${f(lx + 4)}" y1="${f(ly(2))}" x2="${f(lx + 36)}" y2="${f(ly(2))}" stroke="${GRID}" stroke-width="1.5" stroke-dasharray="6 4"/>`);
-  lt(2, reference === undefined ? 'Mean of the control (zero of the difference scale)' : 'Test value (zero of the difference scale)');
-  line(lx + 19, ly(3) - 9, lx + 19, ly(3) + 9, AXIS_W);
-  cap(lx + 19, ly(3) - 9);
-  cap(lx + 19, ly(3) + 9);
-  dot(lx + 19, ly(3), 7, COLORS[0], 2);
-  lt(3, `${ranked === undefined ? 'Difference of means' : 'Difference of mean ranks'} with its ${level}% bootstrap interval (BCa)`);
-  out.push(`<path d="M${f(lx + 12)},${f(ly(4) - 9)} Q${f(lx + 36)},${f(ly(4))} ${f(lx + 12)},${f(ly(4) + 9)} Z" fill="${COLORS[0]}" fill-opacity="0.45" stroke="${COLORS[0]}" stroke-width="2"/>`);
-  lt(4, 'Distribution of the difference over the bootstrap resamples');
+  const dashed = (x: number, cy: number) => out.push(`<line x1="${f(x + 4)}" y1="${f(cy)}" x2="${f(x + 36)}" y2="${f(cy)}" stroke="${GRID}" stroke-width="1.5" stroke-dasharray="6 4"/>`);
+  /** A legend at x: each row its key, drawn about the middle of the row, and its text in lines beside it. */
+  const legend = (x: number, rows: Array<{ lines: string[]; key: (cy: number) => void }>) => {
+    let top = legendTop + 8;
+    for (const row of rows) {
+      const h = rowHeight(row.lines.length);
+      const cy = top + h / 2;
+      row.key(cy);
+      row.lines.forEach((t, k) => out.push(`<text x="${f(x + LEGEND_KEY)}" y="${f(cy - ((row.lines.length - 1) * LEGEND_LINE) / 2 + k * LEGEND_LINE + 5)}" font-size="${LEGEND_PX}" fill="${INK}">${escape(t)}</text>`));
+      top += h;
+    }
+  };
+  // The keys take the colours of the plot: a dot for each of the first two groups (one for a single group), the difference in the colour of the first compared.
+  const diffColor = COLORS[Math.max(0, groups.indexOf(compared[0])) % COLORS.length];
+  legend(lx, [
+    {
+      lines: leftLines[0],
+      key: (cy) => {
+        if (groups.length === 1) dot(lx + 19, cy, 5.5, COLORS[0], 1.5);
+        else {
+          dot(lx + 10, cy, 5.5, COLORS[0], 1.5);
+          dot(lx + 28, cy, 5.5, COLORS[1 % COLORS.length], 1.5);
+        }
+      },
+    },
+    {
+      lines: leftLines[1],
+      key: (cy) => {
+        line(lx + 19, cy - 9, lx + 19, cy - 2, AXIS_W);
+        line(lx + 19, cy + 2, lx + 19, cy + 9, AXIS_W);
+        cap(lx + 19, cy - 9);
+        cap(lx + 19, cy + 9);
+      },
+    },
+    { lines: leftLines[2], key: (cy) => dashed(lx, cy) },
+  ]);
+  legend(rx, [
+    {
+      lines: rightLines[0],
+      key: (cy) => {
+        line(rx + 19, cy - 9, rx + 19, cy + 9, AXIS_W);
+        cap(rx + 19, cy - 9);
+        cap(rx + 19, cy + 9);
+        dot(rx + 19, cy, 7, diffColor, 2);
+      },
+    },
+    { lines: rightLines[1], key: (cy) => out.push(`<path d="M${f(rx + 12)},${f(cy - 9)} Q${f(rx + 36)},${f(cy)} ${f(rx + 12)},${f(cy + 9)} Z" fill="${diffColor}" fill-opacity="0.45" stroke="${diffColor}" stroke-width="2"/>`) },
+    { lines: rightLines[2], key: (cy) => dashed(rx, cy) },
+  ]);
   out.push('</g>');
   const body = out.join('\n');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Estimation plot">\n${body}\n</svg>`;

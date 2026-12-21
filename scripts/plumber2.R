@@ -200,7 +200,26 @@ PROTOCOL <- 1L
 # mean and scaled by its SD before the powers are taken (z = (x - mean) / SD, lm(y ~ poly(z, degree, raw = TRUE))), because the powers of an x far from 0 are nearly collinear and lm would drop one
 # (NIST Filip, degree 10); the coefficients and their covariance are then converted back to the powers of x (Intercept, x, x^2, ...), with t tests and t intervals on n - degree - 1 df. The analysis of
 # variance has one row for the polynomial (degree df) and the residuals. At least degree + 2 points and degree + 1 different x values (too_few_points). The reply echoes options.degree only above 1.
-CONTRACT_VERSION <- 35L
+# 36 (20 Dec 2026): the checks of a linear fit (lm, with or without the origin or a polynomial, and multiple_lm): each result has `diagnostics`: for each point (`points`, columns in the order
+# of the values sent, by `position` from 0; above 1000 points only the influential ones, allPoints false) the fitted value, the residual, the standardised and studentised residuals, the leverage,
+# Cook's distance, DFFITS, the covariance ratio, the DFBETAS of each coefficient and the measures that flag it (the rules of stats::influence.measures), the number of influential points, and the
+# tests of the residuals: Shapiro-Wilk, Breusch-Pagan (Koenker), Durbin-Watson (lmtest::dwtest, two-sided), the runs test of the signs (exact, too few runs), the lack-of-fit F test against the
+# pure error of points with the same x, and the Bonferroni test of the largest studentised residual. The residuals are taken in the order of x (`order` "x"), or of the rows for a multiple regression ("rows").
+# 37 (20 Dec 2026): the plots of the residuals: each point of `diagnostics` has normalQuantile (its normal quantile among the standardised residuals, as qqnorm), `scatter` is false for a fit
+# through every point, and above 1000 points (up to 5000) `plot` has the fitted value, the standardised residual and the normal quantile of every point.
+# 38 (20 Dec 2026): the checks of a nonlinear fit: each result of "nonlinear" has `diagnostics` (fit "nls") with the points (fitted value, residual, the residual standardised
+# by the leverage of the tangent plane, that leverage, the normal quantile, the flag of high leverage) and Shapiro-Wilk, Breusch-Pagan on the fitted value, Durbin-Watson (the P value on
+# the tangent plane), the runs test and the lack of fit, in the order of x. No studentised residuals, Cook's distance, DFFITS, DFBETAS, covariance ratio or outlier test.
+# `plot` (linear and nonlinear fits) also has the position of each point, which is not its index when points were left out.
+# 39 (21 Dec 2026): the checks of a linear fit (lm and multiple_lm) have `boxCox`: the power λ of Y with the highest profile likelihood (Box and Cox 1964), its likelihood-ratio interval at
+# the level of the analysis, the likelihood-ratio tests of λ = 1 (Y as it is) and λ = 0 (log Y), and the suggested power of the usual ladder; or why there is none (some Y at or below 0,
+# a line through the origin, a fit with no scatter). Not for a nonlinear fit.
+# 40 (21 Dec 2026): the Box-Cox power has `profile` (the log-likelihood around the interval, for a plot), and a line through the origin has none. The checks of
+# a nonlinear fit have the influence measures of the tangent plane (studentised residual, Cook's distance, DFFITS; points flagged by them and the leverage)
+# and the Bonferroni test of the largest studentised residual; nls converges on data it fits almost exactly (scaleOffset). The polynomial may go through the
+# origin (options.origin with options.degree: x scaled, not centred), the multiple regression may go through the origin (options.origin), and the linear and
+# multiple regressions may fit a power of Y (options.power: -2, -1, -0.5, 0 = log, 0.5 or 2; every Y above 0).
+CONTRACT_VERSION <- 40L
 LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon", "paired_sign_test")
@@ -263,6 +282,8 @@ has_rstatix <- requireNamespace("rstatix", quietly = TRUE)
 has_survival <- requireNamespace("survival", quietly = TRUE)
 # The mixed-effects model of repeated measures: lme4 fits it (REML), pbkrtest gives the Kenward-Roger F test and covariance.
 has_mixed <- requireNamespace("lme4", quietly = TRUE) && requireNamespace("pbkrtest", quietly = TRUE)
+# The Durbin-Watson test of the checks of a linear fit (its exact p-value, by the algorithm of Pan).
+has_lmtest <- requireNamespace("lmtest", quietly = TRUE)
 LOGRANK_WEIGHTS <- c("logrank", "peto", "gehan", "trend")
 # The adjustments of the p-values for several tests at once (stats::p.adjust): the name in a request, and what it controls.
 ADJUST_METHODS <- c(none = "none", holm = "holm", bonferroni = "bonferroni", hochberg = "hochberg", hommel = "hommel", bh = "BH")
@@ -1768,11 +1789,323 @@ correlation_series <- function(id, x, y, method, sides, level) {
   c(base, out)
 }
 
+# ---- Checks of a linear fit (contract 36): the linear regression (the line, through the origin, the polynomial) and the multiple regression send `diagnostics`.
+# Each point: the fitted value, the residual, the standardised and studentised residuals, the leverage, Cook's distance, DFFITS, the covariance ratio and the DFBETAS of
+# each coefficient (stats::influence.measures), and the measures that flag it as influential by the rules of stats::influence.measures (|DFBETAS| > 1, |DFFITS| > 3 sqrt(k / (n - k)),
+# |1 - covariance ratio| > 3k / (n - k), Cook's distance above the median of F(k, n - k), leverage above 3k / n; k coefficients, n points). Then the tests of the residuals: Shapiro-Wilk
+# (normality), the studentised Breusch-Pagan test of Koenker (constant variance: n R squared of the squared residuals regressed on the predictors with an intercept, chi-squared on
+# the number of predictors), the Durbin-Watson test (lmtest::dwtest, two-sided; the residuals in the order of x, or of the rows for a multiple regression), the runs test of the signs
+# in the same order (too few runs: the exact probability of so few, Swed and Eisenhart 1943; zero residuals left out), the lack-of-fit F test against the means of the points that share
+# their x (pure error; only when some x is repeated and there are more distinct x than coefficients), and the Bonferroni test of the largest studentised residual (t on n - k - 1 df,
+# its p times n, at most 1). A fit that goes through every point (residuals within 1e-12 of the largest |y|) has no scatter: its tests are not calculated and
+# only the leverage flags its points. Above DIAGNOSTIC_POINTS points only the influential points are sent (allPoints false): about 200 bytes a point, and the reply is kept in the file.
+# Contract 37: the plots of the residuals. Each point has `normalQuantile`, the quantile of the normal distribution at its place among the standardised residuals
+# (stats::qqnorm: qnorm(ppoints(n)) in the order of the standardised residuals; NA for a point whose standardised residual is not a number). Above DIAGNOSTIC_POINTS
+# points and up to PLOT_POINTS, `plot` has the fitted value, the standardised residual and the normal quantile of every point, in the order sent, for the plots
+# (about 60 bytes a point); above PLOT_POINTS there is no plot. `scatter` is false for a fit that goes through every point (nothing to plot).
+DIAGNOSTIC_POINTS <- 1000L
+PLOT_POINTS <- 5000L
+
+# The runs of the signs of e, in its order: too few runs means long stretches above or below the fit.
+runs_of <- function(e) {
+  s <- sign(e)
+  s <- s[s != 0]
+  a <- sum(s > 0); b <- sum(s < 0); n <- a + b
+  if (a == 0L || b == 0L) return(list(unavailable = "every residual that is not 0 has the same sign", above = a, below = b))
+  runs <- 1L + sum(s[-1] != s[-n])
+  lt <- lchoose(n, a)
+  prob <- function(r) {
+    k <- r %/% 2
+    if (r %% 2 == 0) 2 * exp(lchoose(a - 1, k - 1) + lchoose(b - 1, k - 1) - lt)
+    else exp(lchoose(a - 1, k - 1) + lchoose(b - 1, k) - lt) + exp(lchoose(a - 1, k) + lchoose(b - 1, k - 1) - lt)
+  }
+  list(runs = runs, expected = num(1 + 2 * a * b / n), above = a, below = b, p = num(min(1, sum(vapply(2:runs, prob, numeric(1))))))
+}
+
+# The quantile of the normal distribution at the place of each standardised residual among the finite ones (as qqnorm places them); none for a fit with no scatter.
+normal_quantiles <- function(rs, tiny) {
+  quantile <- rep(NA_real_, length(rs))
+  finite <- which(is.finite(rs))
+  if (!tiny && length(finite) > 0L) quantile[finite[order(rs[finite])]] <- stats::qnorm(stats::ppoints(length(finite)))
+  quantile
+}
+
+# The studentised Breusch-Pagan test of Koenker: n times the R squared of the squared residuals regressed on Z (with an intercept), chi-squared on the columns of Z.
+koenker_bp <- function(e, Z, test) {
+  aux <- stats::lm(e^2 ~ Z)
+  df <- aux$rank - 1L
+  stat <- length(e) * summary(aux)$r.squared
+  list(test = test, statistic = num(stat), df = df, p = num(stats::pchisq(stat, df, lower.tail = FALSE)))
+}
+
+# The tests of the residuals that a linear and a nonlinear fit share: their normality, the runs of their signs in the order `ord`, and the lack of fit
+# against the scatter among the points with the same `same` (`df_res` the residual degrees of freedom of the fit).
+residual_tests <- function(e, y, df_res, same, ord, tiny, no_scatter) {
+  n <- length(e)
+  lack <- (function() {
+    if (tiny) return(no_scatter)
+    g <- as.integer(factor(same))
+    ng <- max(g)
+    if (ng == n) return(list(unavailable = "no point repeats the predictors of another, so there is no pure error to compare with"))
+    sspe <- sum((y - stats::ave(y, g))^2)
+    dfpe <- n - ng
+    dflof <- df_res - dfpe
+    if (dflof < 1L) return(list(unavailable = "there are no more distinct x values than coefficients, so the shape of the fit cannot be tested"))
+    if (sspe <= 0) return(list(unavailable = "the replicates have no scatter (pure error 0)"))
+    sslof <- sum(e^2) - sspe
+    f <- (sslof / dflof) / (sspe / dfpe)
+    list(statistic = num(f), df1 = as.integer(dflof), df2 = as.integer(dfpe), lackOfFitSS = num(sslof), pureErrorSS = num(sspe), groups = ng, p = num(stats::pf(f, dflof, dfpe, lower.tail = FALSE)))
+  })()
+  list(lack = lack,
+       runs = if (tiny) no_scatter else runs_of(e[ord]),
+       normality = if (tiny) list(result = c(list(test = "Shapiro-Wilk (residuals)"), no_scatter), output = "") else shapiro_of(e, "Shapiro-Wilk (residuals)"))
+}
+
+shown <- function(v) if (is.null(v)) "NA" else if (is.list(v)) "NA" else format(v, digits = 6)
+test_line <- function(name, t, text) if (!is.null(t$unavailable)) sprintf("%s: not calculated (%s)", name, t$unavailable) else sprintf("%s: %s", name, text)
+
+# The printed lines of the tests that a linear and a nonlinear fit share.
+checks_lines <- function(checks, bp_name, dw_name, dw_kind) {
+  sw <- checks$normality; v <- checks$variance; dw <- checks$durbinWatson; runs <- checks$runs; lack <- checks$lackOfFit
+  c(test_line("Shapiro-Wilk of the residuals", sw, sprintf("W = %s, p = %s", shown(sw$W), shown(sw$p))),
+    test_line(bp_name, v, sprintf("BP = %s, df = %s, p = %s", shown(v$statistic), v$df, shown(v$p))),
+    test_line(dw_name, dw, sprintf("DW = %s, p = %s (%s)", shown(dw$statistic), shown(dw$p), dw_kind)),
+    test_line("Runs test of the signs", runs, sprintf("%s runs (%s expected), %s above and %s below, p = %s (too few runs)", runs$runs, shown(runs$expected), runs$above, runs$below, shown(runs$p))),
+    test_line("Lack of fit", lack, sprintf("F = %s on %s and %s df, p = %s (%s distinct x)", shown(lack$statistic), lack$df1, lack$df2, shown(lack$p), lack$groups)))
+}
+
+# ---- Box-Cox (contract 39): the power of Y that the linear fit (the line, the polynomial, the multiple regression; not through the origin) would fit best, by the profile likelihood of
+# Box and Cox (1964): for each power λ, z = (y^λ - 1) / λ (log y at λ = 0, computed as expm1(λ log y) / λ) is fitted with the same predictors (the QR of the fit), and the log-likelihood
+# is -n/2 log(RSS(λ) / n) + (λ - 1) Σ log y (the Jacobian of the power). The same as MASS::boxcox up to a constant, but maximised and not read off a grid: the best of a grid of λ from -5 to 5
+# by 0.05, then stats::optimize around it. The interval is where the log-likelihood is within qchisq(level, 1) / 2 of its maximum (the likelihood-ratio interval; uniroot), an end beyond
+# ±5 is NA. Two likelihood-ratio tests on 1 df: λ = 1 (Y as it is) and λ = 0 (log Y). `suggested`: 1 when it is in the interval, otherwise the power of the usual ladder (-2, -1, -0.5, 0,
+# 0.5, 1, 2) in the interval nearest the estimate; absent when none is. Every Y must be above 0. Since contract 40 `profile` has the log-likelihood less its
+# maximum on 81 values of λ around the interval (from its lower end less its width to its upper end plus its width, within ±5, at least ±0.5 about the estimate)
+# and `cut`, the level the interval is cut at (-qchisq(level, 1) / 2), for a plot; and a line through the origin has no `boxCox` (it was unavailable in 39).
+BOXCOX_RANGE <- 5
+BOXCOX_POWERS <- c(-2, -1, -0.5, 0, 0.5, 1, 2)
+box_cox <- function(m, level, tiny) {
+  if (tiny) return(list(unavailable = "the fit goes through every point, so there is no scatter to transform"))
+  y <- unname(stats::model.response(stats::model.frame(m)))
+  if (!all(is.finite(y) & y > 0)) return(list(unavailable = "a power of Y needs every Y above 0"))
+  n <- length(y); ly <- log(y); sl <- sum(ly)
+  ll <- function(la) {
+    z <- if (la == 0) ly else expm1(la * ly) / la
+    -n / 2 * log(sum(qr.resid(m$qr, z)^2) / n) + (la - 1) * sl
+  }
+  grid <- seq(-BOXCOX_RANGE, BOXCOX_RANGE, by = 0.05)
+  lls <- vapply(grid, ll, numeric(1))
+  if (!all(is.finite(lls))) return(list(unavailable = "some power of Y fits every point exactly, so the likelihood has no maximum"))
+  g <- which.max(lls)
+  if (g == 1L || g == length(grid)) return(list(unavailable = sprintf("the likelihood rises to the end of the range searched (λ from %d to %d), so no power of Y is found", -BOXCOX_RANGE, BOXCOX_RANGE)))
+  best <- stats::optimize(ll, c(grid[g - 1L], grid[g + 1L]), maximum = TRUE, tol = 1e-10)
+  lhat <- best$maximum; top <- best$objective
+  cut <- top - stats::qchisq(level, 1) / 2
+  end <- function(edge) {
+    if (ll(edge) >= cut) return(NA_real_)
+    stats::uniroot(function(la) ll(la) - cut, sort(c(edge, lhat)), tol = 1e-10)$root
+  }
+  lo <- end(-BOXCOX_RANGE); hi <- end(BOXCOX_RANGE)
+  lr <- function(la) {
+    s <- max(0, 2 * (top - ll(la)))
+    list(statistic = num(s), p = num(stats::pchisq(s, 1, lower.tail = FALSE)))
+  }
+  inside <- BOXCOX_POWERS[BOXCOX_POWERS >= (if (is.na(lo)) -Inf else lo) & BOXCOX_POWERS <= (if (is.na(hi)) Inf else hi)]
+  suggested <- if (1 %in% inside) 1 else if (length(inside) > 0L) inside[which.min(abs(inside - lhat))] else NULL
+  beyond <- sprintf("beyond the range searched (λ from %d to %d)", -BOXCOX_RANGE, BOXCOX_RANGE)
+  a <- if (is.na(lo)) -BOXCOX_RANGE else lo; b <- if (is.na(hi)) BOXCOX_RANGE else hi
+  from <- max(-BOXCOX_RANGE, min(a - (b - a), lhat - 0.5)); to <- min(BOXCOX_RANGE, max(b + (b - a), lhat + 0.5))
+  along <- seq(from, to, length.out = 81L)
+  profile <- list(lambda = lapply(along, num), logLik = lapply(vapply(along, ll, numeric(1)) - top, num), cut = num(cut - top))
+  c(list(lambda = num(lhat), interval = list(num(lo, beyond), num(hi, beyond)), level = level, none = lr(1), log = lr(0)),
+    if (is.null(suggested)) list() else list(suggested = suggested), list(profile = profile))
+}
+box_cox_line <- function(bc) {
+  if (is.null(bc)) return(NULL)
+  if (!is.null(bc$unavailable)) return(sprintf("Box-Cox power of Y: not calculated (%s)", bc$unavailable))
+  sprintf("Box-Cox power of Y: lambda = %s, %s%% CI %s to %s; lambda = 1 (Y as it is): LR = %s, p = %s; lambda = 0 (log Y): LR = %s, p = %s; suggested power: %s",
+          shown(bc$lambda), format(100 * bc$level), shown(bc$interval[[1]]), shown(bc$interval[[2]]), shown(bc$none$statistic), shown(bc$none$p), shown(bc$log$statistic), shown(bc$log$p),
+          if (is.null(bc$suggested)) "none of -2, -1, -0.5, 0, 0.5, 1, 2 is in the interval" else format(bc$suggested))
+}
+
+# `m` the lm fit; `position` of each point in the values sent (from 0); `along` the values that order the residuals (NULL: the order of the points); `same` a key equal for the
+# points with the same predictors (lack of fit); `Z` the predictors as a matrix (Breusch-Pagan); `names` of the coefficients reported; `tm` the map from the coefficients of the
+# fit to those reported (the polynomial), so that the DFBETAS are of the coefficients the user sees.
+lm_diagnostics <- function(m, position, along, same, Z, names, tm = NULL, level = 0.95, with_box_cox = TRUE) {
+  e <- unname(stats::residuals(m))
+  y <- unname(stats::fitted(m)) + e
+  n <- length(e); k <- length(stats::coef(m))
+  # No scatter: the residuals are rounding errors, and no test of them means anything.
+  tiny <- !(sqrt(sum(e^2) / max(1, m$df.residual)) > 1e-12 * max(abs(y)))
+  no_scatter <- list(unavailable = "the fit goes through every point, so there is no scatter to test")
+  im <- stats::influence.measures(m)
+  inf <- im$infmat
+  flags <- im$is.inf[, -seq_len(k), drop = FALSE]
+  if (tiny) flags[, colnames(flags) != "hat"] <- FALSE
+  dfb <- inf[, seq_len(k), drop = FALSE]
+  if (!is.null(tm)) {
+    xxi <- tm %*% chol2inv(qr.R(m$qr)) %*% t(tm)
+    dfb <- (stats::dfbeta(m) %*% t(tm)) / outer(stats::influence(m)$sigma, sqrt(diag(xxi)))
+  }
+  dfb_flag <- abs(dfb) > 1 & !tiny
+  flag_names <- c(dffit = "DFFITS", cov.r = "covariance ratio", cook.d = "Cook's distance", hat = "leverage")
+  point_flags <- lapply(seq_len(n), function(i) as.list(c(if (any(dfb_flag[i, ], na.rm = TRUE)) "DFBETAS", unname(flag_names[colnames(flags)[flags[i, ] %in% TRUE]]))))
+  influential <- lengths(point_flags) > 0L
+  rs <- unname(stats::rstandard(m))
+  quantile <- normal_quantiles(rs, tiny)
+  keep <- if (n <= DIAGNOSTIC_POINTS) seq_len(n) else which(influential)
+  column <- function(v) lapply(unname(v)[keep], num)
+  points <- list(position = as.list(as.integer(position[keep])), fitted = column(stats::fitted(m)), residual = column(e),
+                 standardized = column(stats::rstandard(m)), studentized = column(stats::rstudent(m)), leverage = column(inf[, "hat"]),
+                 cooks = column(inf[, "cook.d"]), dffits = column(inf[, "dffit"]), covRatio = column(inf[, "cov.r"]),
+                 dfbetas = lapply(seq_len(k), function(j) list(name = names[j], values = column(dfb[, j]))),
+                 normalQuantile = column(quantile),
+                 flags = point_flags[keep])
+  ord <- if (is.null(along)) seq_len(n) else order(along)
+  variance <- if (tiny) no_scatter else koenker_bp(e, Z, "Breusch-Pagan (Koenker, studentised)")
+  dw <- (function() {
+    if (tiny) return(no_scatter)
+    if (!has_lmtest) return(list(unavailable = "the lmtest package is not installed on the server"))
+    w <- catching(lmtest::dwtest(m, order.by = if (is.null(along)) NULL else along, alternative = "two.sided"))
+    if (is.null(w$value)) return(list(unavailable = w$error))
+    list(statistic = num(unname(w$value$statistic)), p = num(w$value$p.value), alternative = "two-sided")
+  })()
+  common <- residual_tests(e, y, m$df.residual, same, ord, tiny, no_scatter)
+  lack <- common$lack; runs <- common$runs; normality <- common$normality
+  outlier <- (function() {
+    if (tiny) return(no_scatter)
+    t <- stats::rstudent(m)
+    df <- m$df.residual - 1L
+    if (df < 1L || all(!is.finite(t))) return(list(unavailable = "too few points to test the largest residual"))
+    i <- which.max(abs(replace(t, !is.finite(t), 0)))
+    p <- 2 * stats::pt(-abs(t[i]), df)
+    list(position = as.integer(position[i]), studentized = num(t[i]), df = df, p = num(p), bonferroni = num(min(1, n * p)))
+  })()
+  checks <- list(order = if (is.null(along)) "rows" else "x", influential = sum(influential), allPoints = n <= DIAGNOSTIC_POINTS, points = points,
+                 normality = normality$result, variance = variance, durbinWatson = dw, runs = runs, lackOfFit = lack, outlier = outlier)
+  # No Box-Cox for a fit through the origin (a power of Y moves the point it is forced through) or for a fit to a power of Y (the power is chosen).
+  if (with_box_cox) checks$boxCox <- box_cox(m, level, tiny)
+  checks$scatter <- !tiny
+  if (n > DIAGNOSTIC_POINTS && n <= PLOT_POINTS && !tiny) {
+    every <- function(v) lapply(unname(v), num)
+    checks$plot <- list(position = as.list(as.integer(position)), fitted = every(stats::fitted(m)), standardized = every(rs), normalQuantile = every(quantile))
+  }
+  output <- paste(c(
+    "Checks of the fit (residuals and influence):",
+    checks_lines(checks, "Breusch-Pagan (Koenker)", sprintf("Durbin-Watson (in the order of %s)", if (is.null(along)) "the rows" else "x"), "two-sided"),
+    test_line("Largest studentised residual", outlier, sprintf("t = %s on %s df at position %s, p = %s, Bonferroni p = %s", shown(outlier$studentized), outlier$df, outlier$position, shown(outlier$p), shown(outlier$bonferroni))),
+    box_cox_line(checks$boxCox),
+    sprintf("Influential points (rules of influence.measures): %d of %d", sum(influential), n),
+    if (any(influential)) paste(utils::capture.output(print(data.frame(position = position[influential], round(inf[influential, , drop = FALSE], 4), check.names = FALSE), row.names = FALSE)), collapse = "\n")
+  ), collapse = "\n")
+  list(diagnostics = checks, output = output)
+}
+
+# The checks of a nonlinear fit (contract 38), in the shape of those of a linear fit with what a nonlinear fit has: the residuals standardised by the
+# leverage of the tangent plane (the hat matrix of J, the gradient of the curve at the estimates: Bates and Watts 1988), the normal quantiles, and the
+# tests of the residuals in the order of x. The variance test regresses the squared residuals on the fitted value; Durbin-Watson takes its statistic
+# from the residuals and its P value from lmtest on the tangent plane (the residuals regressed on J), an approximation. Until contract 39 a point was
+# flagged by its leverage only. Since contract 40 the influence measures of the tangent plane are sent too, the formulas of a linear fit with the leverage
+# of the tangent plane (Cook 1986; St. Laurent and Cook 1993), so approximations: the studentised residual t = r sqrt((n - k - 1) / (n - k - r^2)) (r the
+# standardised residual), Cook's distance r^2 h / (k (1 - h)), DFFITS t sqrt(h / (1 - h)), and the Bonferroni test of the largest studentised residual. A
+# point is flagged by the rules of influence.measures for these three: leverage above 3k/n, Cook's distance above the median of F(k, n - k), |DFFITS|
+# above 3 sqrt(k / (n - k)). No DFBETAS or covariance ratio. `position` of each point in the values sent (from 0).
+nl_diagnostics <- function(m, x, y, position) {
+  e <- as.numeric(stats::residuals(m)); fit <- as.numeric(stats::fitted(m))
+  n <- length(e); k <- length(stats::coef(m)); df <- n - k
+  sigma <- sqrt(sum(e^2) / max(1, df))
+  tiny <- !(sigma > 1e-12 * max(abs(y)))
+  no_scatter <- list(unavailable = "the curve goes through every point, so there is no scatter to test")
+  J <- m$m$gradient()
+  qj <- qr(J)
+  h <- rowSums(qr.Q(qj)[, seq_len(qj$rank), drop = FALSE]^2)
+  rs <- e / (sigma * sqrt(1 - h))
+  rs[h > 1 - 1e-10] <- NaN
+  quantile <- normal_quantiles(rs, tiny)
+  ts <- if (df > 1L) rs * sqrt((df - 1) / pmax(df - rs^2, 1e-300)) else rep(NaN, n)
+  cooks <- rs^2 * h / (k * (1 - h))
+  dffits <- ts * sqrt(h / (1 - h))
+  # In the order a linear fit names them.
+  flag <- cbind(DFFITS = !tiny & is.finite(dffits) & df > 0 & abs(dffits) > 3 * sqrt(k / max(1, df)),
+                "Cook's distance" = !tiny & is.finite(cooks) & df > 0 & cooks > stats::qf(0.5, k, max(1, df)),
+                leverage = h > 3 * k / n)
+  point_flags <- lapply(seq_len(n), function(i) as.list(colnames(flag)[flag[i, ]]))
+  high <- rowSums(flag) > 0
+  keep <- if (n <= DIAGNOSTIC_POINTS) seq_len(n) else which(high)
+  column <- function(v) lapply(unname(v)[keep], num)
+  points <- list(position = as.list(as.integer(position[keep])), fitted = column(fit), residual = column(e), standardized = column(rs),
+                 studentized = column(ts), leverage = column(h), cooks = column(cooks), dffits = column(dffits),
+                 normalQuantile = column(quantile), flags = point_flags[keep])
+  outlier <- (function() {
+    if (tiny) return(no_scatter)
+    if (df < 2L || all(!is.finite(ts))) return(list(unavailable = "too few points to test the largest residual"))
+    i <- which.max(abs(replace(ts, !is.finite(ts), 0)))
+    p <- 2 * stats::pt(-abs(ts[i]), df - 1L)
+    list(position = as.integer(position[i]), studentized = num(ts[i]), df = as.integer(df - 1L), p = num(p), bonferroni = num(min(1, n * p)))
+  })()
+  ord <- order(x)
+  variance <- if (tiny) no_scatter else koenker_bp(e, cbind(fitted = fit), "Breusch-Pagan (Koenker, studentised, on the fitted value)")
+  dw <- (function() {
+    if (tiny) return(no_scatter)
+    if (!has_lmtest) return(list(unavailable = "the lmtest package is not installed on the server"))
+    w <- catching(lmtest::dwtest(stats::lm(e ~ 0 + J), order.by = x, alternative = "two.sided"))
+    if (is.null(w$value)) return(list(unavailable = w$error))
+    eo <- e[ord]
+    list(statistic = num(sum(diff(eo)^2) / sum(eo^2)), p = num(w$value$p.value), alternative = "two-sided")
+  })()
+  common <- residual_tests(e, y, df, x, ord, tiny, no_scatter)
+  checks <- list(fit = "nls", order = "x", influential = sum(high), allPoints = n <= DIAGNOSTIC_POINTS, points = points,
+                 normality = common$normality$result, variance = variance, durbinWatson = dw, runs = common$runs, lackOfFit = common$lack, outlier = outlier)
+  checks$scatter <- !tiny
+  if (n > DIAGNOSTIC_POINTS && n <= PLOT_POINTS && !tiny) {
+    every <- function(v) lapply(unname(v), num)
+    checks$plot <- list(position = as.list(as.integer(position)), fitted = every(fit), standardized = every(rs), normalQuantile = every(quantile))
+  }
+  output <- paste(c(
+    "Checks of the fit (residuals):",
+    checks_lines(checks, "Breusch-Pagan (Koenker, on the fitted value)", "Durbin-Watson (in the order of x)", "two-sided, on the tangent plane"),
+    test_line("Largest studentised residual (tangent plane)", outlier, sprintf("t = %s on %s df at position %s, p = %s, Bonferroni p = %s", shown(outlier$studentized), outlier$df, outlier$position, shown(outlier$p), shown(outlier$bonferroni))),
+    sprintf("Influential points (tangent plane: leverage above 3k/n, Cook's distance above the median of F(k, n - k), |DFFITS| above 3 sqrt(k / (n - k))): %d of %d", sum(high), n),
+    if (any(high)) paste(utils::capture.output(print(data.frame(position = position[high], x = x[high], y = y[high], leverage = round(h[high], 4), cook.d = round(cooks[high], 4), dffit = round(dffits[high], 4)), row.names = FALSE)), collapse = "\n")
+  ), collapse = "\n")
+  list(diagnostics = checks, output = output)
+}
+
 # ---- Linear regression of y on x (stats::lm), for one series: the coefficients with their t tests and intervals, the analysis of
 # variance table, R squared and the residual standard error, and the fitted line with the confidence and prediction limits on a grid
 # of x that runs over the data and half of its range beyond each end (the graph draws what it needs of it).
-lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L) {
-  if (degree > 1L) return(lm_poly(id, x, y, level, degree))
+# A power of Y (contract 40, options.power): log Y at 0, otherwise Y^power; and back from it. Every Y must be above 0.
+POWERS <- c(-2, -1, -0.5, 0, 0.5, 2)
+power_label <- function(power) if (power == 0) "log(y)" else sprintf("y^%s", format(power))
+power_of <- function(y, power) if (power == 0) log(y) else y^power
+power_back <- function(v, power) {
+  v <- suppressWarnings(as.numeric(v))
+  if (power == 0) return(exp(v))
+  out <- rep(NaN, length(v))
+  ok <- is.finite(v) & v > 0
+  out[ok] <- v[ok]^(1 / power)
+  out
+}
+# The curve of a fit to a power of Y, taken back to the scale of Y (the median of Y when the errors of the power are symmetric): the fitted values and
+# the ends of the bands are transformed back (for a negative power, which reverses the order, the lower and upper ends change places).
+curve_back <- function(curve, power) {
+  values <- function(v) vapply(v, function(e) if (is.list(e)) NA_real_ else as.numeric(e), numeric(1))
+  back <- function(v) lapply(power_back(values(v), power), num, reason = "not on the scale of Y (the power has no inverse there)")
+  swap <- power < 0
+  c(curve[c("x", "from", "to")], list(fit = back(curve$fit),
+    confLower = back(if (swap) curve$confUpper else curve$confLower), confUpper = back(if (swap) curve$confLower else curve$confUpper),
+    predLower = back(if (swap) curve$predUpper else curve$predLower), predUpper = back(if (swap) curve$predLower else curve$predUpper)))
+}
+
+lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, with_box_cox = TRUE) {
+  if (power != 1) {
+    if (!all(y > 0)) return(list(id = id, n = length(x), unavailable = "a power of Y needs every Y above 0", unavailableCode = "nonpositive_y"))
+    out <- lm_series(id, x, power_of(y, power), level, origin, degree, with_box_cox = FALSE)
+    if (!is.null(out$curve)) out$curve <- curve_back(out$curve, power)
+    if (!is.null(out$output)) out$output <- paste(sprintf("Fitted to %s in place of y (every y above 0); the curve and its bands are taken back to the scale of y.", power_label(power)), out$output, sep = "\n\n")
+    return(out)
+  }
+  if (degree > 1L) return(lm_poly(id, x, y, level, degree, origin, with_box_cox))
   n <- length(x)
   base <- list(id = id, n = n)
   if (origin) {
@@ -1802,6 +2135,7 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L) {
   conf <- stats::predict(m, nd, interval = "confidence", level = level)
   pred <- suppressWarnings(stats::predict(m, nd, interval = "prediction", level = level))
   column <- function(v) lapply(unname(v), num)
+  checks <- lm_diagnostics(m, seq_along(x) - 1L, x, x, cbind(x = x), if (origin) "Slope" else c("Intercept", "Slope"), level = level, with_box_cox = with_box_cox && !origin)
   out <- list(
     df = as.integer(m$df.residual),
     coefficients = if (origin) list(coefficient(1L, "Slope")) else list(coefficient(1L, "Intercept"), coefficient(2L, "Slope")),
@@ -1809,8 +2143,9 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L) {
     rSquared = num(s$r.squared), adjustedRSquared = num(s$adj.r.squared), sigma = num(s$sigma),
     curve = list(x = column(grid), fit = column(conf[, "fit"]), confLower = column(conf[, "lwr"]), confUpper = column(conf[, "upr"]),
                  predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(from), to = num(to)),
+    diagnostics = checks$diagnostics,
     warnings = fit$warnings,
-    output = paste(c(paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n")), collapse = "\n\n")
+    output = paste(c(paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n"), checks$output), collapse = "\n\n")
   )
   c(base, out)
 }
@@ -1818,28 +2153,34 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L) {
 # A polynomial in x of the given degree (2 or more). x is centred and scaled before the powers are taken, so lm does not see them as collinear; the coefficients of z = (x - c) / s are
 # converted back to those of x by the binomial expansion: y = sum_k g_k ((x - c) / s)^k = sum_j beta_j x^j with beta_j = sum_{k >= j} g_k choose(k, j) (-c)^(k - j) / s^k, a linear map T,
 # so the covariance of beta is T V T'. R squared, sigma and the analysis of variance do not change with the centring.
-lm_poly <- function(id, x, y, level, degree) {
+# Through the origin (contract 40) x is scaled but not centred, z = x / sqrt(mean(x^2)), so that the curve still passes through 0: lm(y ~ 0 + poly(z, degree, raw = TRUE)),
+# the coefficients x, x^2, ... with no intercept, n - degree residual df, R squared about 0, and the curve drawn from the range of the data together with 0.
+lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE) {
   n <- length(x)
   base <- list(id = id, n = n)
-  if (n < degree + 2L) return(c(base, list(unavailable = sprintf("a polynomial of degree %d needs at least %d points", degree, degree + 2L), unavailableCode = "too_few_points")))
-  if (length(unique(x)) <= degree) return(c(base, list(unavailable = sprintf("a polynomial of degree %d needs at least %d different x values", degree, degree + 1L), unavailableCode = "too_few_points")))
-  c0 <- mean(x)
-  s0 <- stats::sd(x)
+  k <- degree + if (origin) 0L else 1L
+  if (n < k + 1L) return(c(base, list(unavailable = sprintf("a polynomial of degree %d%s needs at least %d points", degree, if (origin) " through the origin" else "", k + 1L), unavailableCode = "too_few_points")))
+  distinct <- length(unique(if (origin) x[x != 0] else x))
+  if (distinct < degree + (!origin)) return(c(base, list(unavailable = sprintf("a polynomial of degree %d%s needs at least %d different x values%s", degree, if (origin) " through the origin" else "", degree + (!origin), if (origin) " other than 0" else ""), unavailableCode = "too_few_points")))
+  c0 <- if (origin) 0 else mean(x)
+  s0 <- if (origin) sqrt(mean(x^2)) else stats::sd(x)
   data <- data.frame(y = y, z = (x - c0) / s0)
-  fit <- catching(stats::lm(y ~ stats::poly(z, degree, raw = TRUE), data = data))
+  fit <- catching(if (origin) stats::lm(y ~ 0 + stats::poly(z, degree, raw = TRUE), data = data) else stats::lm(y ~ stats::poly(z, degree, raw = TRUE), data = data))
   if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
   m <- fit$value
   g <- stats::coef(m)
   if (anyNA(g)) return(c(base, list(unavailable = "the powers of x are collinear even after centring and scaling x, so a coefficient cannot be estimated", unavailableCode = "error", warnings = fit$warnings)))
   tm <- matrix(0, degree + 1L, degree + 1L)
   for (k in 0:degree) for (j in 0:k) tm[j + 1L, k + 1L] <- choose(k, j) * (-c0)^(k - j) / s0^k
+  # Through the origin there is no intercept: the map is that of the powers 1 to degree (z^k = x^k / s0^k).
+  if (origin) tm <- tm[-1L, -1L, drop = FALSE]
   beta <- drop(tm %*% g)
   se <- sqrt(pmax(diag(tm %*% stats::vcov(m) %*% t(tm)), 0))
   df <- as.integer(m$df.residual)
   tq <- stats::qt(1 - (1 - level) / 2, df)
   tval <- beta / se
   p <- 2 * stats::pt(-abs(tval), df)
-  names <- c("Intercept", "x", if (degree > 1L) paste0("x^", 2:degree))
+  names <- c(if (!origin) "Intercept", "x", if (degree > 1L) paste0("x^", 2:degree))
   coefficients <- lapply(seq_along(beta), function(i) list(name = names[i], estimate = num(beta[i]), se = num(se[i]), statistic = num(tval[i]), p = num(p[i]),
                                                           interval = interval(c(beta[i] - tq * se[i], beta[i] + tq * se[i]))))
   s <- summary(m)
@@ -1847,40 +2188,47 @@ lm_poly <- function(id, x, y, level, degree) {
   rownames(av)[1] <- "polynomial in x"
   anova_row <- function(i, name) list(source = name, df = as.integer(av[i, "Df"]), sumSq = num(av[i, "Sum Sq"]), meanSq = num(av[i, "Mean Sq"]),
                                       statistic = num(av[i, "F value"]), p = num(av[i, "Pr(>F)"]))
-  span <- diff(range(x))
-  grid <- seq(min(x) - span / 2, max(x) + span / 2, length.out = LM_GRID)
+  from <- if (origin) min(x, 0) else min(x)
+  to <- if (origin) max(x, 0) else max(x)
+  span <- to - from
+  grid <- seq(from - span / 2, to + span / 2, length.out = LM_GRID)
   nd <- data.frame(z = (grid - c0) / s0)
   conf <- stats::predict(m, nd, interval = "confidence", level = level)
   pred <- suppressWarnings(stats::predict(m, nd, interval = "prediction", level = level))
   column <- function(v) lapply(unname(v), num)
   table <- cbind(Estimate = beta, `Std. Error` = se, `t value` = tval, `Pr(>|t|)` = p)
-  rownames(table) <- c("(Intercept)", names[-1])
+  rownames(table) <- if (origin) names else c("(Intercept)", names[-1])
   f <- s$fstatistic
   output <- paste(c(
-    sprintf("Polynomial of degree %d in x, fitted as lm(y ~ poly(z, %d, raw = TRUE)) with z = (x - %s) / %s (x centred on its mean and scaled by its SD); the coefficients are those of the powers of x.",
+    if (origin) sprintf("Polynomial of degree %d in x through the origin, fitted as lm(y ~ 0 + poly(z, %d, raw = TRUE)) with z = x / %s (x scaled by the root of its mean square, not centred); the coefficients are those of the powers of x; R squared is about 0.",
+            degree, degree, format(s0, digits = 15))
+    else sprintf("Polynomial of degree %d in x, fitted as lm(y ~ poly(z, %d, raw = TRUE)) with z = (x - %s) / %s (x centred on its mean and scaled by its SD); the coefficients are those of the powers of x.",
             degree, degree, format(c0, digits = 15), format(s0, digits = 15)),
     paste(utils::capture.output(stats::printCoefmat(table)), collapse = "\n"),
     sprintf("Residual standard error: %s on %d degrees of freedom\nMultiple R-squared: %s,\tAdjusted R-squared: %s\nF-statistic: %s on %d and %d DF,  p-value: %s",
             format(s$sigma, digits = 6), df, format(s$r.squared, digits = 6), format(s$adj.r.squared, digits = 6), format(f[1], digits = 6), as.integer(f[2]), as.integer(f[3]),
             format.pval(stats::pf(f[1], f[2], f[3], lower.tail = FALSE))),
     paste(utils::capture.output(print(av)), collapse = "\n")), collapse = "\n\n")
+  checks <- lm_diagnostics(m, seq_along(x) - 1L, x, x, if (origin) stats::model.matrix(m) else stats::model.matrix(m)[, -1L, drop = FALSE], names, tm, level = level, with_box_cox = with_box_cox && !origin)
+  output <- paste(c(output, checks$output), collapse = "\n\n")
   c(base, list(
     df = df,
     coefficients = coefficients,
     anova = list(anova_row(1L, "Polynomial"), anova_row(2L, "Residuals")),
     rSquared = num(s$r.squared), adjustedRSquared = num(s$adj.r.squared), sigma = num(s$sigma),
     curve = list(x = column(grid), fit = column(conf[, "fit"]), confLower = column(conf[, "lwr"]), confUpper = column(conf[, "upr"]),
-                 predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(min(x)), to = num(max(x))),
+                 predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(from), to = num(to)),
+    diagnostics = checks$diagnostics,
     warnings = fit$warnings,
     output = output
   ))
 }
 
 run_lm <- function(r, started) {
-  results <- lapply(r$ids, function(id) lm_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$origin, r$degree))
+  results <- lapply(r$ids, function(id) lm_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$origin, r$degree, r$power))
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
   reply(status_of(done), "lm",
-        c(list(level = r$level), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree)),
+        c(list(level = r$level), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree), if (r$power != 1) list(power = r$power)),
         results, started)
 }
 
@@ -1934,6 +2282,14 @@ nl_start <- function(model, xscale, x, y) {
 }
 
 # One fit by nls: the default algorithm from a few starting values, then the port algorithm with bounds on the parameters that must be positive.
+# The control of every nls fit: at most 500 iterations, and (contract 40) a scale offset of 1e-6 times the largest |y| in the relative-offset convergence criterion
+# (stats::nls.control: its denominator gets (n - p) scaleOffset^2 added to the residual sum of squares), so that a curve that fits the data almost exactly
+# (the NIST Lanczos sets, residuals near 1e-13) is seen to converge; with any real scatter the offset is far below it and changes nothing.
+nl_control <- function(y, warn_only = FALSE) {
+  offset <- 1e-6 * max(abs(y), 0, na.rm = TRUE)
+  stats::nls.control(maxiter = 500, warnOnly = warn_only, scaleOffset = if (is.finite(offset)) offset else 0)
+}
+
 nl_fit <- function(rhs, data, start) {
   formula <- stats::as.formula(paste("y ~", rhs))
   variants <- list(start)
@@ -1941,11 +2297,11 @@ nl_fit <- function(rhs, data, start) {
   if (!is.null(start$k)) variants <- c(variants, list(modifyList(start, list(k = start$k / 5)), modifyList(start, list(k = start$k * 5))))
   warn <- character(); last <- "the fit did not converge"
   for (v in variants) {
-    r <- catching(stats::nls(formula, data = data, start = v, control = stats::nls.control(maxiter = 500, warnOnly = FALSE)))
+    r <- catching(stats::nls(formula, data = data, start = v, control = nl_control(data$y)))
     if (!is.null(r$value)) return(list(fit = r$value, warnings = r$warnings))
     last <- r$error
     lower <- vapply(names(v), function(n) if (n %in% c("ec50", "kd")) 1e-300 else -Inf, numeric(1))
-    r <- catching(stats::nls(formula, data = data, start = v, algorithm = "port", lower = lower, control = stats::nls.control(maxiter = 500, warnOnly = FALSE)))
+    r <- catching(stats::nls(formula, data = data, start = v, algorithm = "port", lower = lower, control = nl_control(data$y)))
     if (!is.null(r$value)) return(list(fit = r$value, warnings = c(r$warnings, "the port algorithm with bounds was needed")))
     last <- r$error
   }
@@ -1968,8 +2324,9 @@ nl_series <- function(id, x, y, level, model, xscale, ecx) {
   base <- list(id = id, n = length(x))
   fail <- function(reason, code) c(base, list(unavailable = reason, unavailableCode = code))
   dropped <- 0L
-  if (model %in% c("dr4", "dr3") && xscale == "conc") { keep <- x > 0; dropped <- sum(!keep); x <- x[keep]; y <- y[keep] }
-  if (model %in% c("hyperbola") ) { keep <- x >= 0; dropped <- dropped + sum(!keep); x <- x[keep]; y <- y[keep] }
+  position <- seq_along(x) - 1L
+  if (model %in% c("dr4", "dr3") && xscale == "conc") { keep <- x > 0; dropped <- sum(!keep); x <- x[keep]; y <- y[keep]; position <- position[keep] }
+  if (model %in% c("hyperbola") ) { keep <- x >= 0; dropped <- dropped + sum(!keep); x <- x[keep]; y <- y[keep]; position <- position[keep] }
   base$n <- length(x); base$dropped <- dropped
   params <- nl_params(model, xscale)
   if (length(x) <= length(params)) return(fail(sprintf("the curve has %d parameters and needs more than that many points (%d)", length(params), length(x)), "too_few_points"))
@@ -2026,6 +2383,7 @@ nl_series <- function(id, x, y, level, model, xscale, ecx) {
   se_fit <- vapply(seq_along(grid), function(j) { r <- nl_delta(function(p) curve_at(p, grid[[j]]), est, vc, df, level); r$se }, numeric(1))
   sigma <- s$sigma
   column <- function(v) lapply(unname(v), num)
+  checked <- nl_diagnostics(m, x, y, position)
   c(base, list(
     df = as.integer(df), model = model, formula = paste("y ~", rhs),
     fixed = if (is.null(fixed_hill)) list() else list(list(name = "HillSlope", value = num(fixed_hill), reason = "fixed by the three-parameter curve, with the sign of the trend of the data")),
@@ -2034,7 +2392,8 @@ nl_series <- function(id, x, y, level, model, xscale, ecx) {
     curve = list(x = column(grid), fit = column(fit_v), confLower = column(fit_v - tq * se_fit), confUpper = column(fit_v + tq * se_fit),
                  predLower = column(fit_v - tq * sqrt(se_fit^2 + sigma^2)), predUpper = column(fit_v + tq * sqrt(se_fit^2 + sigma^2)), from = num(min(x)), to = num(max(x))),
     warnings = ft$warnings,
-    output = paste(utils::capture.output(print(s)), collapse = "\n"),
+    diagnostics = checked$diagnostics,
+    output = paste(c(paste(utils::capture.output(print(s)), collapse = "\n"), checked$output), collapse = "\n\n"),
     .fit = list(x = x, y = y, ssr = ssr, df = df, est = est, rhs = rhs, start = as.list(est), hill = fixed_hill)
   ))
 }
@@ -2059,7 +2418,7 @@ nl_compare <- function(done, model, xscale) {
       vals <- vapply(est, function(e) e[[p]], numeric(1))
       if (p %in% share) start[[p]] <- mean(vals) else { text <- gsub(sprintf("\\b%s\\b", p), sprintf("%s[g]", p), text); start[[p]] <- vals }
     }
-    r <- catching(stats::nls(stats::as.formula(paste("y ~", text)), data = d, start = start, control = stats::nls.control(maxiter = 500)))
+    r <- catching(stats::nls(stats::as.formula(paste("y ~", text)), data = d, start = start, control = nl_control(d$y, warn_only = FALSE)))
     if (is.null(r$value)) return(list(error = r$error))
     list(ss = sum(stats::resid(r$value)^2), df = nrow(d) - sum(lengths(start)))
   }
@@ -2160,7 +2519,10 @@ run_logistic <- function(r, started) {
 # ---- Multiple linear regression (stats::lm) of one variable on one or more others, on the rows where all of them have a value: the coefficients with t tests and intervals, the variance
 # inflation factor of each predictor (1 / (1 - R squared of it on the other predictors); 1 with a single predictor), R squared, adjusted R squared, the residual standard error and the
 # F test of the whole model. A predictor that is constant on those rows, or a combination of the others, has no coefficient: the fit is refused and the predictors are named (`aliased`).
+# Since contract 40: options.origin fits lm(v1 ~ 0 + .) (no intercept; R squared and the F test about 0, n - p residual df), and options.power fits a power of the
+# dependent variable (every value of it in the complete rows above 0; no Box-Cox then).
 run_multiple_lm <- function(r, started) {
+  origin <- isTRUE(r$origin); power <- r$power %||% 1
   used <- c(r$dependent, r$predictors)
   d <- as.data.frame(stats::setNames(lapply(used, function(id) r$cells[[id]]), paste0("v", seq_along(used))))
   complete <- stats::complete.cases(d)
@@ -2169,12 +2531,17 @@ run_multiple_lm <- function(r, started) {
   p <- length(r$predictors)
   base <- list(id = r$dependent, n = n, incomplete = sum(!complete))
   result <- (function() {
-    if (n < p + 2L) return(c(base, list(unavailable = sprintf("%d complete row%s cannot fit %d predictor%s and the intercept with a degree of freedom left: at least %d are needed", n, if (n == 1L) "" else "s", p, if (p == 1L) "" else "s", p + 2L), unavailableCode = "too_few_points")))
-    if (all(d$v1 == d$v1[1])) return(c(base, list(unavailable = "the dependent variable has the same value in every complete row", unavailableCode = "constant_y")))
-    fit <- catching(stats::lm(v1 ~ ., data = d))
+    k <- p + if (origin) 0L else 1L
+    if (n < k + 1L) return(c(base, list(unavailable = sprintf("%d complete row%s cannot fit %d predictor%s%s with a degree of freedom left: at least %d are needed", n, if (n == 1L) "" else "s", p, if (p == 1L) "" else "s", if (origin) "" else " and the intercept", k + 1L), unavailableCode = "too_few_points")))
+    if (!origin && all(d$v1 == d$v1[1])) return(c(base, list(unavailable = "the dependent variable has the same value in every complete row", unavailableCode = "constant_y")))
+    if (power != 1) {
+      if (!all(d$v1 > 0)) return(c(base, list(unavailable = "a power of the dependent variable needs every value of it above 0", unavailableCode = "nonpositive_y")))
+      d$v1 <- power_of(d$v1, power)
+    }
+    fit <- catching(if (origin) stats::lm(v1 ~ 0 + ., data = d) else stats::lm(v1 ~ ., data = d))
     if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
     m <- fit$value
-    gone <- is.na(stats::coef(m)[-1])
+    gone <- is.na(if (origin) stats::coef(m) else stats::coef(m)[-1])
     if (any(gone)) return(c(base, list(unavailable = "a predictor is constant on the complete rows, or a combination of the other predictors, so it has no coefficient of its own", unavailableCode = "collinear", aliased = as.list(r$predictors[gone]))))
     s <- summary(m)
     co <- stats::coef(s)
@@ -2185,25 +2552,28 @@ run_multiple_lm <- function(r, started) {
       r2 <- summary(stats::lm(xs[[j]] ~ ., data = xs[, -j, drop = FALSE]))$r.squared
       1 / (1 - r2)
     }, numeric(1))
-    names <- c("Intercept", r$predictors)
+    names <- c(if (!origin) "Intercept", r$predictors)
+    first <- if (origin) 0L else 1L
     coefficients <- lapply(seq_along(names), function(i) {
       c(list(name = names[i], estimate = num(co[i, 1]), se = num(co[i, 2]), statistic = num(co[i, 3]), p = num(co[i, 4]), interval = interval(ci[i, ])),
-        if (i > 1L) list(vif = num(vif[i - 1L])) else list())
+        if (i > first) list(vif = num(vif[i - first])) else list())
     })
     f <- s$fstatistic
-    labels <- paste0(sprintf("v%d = %s", seq_along(used), used), collapse = "; ")
+    labels <- paste0(c(sprintf("v%d = %s", seq_along(used), used), if (power != 1) sprintf("v1 fitted as %s", sub("y", "v1", power_label(power), fixed = TRUE)), if (origin) "no intercept (through the origin)"), collapse = "; ")
+    checks <- lm_diagnostics(m, which(complete) - 1L, NULL, do.call(paste, c(unname(as.list(xs)), sep = "\r")), as.matrix(xs), names, level = r$level, with_box_cox = !origin && power == 1)
     c(base, list(
       df = as.integer(m$df.residual),
       coefficients = coefficients,
       rSquared = num(s$r.squared), adjustedRSquared = num(s$adj.r.squared), sigma = num(s$sigma),
       fTest = list(statistic = num(f[1]), df1 = as.integer(f[2]), df2 = as.integer(f[3]), p = num(stats::pf(f[1], f[2], f[3], lower.tail = FALSE))),
+      diagnostics = checks$diagnostics,
       warnings = fit$warnings,
       output = paste(c(paste("#", labels), paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(ci)), collapse = "\n"),
-                       paste(c("Variance inflation factors:", utils::capture.output(print(stats::setNames(vif, paste0("v", seq_len(p) + 1L))))), collapse = "\n")), collapse = "\n\n")
+                       paste(c("Variance inflation factors:", utils::capture.output(print(stats::setNames(vif, paste0("v", seq_len(p) + 1L))))), collapse = "\n"), checks$output), collapse = "\n\n")
     ))
   })()
   reply(if (is.null(result$unavailable)) "ok" else "failed", "multiple_lm",
-        list(level = r$level, dependent = r$dependent, predictors = as.list(r$predictors)),
+        c(list(level = r$level, dependent = r$dependent, predictors = as.list(r$predictors)), if (origin) list(origin = TRUE), if (power != 1) list(power = power)),
         list(result), started)
 }
 
@@ -2689,8 +3059,10 @@ read_request <- function(b) {
     if (!is.logical(origin) || length(origin) != 1L || is.na(origin)) return(problem("options.origin", "origin must be true or false"))
     degree <- o$degree %||% 1
     if (!is.numeric(degree) || length(degree) != 1L || is.na(degree) || degree != round(degree) || degree < 1 || degree > 10) return(problem("options.degree", "degree must be a whole number from 1 to 10"))
-    if (origin && degree > 1) return(problem("options.degree", "a polynomial is not offered through the origin"))
-    return(list(procedure = "lm", level = as.numeric(level), origin = origin, degree = as.integer(degree), ids = got$ids, pairs = got$pairs))
+    power <- o$power %||% 1
+    if (!is.numeric(power) || length(power) != 1L || !(power %in% c(POWERS, 1))) return(problem("options.power", "power must be one of -2, -1, -0.5, 0 (log), 0.5, 1 or 2"))
+    if (origin && power != 1) return(problem("options.power", "a power of Y is not offered through the origin"))
+    return(list(procedure = "lm", level = as.numeric(level), origin = origin, degree = as.integer(degree), power = as.numeric(power), ids = got$ids, pairs = got$pairs))
   }
   if (identical(b$procedure, "nonlinear")) {
     model <- o$model
@@ -2729,7 +3101,12 @@ read_request <- function(b) {
     predictors <- unlist(o$predictors %||% list())
     if (!is.character(predictors) || length(predictors) == 0L || anyDuplicated(predictors) > 0L || !all(predictors %in% ids) || dependent %in% predictors)
       return(problem("options.predictors", "predictors must be the IDs of one or more of the other variables, each once"))
-    return(list(procedure = "multiple_lm", level = as.numeric(level), dependent = dependent, predictors = predictors, ids = ids, cells = cells))
+    origin <- o$origin %||% FALSE
+    if (!is.logical(origin) || length(origin) != 1L || is.na(origin)) return(problem("options.origin", "origin must be true or false"))
+    power <- o$power %||% 1
+    if (!is.numeric(power) || length(power) != 1L || !(power %in% c(POWERS, 1))) return(problem("options.power", "power must be one of -2, -1, -0.5, 0 (log), 0.5, 1 or 2"))
+    if (origin && power != 1) return(problem("options.power", "a power of Y is not offered through the origin"))
+    return(list(procedure = "multiple_lm", level = as.numeric(level), dependent = dependent, predictors = predictors, origin = origin, power = as.numeric(power), ids = ids, cells = cells))
   }
   if (identical(b$procedure, "correlation")) {
     method <- o$method %||% "pearson"
@@ -2816,6 +3193,7 @@ provenance <- function(started) {
                                 survival = if (has_survival) as.character(utils::packageVersion("survival")) else "not installed",
                                 lme4 = if (has_mixed) as.character(utils::packageVersion("lme4")) else "not installed",
                                 pbkrtest = if (has_mixed) as.character(utils::packageVersion("pbkrtest")) else "not installed",
+                                lmtest = if (has_lmtest) as.character(utils::packageVersion("lmtest")) else "not installed",
                                 plumber2 = as.character(utils::packageVersion("plumber2")),
                                 jsonlite = as.character(utils::packageVersion("jsonlite")))))
 }

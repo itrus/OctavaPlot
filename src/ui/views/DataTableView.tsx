@@ -5,6 +5,7 @@ import { useCommands, useNavigation, usePreferences, useProject, useTableViewpor
 import { rowTitleAt, sanitizeRowTitle } from '../../model/table/rows';
 import { newId } from '../../model/ids';
 import { addAnalysis, addGroup, changeTableKind, appendRows, composeCommands, deleteRows, duplicateRows, insertRows, MAX_TABLE_ROWS, rowRoom, setColumnTime, setExcluded, setFactor, pasteMatrix, removeGroup, renameGroup, removeSeries, renameSeries, replaceTableData, setCells, setRowTitles, type CellEdit } from '../../state/commands';
+import { markFreshAnalysis } from '../../state/freshAnalyses';
 import { copyText, downloadBlob } from '../../util/download';
 import { exportFileName } from '../../util/fileName';
 import { AddColumnIcon, AddManyRowsIcon, CloseIcon, ExcludeIcon, RegressionIcon, IncludeIcon, TableTypeIcon } from '../components/icons';
@@ -782,6 +783,7 @@ export function DataTableView({ table }: { table: DataTable }) {
   // A linear regression of this table is added to the Results and opened.
   const fitLine = () => {
     const id = newId('analysis');
+    markFreshAnalysis(id);
     run('New linear regression', addAnalysis(id, table.id, 'regression'));
     setView({ kind: 'analysis', id });
   };

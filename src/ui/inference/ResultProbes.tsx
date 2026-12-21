@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { Suspense, useCallback, useEffect } from 'react';
 import { analysesOf } from '../../model/project/analysis';
 import { hasResultTexts } from '../../model/project/layoutResults';
 import type { Analysis } from '../../model/types';
@@ -11,9 +11,13 @@ function Probe({ analysis }: { analysis: Analysis }) {
   const id = analysis.id;
   const out = useCallback<ContentOut>((content) => setResultTexts(id, content), [id]);
   useEffect(() => () => forgetResultTexts(id), [id]);
-  // The view of its kind, mounted only to give its four texts to `out` (it draws nothing).
+  // The view of its kind, mounted only to give its four texts to `out` (it draws nothing). It loads on first use; each probe waits on its own.
   const View = ANALYSIS_VIEWS[analysis.kind];
-  return <View analysisId={id} onContent={out} />;
+  return (
+    <Suspense fallback={null}>
+      <View analysisId={id} onContent={out} />
+    </Suspense>
+  );
 }
 
 /**

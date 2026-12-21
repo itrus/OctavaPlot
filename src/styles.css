@@ -230,7 +230,9 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .test-updating { opacity: 0.55; }
 /* The top of an analysis calculated by R: its tabs, Options… at the right. */
 .result-bar { display: flex; align-items: flex-end; gap: 10px; padding: 8px 14px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
-.result-bar .format-tabs { border-bottom: 0; margin: 0; flex: 1; min-width: 0; overflow-x: auto; }
+.result-bar .format-tabs { border-bottom: 0; margin: 0; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+/* Many tabs (a Residuals and a Residual plots tab for each data set) keep their width and scroll sideways. */
+.result-bar .format-tab { flex: none; }
 .result-copy { flex: none; margin-bottom: 4px; white-space: nowrap; }
 .result-options { flex: none; margin-bottom: 4px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 .result-text { margin: 14px; max-width: 900px; }

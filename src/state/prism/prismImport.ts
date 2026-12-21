@@ -1,13 +1,9 @@
+import { PRISM_EXTENSIONS } from './accept';
 import { parsePrism } from './prismFile';
 import { parsePzf } from './pzf';
 import { parsePzfx } from './pzfx';
 import { toItems, type PrismImport } from './toTables';
 import type { PrismParse } from './types';
-
-/** The files the import reads: Prism 10 (.prism), Prism 6 and later (.pzfx) and the older binary format (.pzf). */
-const PRISM_EXTENSIONS = ['.prism', '.pzfx', '.pzf'] as const;
-/** For the file picker. */
-export const PRISM_ACCEPT = PRISM_EXTENSIONS.join(',');
 
 /** Largest Prism file that is read; a larger one is refused before its contents are loaded. */
 const MAX_PRISM_BYTES = 64 * 1024 * 1024;

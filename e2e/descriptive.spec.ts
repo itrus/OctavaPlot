@@ -3,11 +3,11 @@ import { D_REPLY } from '../src/model/inference/__tests__/rReplies';
 import { openApp, status } from './helpers';
 
 /**
- * Descriptive statistics, calculated by R: made from the New Analysis dialog, they run at once and again when the
- * confidence level changes. The browser tests run without R: the route answers with a reply R gave, its first column's
+ * Descriptive statistics, calculated by R: made from the New Analysis dialog, they ask for their options, run when these are applied,
+ * and again when the confidence level changes. The browser tests run without R: the route answers with a reply R gave, its first column's
  * statistics given to every column sent.
  */
-test('descriptive statistics run in R at once and again when the confidence level changes', async ({ page }) => {
+test('descriptive statistics ask for their options, run in R when these are applied, and again when the confidence level changes', async ({ page }) => {
   const sent: Array<{ options: { level: number; normality: boolean; lognormality?: boolean }; input: { groups: Array<{ id: string }> } }> = [];
   await page.route('**/api/stats/v1/run', async (route) => {
     const request = route.request().postDataJSON() as (typeof sent)[number];
@@ -25,6 +25,11 @@ test('descriptive statistics run in R at once and again when the confidence leve
   await page.getByRole('menubar').getByRole('menuitem', { name: 'Analyze' }).click();
   await page.getByRole('menuitem', { name: 'Descriptive statistics' }).click();
   await expect(page.locator('.nav-item', { hasText: 'Descriptive statistics of' })).toHaveCount(1);
+  // A new analysis asks for its options first: nothing goes to R until they are applied.
+  const first = page.getByRole('dialog', { name: 'Descriptive statistics' });
+  await expect(first).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await first.getByRole('button', { name: 'Run' }).click();
 
   const table = page.getByRole('table').first();
   // The geometric statistics are off by default.
@@ -105,6 +110,8 @@ test('the asterisks default of Settings is what a new analysis starts with, unti
 
   await page.getByRole('menubar').getByRole('menuitem', { name: 'Analyze' }).click();
   await page.getByRole('menuitem', { name: 'Descriptive statistics' }).click();
+  // A new analysis asks for its options first.
+  await page.getByRole('dialog', { name: 'Descriptive statistics' }).getByRole('button', { name: 'Run' }).click();
   await expect(page.getByRole('table').first()).toContainText('Std. Error of Mean');
   // Its Options show the default of the Settings; the normality tests are off in descriptive statistics.
   await page.getByRole('button', { name: 'Options…' }).click();
@@ -140,6 +147,8 @@ test('the significant digits default of Settings is what a new analysis starts w
 
   await page.getByRole('menubar').getByRole('menuitem', { name: 'Analyze' }).click();
   await page.getByRole('menuitem', { name: 'Descriptive statistics' }).click();
+  // A new analysis asks for its options first.
+  await page.getByRole('dialog', { name: 'Descriptive statistics' }).getByRole('button', { name: 'Run' }).click();
   const table = page.getByRole('table').first();
   await expect(table).toContainText('Std. Deviation0.114018');
   // Its Options show the default of the Settings; its own choice is kept for this analysis only.

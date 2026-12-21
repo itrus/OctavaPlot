@@ -9,22 +9,47 @@ import type { OutliersReply, OutliersResult } from './outliersReply';
 
 type Labels = Record<Id, string>;
 
-/** The row of each value sent, by column (from the input). */
-const rowsOf = (input: Pick<OutliersInput, 'columns'>): Record<Id, string[]> => Object.fromEntries(input.columns.map((c) => [c.id, c.rows]));
-
-/** The outliers of a column as "25 (Row 7); 18.2 (Row 11)", or "None". */
-function outlierList(g: OutliersResult, rows: string[] | undefined, precision: number): string {
-  if (g.outliers.length === 0) return 'None';
-  return g.outliers.map((o) => `${fmt(o.value.value, precision)} (${rows?.[o.position] ?? `value ${o.position + 1}`})`).join('; ');
-}
-
 const outliersCorner = (reply: Pick<OutliersReply, 'options'>): string =>
   reply.options.method === 'rout' ? `ROUT (Q = ${fmt(reply.options.q ?? NaN)}%)` : `Grubbs' test (alpha = ${fmt(reply.options.alpha ?? NaN)}${reply.options.iterate ? ', repeated' : ''})`;
 
-/** The sheet: a column for each column of the table with its outliers, the mean and SD with and without them, and the numbers of the method. */
-export function outliersSheet(reply: OutliersReply, labels: Labels, input: Pick<OutliersInput, 'columns'>, precision = PRECISION_DEFAULT): Sheet {
+/**
+ * The data split in two, each a table of its own tab: the values that are not outliers (the cleaned data) and the outliers alone, each in its column
+ * and its row of the table (a row with no value of the kind is left out). Excluded values are in neither: they were not searched. A column R could
+ * not search keeps all its values in the cleaned data.
+ */
+export function outliersDataSheets(reply: OutliersReply, labels: Labels, input: Pick<OutliersInput, 'columns'>, precision = PRECISION_DEFAULT): { cleaned: Sheet; outliers: Sheet } {
+  const outlying = new Map(reply.results.map((g) => [g.id, new Set(g.unavailable === undefined ? g.outliers.map((o) => o.position) : [])]));
+  // The rows of the table that hold a value, in the order of the table, and where each column has its value in them.
+  const order = new Map<string, { label: string; at: number }>();
+  const where = input.columns.map((c) => {
+    const byRow = new Map<string, number>();
+    c.values.forEach((_, k) => {
+      const key = c.index?.[k] !== undefined ? `r${c.index[k]}` : `n${c.rows[k]}`;
+      if (!order.has(key)) order.set(key, { label: c.rows[k] ?? `value ${k + 1}`, at: c.index?.[k] ?? order.size });
+      byRow.set(key, k);
+    });
+    return byRow;
+  });
+  const rows = [...order.entries()].sort((a, b) => a[1].at - b[1].at);
+  const columns = input.columns.map((c) => ({ id: c.id, label: labels[c.id] ?? c.label }));
+  const sheet = (wantOutliers: boolean): Sheet => ({
+    corner: 'Row',
+    columns,
+    rows: rows.flatMap(([key, { label }]) => {
+      const at = input.columns.map((c, j) => {
+        const k = where[j].get(key);
+        return k !== undefined && (outlying.get(c.id)?.has(k) ?? false) === wantOutliers ? c.values[k] : undefined;
+      });
+      if (at.every((v) => v === undefined)) return [];
+      return [{ key, label, cells: at.map((v) => (v === undefined ? '' : fmt(v, precision))), exact: at.map((v) => (v === undefined ? '' : String(v))) }];
+    }),
+  });
+  return { cleaned: sheet(false), outliers: sheet(true) };
+}
+
+/** The sheet: a column for each column of the table with the number of its outliers, the mean and SD with and without them, and the numbers of the method. */
+export function outliersSheet(reply: OutliersReply, labels: Labels, precision = PRECISION_DEFAULT): Sheet {
   const items = reply.results;
-  const rows = rowsOf(input);
   const { row, gap } = sheetRows(items);
   const ok = (f: (g: OutliersResult) => string) => (g: OutliersResult) => (g.unavailable === undefined ? f(g) : '');
   const grubbs = reply.options.method === 'grubbs';
@@ -35,7 +60,6 @@ export function outliersSheet(reply: OutliersReply, labels: Labels, input: Pick<
     rows: [
       row('n', 'Number of values', (g) => String(g.n)),
       row('count', 'Outliers found', ok((g) => String(g.outliers.length))),
-      row('list', 'Outliers (row)', ok((g) => outlierList(g, rows[g.id], precision))),
       gap('g1'),
       row('mean', 'Mean, all values', (g) => n(g.describe.mean, precision), (g) => exact(g.describe.mean)),
       row('sd', 'SD, all values', (g) => n(g.describe.sd, precision), (g) => exact(g.describe.sd)),
@@ -72,10 +96,9 @@ export function outliersNotes(reply: OutliersReply, labels: Labels, input: Pick<
   return out;
 }
 
-/** The Interpretation: the outliers of each column, then the methods. */
-export function outliersInterpretation(reply: OutliersReply, labels: Labels, input: Pick<OutliersInput, 'columns'>, heading: string, precision = PRECISION_DEFAULT): Interpretation {
+/** The Interpretation: the number of outliers of each column (the values and their rows are in the Outliers tab), then the methods. */
+export function outliersInterpretation(reply: OutliersReply, labels: Labels, heading: string, precision = PRECISION_DEFAULT): Interpretation {
   const F = (v: number) => fmt(v, precision);
-  const rows = rowsOf(input);
   const grubbs = reply.options.method === 'grubbs';
   const items: Rich[] = reply.results.map((g): Rich => {
     const name = b(labels[g.id] ?? g.id);
@@ -86,7 +109,7 @@ export function outliersInterpretation(reply: OutliersReply, labels: Labels, inp
     const robust = !grubbs && g.robust ? ` Robust centre ${F(g.robust.centre.value)}, RSDR ${F(g.robust.rsdr.value)}.` : '';
     return found === 0
       ? r`${name}: no outlier among ${g.n} values.${steps}${robust}`
-      : r`${name}: ${found} ${found === 1 ? 'outlier' : 'outliers'} among ${g.n} values, ${outlierList(g, rows[g.id], precision)}${without}.${steps}${robust}`;
+      : r`${name}: ${found} ${found === 1 ? 'outlier' : 'outliers'} among ${g.n} values (the Outliers tab gives ${found === 1 ? 'it' : 'them'} with ${found === 1 ? 'its row' : 'their rows'})${without}.${steps}${robust}`;
   });
   const methods: Rich[] = grubbs
     ? [

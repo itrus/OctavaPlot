@@ -18,7 +18,7 @@ test.describe('several data sets together', () => {
     const before = await drawing(page);
     await opacity(page).fill('0.4');
     await opacity(page).press('Enter');
-    expect(await drawing(page)).not.toBe(before);
+    await expect.poll(() => drawing(page)).not.toBe(before);
     // The two agree now, and the others were not touched: adding a third that differs makes the field "Mixed".
     await expect(opacity(page)).toHaveValue('0.4');
     await bars(page).nth(2).click({ modifiers: ['Control'] });
@@ -29,7 +29,7 @@ test.describe('several data sets together', () => {
 
     // The dot beside the field takes the setting back in the data sets that had their own.
     await page.getByRole('button', { name: "Reset Opacity to the graph's value" }).click();
-    expect(await drawing(page)).toBe(before);
+    await expect.poll(() => drawing(page)).toBe(before);
     await expect(opacity(page)).toHaveValue('1');
   });
 
@@ -58,9 +58,9 @@ test.describe('several data sets together', () => {
     await bars(page).nth(1).click({ modifiers: ['Control'] });
     await opacity(page).fill('0.3');
     await opacity(page).press('Enter');
-    expect(await drawing(page)).not.toBe(before);
+    await expect.poll(() => drawing(page)).not.toBe(before);
     await page.getByRole('button', { name: "Reset these data sets to the graph's settings" }).click();
-    expect(await drawing(page)).toBe(before);
+    await expect.poll(() => drawing(page)).toBe(before);
   });
 });
 

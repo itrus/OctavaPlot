@@ -1,6 +1,6 @@
 import { nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../inference/nonlinear/nonlinear';
 import { readNonlinearReply } from '../inference/nonlinear/nonlinearReply';
-import { regressionKey, regressionTestOf } from '../inference/regression';
+import { polynomialDegree, regressionKey, regressionTestOf, yPower } from '../inference/regression';
 import { readRegressionReply, type RegressionReply } from '../inference/regressionReply';
 import { analysesOf } from '../project/analysis';
 import { bool, oneOf, record } from '../sanitize';
@@ -67,7 +67,10 @@ export function resolveFit(fit: ChartFit, p: Pick<Project, 'analyses' | 'dataTab
   }
   const key = table ? regressionKey(table, a.level, regressionTestOf(a)) : null;
   const read = key !== null && a.result?.key === key ? readRegressionReply(a.result.reply) : null;
-  return { chosen: true, shape: 'line', reply: read?.ok ? read.reply : null, key, level: a.level, ...choices };
+  // A polynomial is drawn through the points R evaluated it at, like a nonlinear curve.
+  const test = regressionTestOf(a);
+  // A fit to a power of Y is a curve on the scale of Y: R sends it taken back to Y.
+  return { chosen: true, shape: polynomialDegree(test) > 1 || yPower(test) !== 1 ? 'curve' : 'line', reply: read?.ok ? read.reply : null, key, level: a.level, ...choices };
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { Analysis, DataTable, Id, MultipleTest } from '../../types';
 import { correlationInput, type CorrelationVariable } from '../correlation';
 import { STATS_PROTOCOL } from '../rReply';
+import { Y_POWERS } from '../regression';
 
 /**
  * The input of a multiple linear regression, and the request sent to R (protocol 1, procedure "multiple_lm"): the variables are those of a
@@ -38,6 +39,15 @@ export function defaultMultipleTest(input: MultipleInput, table: Pick<DataTable,
   return first ? { dependent: first.id } : null;
 }
 
+/** The power of the variable explained: 1 (as it is) unless one of the powers is given and the fit is not through the origin. */
+export const multiplePower = (test: Pick<MultipleTest, 'origin' | 'power'> | null): number => (test && test.origin !== true && test.power !== undefined && Y_POWERS.includes(test.power) ? test.power : 1);
+
+/** The settings as they are kept: the predictors when some are chosen, the origin when it is set, a power other than 1 (never with the origin). */
+export function normalMultipleTest(test: MultipleTest): MultipleTest {
+  const power = multiplePower(test);
+  return { dependent: test.dependent, ...(test.predictors === undefined ? {} : { predictors: [...test.predictors] }), ...(test.origin === true ? { origin: true as const } : {}), ...(power !== 1 ? { power } : {}) };
+}
+
 /** The settings, or the first settings of the table when there are none. */
 export const multipleTestOf = (analysis: Pick<Analysis, 'multiple'>, input: MultipleInput, table: Pick<DataTable, 'kind'>): MultipleTest | null => analysis.multiple ?? defaultMultipleTest(input, table);
 
@@ -57,10 +67,11 @@ export function multipleRequest(test: MultipleTest | null, level: number, input:
   const chosen = multipleChoice(test, input);
   if ('problem' in chosen) return null;
   const used = [chosen.dependent, ...chosen.predictors];
+  const power = multiplePower(test);
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'multiple_lm' as const,
-    options: { level, dependent: chosen.dependent.id, predictors: chosen.predictors.map((v) => v.id) },
+    options: { level, dependent: chosen.dependent.id, predictors: chosen.predictors.map((v) => v.id), ...(test?.origin === true ? { origin: true } : {}), ...(power !== 1 ? { power } : {}) } as { level: number; dependent: Id; predictors: Id[]; origin?: boolean; power?: number },
     input: { design: 'variables' as const, variables: used.map((v) => ({ id: v.id, values: v.values })) },
   };
 }

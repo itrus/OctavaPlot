@@ -60,9 +60,24 @@ test('outliers by ROUT and Grubbs, and the mixed-effects model of subjects with 
 
   await page.locator('.nav-item').filter({ hasText: 'Outliers of Assay' }).first().click();
   const sheet = page.getByRole('table').first();
-  await expect(sheet).toContainText('25 (Row 7); 18.2 (Row 11)', { timeout: 20000 });
+  const found = sheet.getByRole('row', { name: /^Outliers found/ });
+  await expect(found).toContainText('2', { timeout: 20000 });
   await expect(sheet).toContainText('ROUT (Q = 1%)');
+  await expect(sheet).not.toContainText('Row 7');
   await page.screenshot({ path: info.outputPath('rout.png') });
+  // The outliers, and the values without them, each in a table of its own.
+  await page.getByRole('tab', { name: 'Outliers', exact: true }).click();
+  await expect(sheet.getByRole('row')).toHaveCount(3);
+  await expect(sheet.getByRole('row', { name: /^Row 7/ })).toContainText('25');
+  await expect(sheet.getByRole('row', { name: /^Row 11/ })).toContainText('18.2');
+  await page.getByRole('tab', { name: 'Cleaned data' }).click();
+  await expect(sheet.getByRole('row')).toHaveCount(10);
+  await expect(sheet).not.toContainText('Row 7');
+  await page.getByRole('tab', { name: 'Interpretation' }).click();
+  const words = page.locator('#result-tab-panel');
+  await expect(words).toContainText('2 outliers among 11 values (the Outliers tab gives them with their rows)');
+  await expect(words).not.toContainText('Row 7');
+  await page.getByRole('tab', { name: 'Results' }).click();
 
   // Grubbs' test, once only, from the Options window.
   await page.getByRole('button', { name: /^Options/ }).first().click();
@@ -72,8 +87,11 @@ test('outliers by ROUT and Grubbs, and the mixed-effects model of subjects with 
   await dialog.screenshot({ path: info.outputPath('options.png') });
   await dialog.getByRole('button', { name: 'Run' }).click();
   await expect(sheet).toContainText("Grubbs' test (alpha = 0.05)", { timeout: 20000 });
-  await expect(sheet).toContainText('25 (Row 7)');
-  await expect(sheet).not.toContainText('18.2 (Row 11)');
+  await expect(found).toContainText('1');
+  await page.getByRole('tab', { name: 'Outliers', exact: true }).click();
+  await expect(sheet.getByRole('row')).toHaveCount(2);
+  await expect(sheet.getByRole('row', { name: /^Row 7/ })).toContainText('25');
+  await page.getByRole('tab', { name: 'Results' }).click();
 
   await page.locator('.nav-item').filter({ hasText: 'Repeated measures of Visits' }).first().click();
   await expect(sheet).toContainText('Mixed-effects model', { timeout: 20000 });

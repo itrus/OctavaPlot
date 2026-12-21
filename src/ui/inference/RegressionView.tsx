@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { newId } from '../../model/ids';
 import { regressionTestOf } from '../../model/inference/regression';
 import { readRegressionReply } from '../../model/inference/regressionReply';
-import { regressionInterpretation, regressionNotes, regressionSheet } from '../../model/inference/regressionText';
+import { fitsCurve, regressionInterpretation, regressionNotes, regressionPlotFits, regressionPointsSheets, regressionSheet } from '../../model/inference/regressionText';
 import { regressionRScript } from '../../model/inference/rScript';
 import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
-import { useCommands, useNavigation, usePreferences } from '../../state/AppContext';
+import { useCommands, useHistory, useNavigation, usePreferences } from '../../state/AppContext';
+import { isFreshAnalysis, settleFreshAnalysis } from '../../state/freshAnalyses';
 import { addChart, composeCommands, patchAnalysis, patchLook, setRegressionTest } from '../../state/commands';
 import { newChartStart } from '../../state/settings';
 import { useCommand } from '../components/appCommands';
@@ -15,6 +16,7 @@ import { GoneNotice } from './GoneNotice';
 import { useRegressionRun } from './useRegressionRun';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
+import { blockedMessage } from './useAnalysisBase';
 
 /**
  * The linear regression of an XY table: `lm` of each Y series on X, calculated by R like the other analyses (whenever its table or its
@@ -25,8 +27,11 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
   const { run, setStatus } = useCommands();
   const { setView } = useNavigation();
   const { settings } = usePreferences();
-  const { analysis, table, input, request, run: r } = useRegressionRun(analysisId);
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  const { cancelNewAnalysis } = useHistory();
+  // A regression the user has just made asks for its options first, and nothing is asked of R until they are applied (state/freshAnalyses.ts).
+  const [pending, setPending] = useState(() => !onContent && isFreshAnalysis(analysisId));
+  const { analysis, table, input, request, run: r } = useRegressionRun(analysisId, undefined, pending);
+  const [optionsOpen, setOptionsOpen] = useState(pending);
   const read = useMemo(() => (r.shown === undefined ? null : readRegressionReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.series ?? []).map((s) => [s.id, s.label])), [input]);
   const convention = analysis ? starsOf(analysis, settings) : 'three';
@@ -35,15 +40,19 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
     if (!read?.ok || !input) return null;
     const reply = read.reply;
     const rInput = request && table ? regressionRScript(request, labels, table.name, input.xLabel) : '';
+    const plots = regressionPlotFits(reply, labels, input.series, precision);
     return {
       sheet: regressionSheet(reply, labels, convention, precision),
-      interpretation: regressionInterpretation(reply, labels, 'Linear regression', input.xLabel, input.pooled, precision),
+      interpretation: regressionInterpretation(reply, labels, reply.options.degree !== undefined ? 'Polynomial regression' : 'Linear regression', input.xLabel, input.pooled, precision, input.series),
+      residuals: regressionPointsSheets(reply, labels, input.series, precision),
+      residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
-      banner: reply.status === 'failed' ? 'R could not fit a line to any series. The notes below say why.' : undefined,
+      banner: reply.status === 'failed' ? `R could not fit ${fitsCurve(reply) ? 'a curve' : 'a line'} to any series. The notes below say why.` : undefined,
       notes: [
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
-        ...reply.results.flatMap((g) => regressionNotes(g, labels, input)),
+        ...reply.results.flatMap((g) => regressionNotes(g, labels, input, fitsCurve(reply))),
+        ...plots.notes,
       ],
     };
   }, [read, labels, convention, precision, request, table, input]);
@@ -64,11 +73,20 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
   if (!analysis) return <GoneNotice what="analysis" />;
   if (!table || !input) return <GoneNotice what="table" xy />;
   const openOptions = () => setOptionsOpen(true);
+  /** Cancelled before the options were ever chosen: the new analysis is taken back and the table shown again, as for the other tests. */
+  const closeOptions = () => {
+    setOptionsOpen(false);
+    if (!pending) return;
+    settleFreshAnalysis(analysis.id);
+    setPending(false);
+    cancelNewAnalysis(analysis.id);
+    setView({ kind: 'table', id: table.id });
+  };
 
   return (
     <RAnalysisView
       name={analysis.name}
-      blocked={input.refusal ? <div className="field-error test-message">{input.refusal}</div> : undefined}
+      blocked={input.refusal ? <div className="field-error test-message">{input.refusal}</div> : pending ? blockedMessage(null, false, openOptions) : undefined}
       run={r}
       readError={read && !read.ok ? read.error : undefined}
       content={content}
@@ -78,14 +96,16 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
         optionsOpen && (
           <RegressionOptionsDialog
             level={analysis.level}
-            origin={regressionTestOf(analysis).origin}
+            test={regressionTestOf(analysis)}
             tableName={table.name}
             display={{ normality: normalityOf(analysis), lognormality: lognormalityOf(analysis), stars: convention, precision }}
-            onApply={(level, origin, display) => {
-              run('Regression options', composeCommands(setRegressionTest(analysis.id, { origin }, level), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
+            onApply={(level, test, display) => {
+              run('Regression options', composeCommands(setRegressionTest(analysis.id, test, level), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
+              settleFreshAnalysis(analysis.id);
+              setPending(false);
               setOptionsOpen(false);
             }}
-            onClose={() => setOptionsOpen(false)}
+            onClose={closeOptions}
           />
         )
       }

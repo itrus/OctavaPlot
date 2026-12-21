@@ -220,3 +220,22 @@ describe('drawResult: the estimation plot', () => {
     expect(textsOf(drawResult(result({ part: 'plot' }), TEXTS, 'Analysis', BOX, 0, 'p').svg).join(' ')).toMatch(/no estimation plot/);
   });
 });
+
+describe('drawResult: the plots of the residuals', () => {
+  const points = [-1.2, 0.4, 1.1, -0.3, 2.6].map((residual, i) => ({ along: i + 1, residual, quantile: [-1.18, 0, 0.5, -0.5, 1.18][i], influential: i === 4, name: `point ${i + 1}` }));
+  const withPlots: ResultTexts = { ...TEXTS, residualPlots: [{ label: 'Signal', along: 'x', flag: 'influential', points }] };
+
+  it('draws the plots scaled into the panel, under the title, clipped to it', () => {
+    const d = drawResult(result({ part: 'residualPlots', title: 'Residuals' }), withPlots, 'Analysis', BOX, 0, 'r');
+    expect(textsOf(d.svg)[0]).toBe('Residuals');
+    expect(d.svg).toContain('Standardised residual');
+    expect(d.svg).toContain('Normal quantile');
+    expect(d.svg).toMatch(/transform="translate\([\d.]+ [\d.]+\) scale\(0\.\d+\)"/);
+    expect(d.svg).toContain('clip-path="url(#r-clip)"');
+  });
+
+  it('says so when the analysis has none', () => {
+    expect(textsOf(drawResult(result({ part: 'residualPlots' }), TEXTS, 'Analysis', BOX, 0, 'r').svg).join(' ')).toMatch(/no plots of the residuals/);
+    expect(textsOf(drawResult(result({ part: 'residualPlots' }), { ...TEXTS, residualPlots: [] }, 'Analysis', BOX, 0, 'r').svg).join(' ')).toMatch(/no plots of the residuals/);
+  });
+});

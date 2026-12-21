@@ -1,4 +1,5 @@
 import type { EstimationData } from '../inference/estimation/estimationReply';
+import type { ResidualPlotFit } from '../inference/diagnostics/residualPlotData';
 import type { Interpretation } from '../inference/methods';
 import type { AnalysisKind, Id, Layout, LayoutResult, ResultPart } from '../types';
 import type { Sheet } from './resultSheet';
@@ -10,14 +11,18 @@ import type { Sheet } from './resultSheet';
  * memory (state/resultTexts.ts) and are handed to the drawing of the page.
  */
 
-/** The parts, in the order they are offered, with their names (the plot only for the tests of groups of a column table). */
+/** The parts, in the order they are offered, with their names (the estimation plot only for the tests of groups of a column table, the residual plots only for the regressions). */
 export const RESULT_PARTS: ReadonlyArray<{ part: ResultPart; label: string }> = [
   { part: 'interpretation', label: 'Interpretation' },
   { part: 'table', label: 'Results table' },
   { part: 'rinput', label: 'R input' },
   { part: 'routput', label: 'R output' },
   { part: 'plot', label: 'Estimation plot' },
+  { part: 'residualPlots', label: 'Residual plots' },
 ];
+
+/** The analyses that have plots of the residuals (the checks of a fit). */
+export const RESIDUAL_PLOT_KINDS: readonly AnalysisKind[] = ['regression', 'nonlinear', 'multiple'];
 
 export const RESULT_PT_DEFAULT = 8;
 export const RESULT_PT_MIN = 4;
@@ -37,6 +42,8 @@ export interface ResultTexts {
   rOutput: string;
   /** What the estimation plot draws (a test of independent groups of a column table, or of three or more groups); absent for any other analysis. */
   estimation?: EstimationData;
+  /** What the plots of the residuals draw (a linear, nonlinear or multiple regression with its checks); absent for any other analysis. */
+  residualPlots?: ResidualPlotFit[];
 }
 
 const PARTS = RESULT_PARTS.map((p) => p.part);

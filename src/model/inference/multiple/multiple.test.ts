@@ -3,9 +3,10 @@ import { createColumnTable, createContingencyTable, createXyTable } from '../../
 import type { DataTable } from '../../types';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
-import { defaultMultipleTest, multipleChoice, multipleInput, multipleRequest } from './multiple';
+import { defaultMultipleTest, multipleChoice, multipleInput, multiplePower, multipleRequest, normalMultipleTest } from './multiple';
+import { MULTIPLE_LOG, MULTIPLE_ORIGIN, MULTIPLE_VARIABLES } from '../__tests__/contract40Replies';
 import { readMultipleReply } from './multipleReply';
-import { multipleInterpretation, multipleNotes, multipleSheet } from './multipleText';
+import { multipleInterpretation, multipleNotes, multiplePointsSheets, multipleSheet } from './multipleText';
 
 /** A column table with these columns (null = empty). */
 function columns(values: Array<Array<number | null>>): DataTable {
@@ -110,5 +111,92 @@ describe('multipleRScript', () => {
     expect(script).toContain('fit <- lm(d[[1]] ~ ., data = d[-1])');
     expect(script).toContain(`= c(2, 1, 4, 3, NA`);
     expect(script).toContain('vif <- sapply(');
+  });
+});
+
+/** Least squares by hand: the coefficients of y on the columns of X (the normal equations, Gauss-Jordan), and R squared about the mean, or about 0 without an intercept. */
+function leastSquares(X: number[][], y: number[], aboutZero: boolean) {
+  const k = X[0].length;
+  const a = Array.from({ length: k }, (_, i) => [...Array.from({ length: k }, (_, j) => X.reduce((t, r) => t + r[i] * r[j], 0)), X.reduce((t, r, m) => t + r[i] * y[m], 0)]);
+  for (let c = 0; c < k; c++) {
+    const pivot = a[c][c];
+    a[c] = a[c].map((v) => v / pivot);
+    a.forEach((r, i) => {
+      if (i !== c) a[i] = r.map((v, j) => v - r[c] * a[c][j]);
+    });
+  }
+  const b = a.map((r) => r[k]);
+  const rss = y.reduce((t, v, i) => t + (v - X[i].reduce((u, x, j) => u + x * b[j], 0)) ** 2, 0);
+  const mean = aboutZero ? 0 : y.reduce((t, v) => t + v, 0) / y.length;
+  return { b, r2: 1 - rss / y.reduce((t, v) => t + (v - mean) ** 2, 0) };
+}
+
+describe('a multiple regression through the origin, and of a power of Y (contract 40)', () => {
+  const [yv, av, bv] = MULTIPLE_VARIABLES.map((v) => v.values);
+  const names = { y: 'Yield', a: 'Dose', b: 'Time' };
+  const replyOf = (raw: unknown) => {
+    const r = readMultipleReply(raw);
+    if (!r.ok) throw new Error(r.error);
+    return r.reply;
+  };
+
+  it('keeps and sends the origin, and a power only without it', () => {
+    expect(normalMultipleTest({ dependent: 'y', origin: true, power: 0 })).toEqual({ dependent: 'y', origin: true });
+    expect(normalMultipleTest({ dependent: 'y', power: 1 })).toEqual({ dependent: 'y' });
+    expect(multiplePower({ power: 3 })).toBe(1);
+    const input = multipleInput(C);
+    expect(multipleRequest({ dependent: Y, origin: true }, 0.95, input)?.options).toEqual({ level: 0.95, dependent: Y, predictors: [A, B], origin: true });
+    expect(multipleRequest({ dependent: Y, power: -1 }, 0.95, input)?.options).toEqual({ level: 0.95, dependent: Y, predictors: [A, B], power: -1 });
+    expect(multipleRequest({ dependent: Y, origin: true, power: -1 }, 0.95, input)?.options).toEqual({ level: 0.95, dependent: Y, predictors: [A, B], origin: true });
+  });
+
+  it('fits through the origin as least squares by hand does, and reads and words every predictor', () => {
+    const r = replyOf(MULTIPLE_ORIGIN);
+    const g = r.results[0];
+    const hand = leastSquares(av.map((v, i) => [v, bv[i]]), yv, true);
+    expect(r.options).toMatchObject({ origin: true });
+    expect(g.coefficients.map((c) => c.name)).toEqual(['a', 'b']);
+    g.coefficients.forEach((c, j) => expect(c.estimate.value).toBeCloseTo(hand.b[j], 10));
+    expect(g.rSquared?.value).toBeCloseTo(hand.r2, 12);
+    expect(g.coefficients.every((c) => c.vif !== undefined)).toBe(true);
+    expect(g.diagnostics?.boxCox).toBeUndefined();
+    const sheet = multipleSheet(r, names);
+    expect(sheet.corner).toBe('Yield (multiple regression through the origin, lm)');
+    expect(sheet.rows.find((row) => row.key === 'r2')?.label).toBe('R squared (about 0)');
+    expect(sheet.rows.map((row) => row.label)).not.toContain('Intercept');
+    const text = interpretationText(multipleInterpretation(r, names, 'Multiple regression', { averaged: false }));
+    expect(text).toContain('Dose: statistically significant with the other predictors held fixed');
+    expect(text).toContain('Time: not statistically significant');
+    expect(text).toContain('through the origin (no intercept)');
+    expect(text).toContain('compares the model with Yield = 0');
+  });
+
+  it('fits log Y as least squares by hand does, and names it by its power', () => {
+    const r = replyOf(MULTIPLE_LOG);
+    const g = r.results[0];
+    const hand = leastSquares(av.map((v, i) => [1, v, bv[i]]), yv.map(Math.log), false);
+    expect(r.options).toMatchObject({ power: 0 });
+    g.coefficients.forEach((c, j) => expect(c.estimate.value).toBeCloseTo(hand.b[j], 10));
+    expect(g.rSquared?.value).toBeCloseTo(hand.r2, 12);
+    expect(g.diagnostics?.boxCox).toBeUndefined();
+    expect(multipleSheet(r, names).corner).toBe('log Yield (multiple regression, lm)');
+    expect(multiplePointsSheets(r)?.[0]?.sheet?.columns[0].label).toBe('log Y');
+    const text = interpretationText(multipleInterpretation(r, names, 'Multiple regression', { averaged: false }));
+    expect(text).toContain('explained a statistically significant part of log Yield');
+    expect(text).toContain('Each value of Yield was replaced by log Yield before the fit');
+  });
+
+  it('writes the R script without an intercept, or with the power of the first column, and without Box-Cox', () => {
+    const input = multipleInput(C);
+    const labelsOf = Object.fromEntries(input.variables.map((v) => [v.id, v.label]));
+    const origin = multipleRequest({ dependent: Y, origin: true }, 0.95, input);
+    const log = multipleRequest({ dependent: Y, power: 0 }, 0.95, input);
+    if (!origin || !log) throw new Error('no request');
+    const o = multipleRScript(origin, labelsOf, 'C');
+    expect(o).toContain('fit <- lm(d[[1]] ~ 0 + ., data = d[-1])');
+    expect(o).not.toContain('boxcox_power');
+    const l = multipleRScript(log, labelsOf, 'C');
+    expect(l).toContain('d[[1]] <- log(d[[1]])');
+    expect(l).not.toContain('boxcox_power');
   });
 });

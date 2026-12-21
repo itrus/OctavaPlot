@@ -29,6 +29,9 @@ export const calcStats = { computed: 0, hits: 0 };
 const BUDGET = 4_000_000;
 /** A cap on the number of entries too, since many tiny inputs cost little each but their results are not free. */
 const MAX_ENTRIES = 20000;
+/** The limits in force: the two above, unless a test has set smaller ones (setCalcCacheLimits) to reach them with small inputs. */
+let budget = BUDGET;
+let maxEntries = MAX_ENTRIES;
 
 interface Entry {
   value: unknown;
@@ -94,14 +97,14 @@ function storeCalc(id: CalcIdentity, value: unknown): void {
     cache.delete(key);
     used -= old.cost;
   }
-  if (cost > BUDGET) return;
+  if (cost > budget) return;
   cache.set(key, { value, cost, kind: id.kind });
   used += cost;
   // The oldest results go first, but a fit only when nothing else is left to drop: a worker's fit reaches the screen through this cache,
   // and thousands of summaries stored after it must not push it out before the redraw asks for it.
   for (const keepFits of [true, false]) {
     for (const [oldest, e] of cache) {
-      if (used <= BUDGET && cache.size <= MAX_ENTRIES) break;
+      if (used <= budget && cache.size <= maxEntries) break;
       if (keepFits && e.kind === 'fit' && oldest !== key) continue;
       cache.delete(oldest);
       used -= e.cost;
@@ -123,10 +126,21 @@ export function cachedCalc<T>(id: CalcIdentity, compute: () => T): T {
   return made;
 }
 
-/** Forget everything; for the tests. */
+/** Forget everything and put back the limits; for the tests. */
 export function clearCalcCache(): void {
   cache.clear();
   used = 0;
+  budget = BUDGET;
+  maxEntries = MAX_ENTRIES;
+}
+
+/**
+ * Smaller limits, for the tests: the rules of the budget and of the cap on entries are the same at any size, and a test that reaches the
+ * real ones needs millions of values. clearCalcCache (run before and after each test) puts the real limits back.
+ */
+export function setCalcCacheLimits(limits: { budget?: number; maxEntries?: number }): void {
+  budget = limits.budget ?? BUDGET;
+  maxEntries = limits.maxEntries ?? MAX_ENTRIES;
 }
 
 /**

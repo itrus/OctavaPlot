@@ -155,4 +155,22 @@ test('for an XY table the Regression submenu offers all four, and the linear reg
   await sub.getByRole('menuitem', { name: /^Linear regression/ }).click();
   await expect(page.getByRole('dialog', { name: 'New analysis' })).toHaveCount(0);
   await expect(page.locator('.nav-item').filter({ hasText: /Linear regression/ })).toHaveCount(1);
+  // A new linear regression asks for its options before R is asked anything; Cancel takes it back and shows the table again.
+  await expect(page.getByRole('dialog', { name: /regression/i })).toBeVisible();
+  await expect(page.getByText('Choose the options, and the test runs in R.')).toBeVisible();
+  await page.getByRole('dialog', { name: /regression/i }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.nav-item').filter({ hasText: /Linear regression/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Made again and Run: now R is asked.
+  const sent: unknown[] = [];
+  await page.route('**/api/stats/v1/run', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.abort();
+  });
+  await openAnalyze(page);
+  await (await openFamily(page, /^Regression/, 'Regression')).getByRole('menuitem', { name: /^Linear regression/ }).click();
+  await page.waitForTimeout(300);
+  expect(sent).toHaveLength(0);
+  await page.getByRole('dialog', { name: /regression/i }).getByRole('button', { name: 'Run' }).click();
+  await expect.poll(() => sent.length).toBe(1);
 });

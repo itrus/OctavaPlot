@@ -9,22 +9,20 @@ import { FitWindowIcon } from './ui/components/icons';
 import { MenuBar } from './ui/components/MenuBar';
 import { buildMenus, runShortcut, type MenuContext } from './ui/appMenus';
 import { shortcutOf, type ShortcutAction, isTextEntryTarget } from './ui/components/appShortcuts';
-import { ShortcutsDialog } from './ui/dialogs/ShortcutsDialog';
 import { setProjectName } from './state/commands';
-import { InfoDialog } from './ui/dialogs/InfoDialog';
-import { ImportPrismDialog } from './ui/dialogs/ImportPrismDialog';
 import { addImportedTables } from './state/prism/addTables';
-import { PRISM_ACCEPT, readPrismFile } from './state/prism/prismImport';
+import { PRISM_ACCEPT } from './state/prism/accept';
 import type { PrismImport } from './state/prism/toTables';
-import { SettingsDialog } from './ui/dialogs/SettingsDialog';
-import { RecoveryDialog } from './ui/dialogs/RecoveryDialog';
 import type { Project } from './model/types';
-import { RepairNotesDialog } from './ui/dialogs/RepairNotesDialog';
 import { LOAD_OTHER_TAB_WARNING, RecoveryConflictBanner } from './ui/components/RecoveryConflictBanner';
 import { WheelRange } from './ui/components/WheelRange';
 import { downloadBlob } from './util/download';
 import { ResultProbes } from './ui/inference/ResultProbes';
 import { exportFileName } from './util/fileName';
+import { AnalysisView as AnalysisPage } from './ui/views/AnalysisView';
+import { ShortcutsDialog } from './ui/dialogs/ShortcutsDialog';
+import { RepairNotesDialog } from './ui/dialogs/RepairNotesDialog';
+import { RecoveryDialog } from './ui/dialogs/RecoveryDialog';
 
 /** The browser's save-file dialog (File System Access API; not in every browser). */
 type SaveFilePicker = (options: {
@@ -32,13 +30,19 @@ type SaveFilePicker = (options: {
   types: Array<{ description: string; accept: Record<string, string[]> }>;
 }) => Promise<{ name: string; createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }> }>;
 
-// Each workspace view is its own chunk, loaded when first opened.
+// Each workspace view is its own chunk, loaded when first opened. The page of an analysis is not: it only picks the view of the analysis's
+// kind, which loads on demand itself (ui/inference/analysisViews.tsx).
 const DataTableView = lazy(() => import('./ui/views/DataTableView').then((m) => ({ default: memo(m.DataTableView) })));
-const AnalysisView = lazy(() => import('./ui/views/AnalysisView').then((m) => ({ default: memo(m.AnalysisView) })));
+const AnalysisView = memo(AnalysisPage);
 const LayoutView = lazy(() => import('./ui/views/LayoutView').then((m) => ({ default: memo(m.LayoutView) })));
 const FolderView = lazy(() => import('./ui/views/FolderView').then((m) => ({ default: memo(m.FolderView) })));
 const GraphView = lazy(() => import('./ui/views/GraphView').then((m) => ({ default: memo(m.GraphView) })));
 const Inspector = lazy(() => import('./ui/inspector/Inspector').then((m) => ({ default: memo(m.Inspector) })));
+// The larger dialogs too, loaded when first opened (Info holds the benchmark, Import from Prism the file readers). The small ones
+// (Keyboard shortcuts, Repair notes, Recovery: about 1 kB each) are in the main bundle: a chunk of their own would only add a file.
+const InfoDialog = lazy(() => import('./ui/dialogs/InfoDialog').then((m) => ({ default: m.InfoDialog })));
+const ImportPrismDialog = lazy(() => import('./ui/dialogs/ImportPrismDialog').then((m) => ({ default: m.ImportPrismDialog })));
+const SettingsDialog = lazy(() => import('./ui/dialogs/SettingsDialog').then((m) => ({ default: m.SettingsDialog })));
 
 // Keep shell-only changes (status and zoom controls) out of unrelated workspace trees.
 const MemoNavigator = memo(Navigator);
@@ -242,6 +246,7 @@ function Shell() {
   const importPrismFile = async (file: File) => {
     const token = ++prismToken.current;
     try {
+      const { readPrismFile } = await import('./state/prism/prismImport');
       const result = await readPrismFile(file);
       if (token === prismToken.current) setPrismImport(result);
     } catch (err) {
@@ -444,25 +449,29 @@ function Shell() {
           <PanelIcon side="right" />
         </button>
       </footer>
-      {infoOpen && <InfoDialog onClose={() => setInfoOpen(false)} />}
-      {prismImport && (
-        <ImportPrismDialog
-          result={prismImport}
-          onClose={() => setPrismImport(null)}
-          onImport={(items) => {
-            const { command, ids } = addImportedTables(items);
-            run(items.length === 1 ? 'Import a table from Prism' : 'Import tables from Prism', command);
-            setView({ kind: 'table', id: ids[0] });
-            setStatus(`Imported ${items.length} table${items.length === 1 ? '' : 's'} from ${prismImport.source}.`);
-            setPrismImport(null);
-          }}
-        />
-      )}
-      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-      {repairsOpen && repairs && <RepairNotesDialog fileName={repairs.file} notes={repairs.notes} onClose={() => setRepairsOpen(false)} />}
+      <Suspense fallback={null}>
+        {infoOpen && <InfoDialog onClose={() => setInfoOpen(false)} />}
+        {prismImport && (
+          <ImportPrismDialog
+            result={prismImport}
+            onClose={() => setPrismImport(null)}
+            onImport={(items) => {
+              const { command, ids } = addImportedTables(items);
+              run(items.length === 1 ? 'Import a table from Prism' : 'Import tables from Prism', command);
+              setView({ kind: 'table', id: ids[0] });
+              setStatus(`Imported ${items.length} table${items.length === 1 ? '' : 's'} from ${prismImport.source}.`);
+              setPrismImport(null);
+            }}
+          />
+        )}
+        {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+        {repairsOpen && repairs && <RepairNotesDialog fileName={repairs.file} notes={repairs.notes} onClose={() => setRepairsOpen(false)} />}
+      </Suspense>
       {recoveryConflict && <RecoveryConflictBanner onKeep={keepThisTab} onLoad={() => window.confirm(LOAD_OTHER_TAB_WARNING) && loadOtherTab()} onSave={() => void saveProject()} />}
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
-      {recoveryOpen && <RecoveryDialog onClose={() => setRecoveryOpen(false)} />}
+      <Suspense fallback={null}>
+        {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+        {recoveryOpen && <RecoveryDialog onClose={() => setRecoveryOpen(false)} />}
+      </Suspense>
       <ResultProbes />
     </div>
   );

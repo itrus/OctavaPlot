@@ -5,6 +5,7 @@ import type { LayoutResult } from '../../model/types';
 import { n2 } from '../../model/units';
 import { measureText } from '../shared/parts/text';
 import { estimationPlot } from './estimationPlot';
+import { residualPlots } from './residualPlots';
 import { escapeXml } from './sceneMarkup';
 
 /**
@@ -248,10 +249,13 @@ function notice(message: string, box: Box, id: string): ResultDrawing {
   return { svg, fontPt: size, clipped: false };
 }
 
-/** The estimation plot in a panel: the drawing scaled to fit under the title, centred. */
+/** The estimation plot or the plots of the residuals in a panel: the drawing scaled to fit under the title, centred. */
 function drawPlot(result: LayoutResult, texts: ResultTexts, analysisName: string, area: Box, box: Box, domId: string, title: string): ResultDrawing {
-  const plot = texts.estimation ? estimationPlot(texts.estimation.groups, texts.estimation.results, '', texts.estimation.reference, texts.estimation.ranked) : null;
-  if (!plot) return notice(`${analysisName}: no estimation plot (it needs a column table, and R's answer).`, area, domId);
+  const residuals = result.part === 'residualPlots';
+  const plot = residuals
+    ? (texts.residualPlots && texts.residualPlots.length > 0 ? residualPlots(texts.residualPlots) : null)
+    : texts.estimation ? estimationPlot(texts.estimation.groups, texts.estimation.results, '', texts.estimation.reference, texts.estimation.ranked) : null;
+  if (!plot) return notice(residuals ? `${analysisName}: no plots of the residuals (they need a regression and its checks from R).` : `${analysisName}: no estimation plot (it needs a column table, and R's answer).`, area, domId);
   const size = result.fontSizePt;
   const titleH = title === '' ? 0 : size * PLOT_TITLE_SCALE * LEADING + size * 0.4;
   const room = { w: area.w, h: Math.max(1, area.h - titleH) };
@@ -275,7 +279,7 @@ export function drawResult(result: LayoutResult, texts: ResultTexts | null | und
   if (analysisName === undefined) return notice('The analysis is no longer in the project.', area, domId);
   if (!texts) return notice(`${analysisName}: no result yet (the analysis needs its settings, or R has not answered).`, area, domId);
   const title = result.title.trim();
-  if (result.part === 'plot') return drawPlot(result, texts, analysisName, area, box, domId, title);
+  if (result.part === 'plot' || result.part === 'residualPlots') return drawPlot(result, texts, analysisName, area, box, domId, title);
   const laidAt = (size: number): { body: Laid; titleH: number } => {
     const titleH = title === '' ? 0 : size * TITLE_SCALE * LEADING + size * 0.4;
     const width = area.w;

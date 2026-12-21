@@ -4,10 +4,12 @@ import { createXyTable } from '../defaults';
 import { NO_FIT_SETTINGS, resolveFit } from '../options/fitOptions';
 import type { Analysis, DataTable } from '../types';
 import { POLY_REPLY, POLY_X, POLY_Y } from './__tests__/polynomialReply';
+import { GROW, INVERSE_GROW, LINE, LOG_GROW, POLY_ORIGIN } from './__tests__/contract40Replies';
+import { studentTQuantileUpper } from '../../stats/special';
 import { LM_ORIGIN_REPLY } from './__tests__/rReplies';
-import { DEFAULT_REGRESSION_TEST, polynomialDegree, regressionInput, regressionKey, regressionRequest, regressionTestOf } from './regression';
+import { DEFAULT_REGRESSION_TEST, normalRegressionTest, polynomialDegree, regressionInput, regressionKey, regressionRequest, regressionTestOf, yPower } from './regression';
 import { readRegressionReply } from './regressionReply';
-import { regressionInterpretation, regressionNotes, regressionSheet } from './regressionText';
+import { fitsCurve, regressionInterpretation, regressionNotes, regressionPointsSheets, regressionSheet } from './regressionText';
 import { regressionRScript } from './rScript';
 
 /** The sample of the reply: x = 1 to 5, y = 2.1, 3.9, 6.2, 7.8, 10.1 (a line through the origin by hand: slope = sum(xy) / sum(x²) = 110.2 / 55 = 2.0036). */
@@ -99,9 +101,10 @@ describe('a linear regression through the origin: the R script', () => {
 });
 
 /** Least squares by hand, apart from R: the normal equations X'X b = X'y with the raw powers of x, solved by Gauss-Jordan elimination with the inverse alongside. */
-function leastSquares(xs: number[], ys: number[], degree: number) {
-  const k = degree + 1;
-  const rowsOf = xs.map((x) => Array.from({ length: k }, (_, j) => x ** j));
+function leastSquares(xs: number[], ys: number[], degree: number, origin = false) {
+  const first = origin ? 1 : 0;
+  const k = degree + 1 - first;
+  const rowsOf = xs.map((x) => Array.from({ length: k }, (_, j) => x ** (j + first)));
   const xtx = Array.from({ length: k }, (_, i) => Array.from({ length: k }, (_, j) => rowsOf.reduce((s, r) => s + r[i] * r[j], 0)));
   const xty = Array.from({ length: k }, (_, i) => rowsOf.reduce((s, r, m) => s + r[i] * ys[m], 0));
   const a = xtx.map((r, i) => [...r, ...Array.from({ length: k }, (_, j) => (i === j ? 1 : 0)), xty[i]]);
@@ -119,7 +122,8 @@ function leastSquares(xs: number[], ys: number[], degree: number) {
   const fitted = rowsOf.map((r) => r.reduce((s, v, j) => s + v * b[j], 0));
   const rss = ys.reduce((s, y, i) => s + (y - fitted[i]) ** 2, 0);
   const mean = ys.reduce((s, y) => s + y, 0) / ys.length;
-  const tss = ys.reduce((s, y) => s + (y - mean) ** 2, 0);
+  // Without an intercept R measures R squared about 0.
+  const tss = ys.reduce((s, y) => s + (y - (origin ? 0 : mean)) ** 2, 0);
   const df = ys.length - k;
   const s2 = rss / df;
   return { b, se: inverse.map((r, j) => Math.sqrt(s2 * r[j])), r2: 1 - rss / tss, sigma: Math.sqrt(s2), df, regressionSS: tss - rss };
@@ -137,20 +141,20 @@ const poly = polyRead.reply;
 const quadratic = { origin: false, degree: 2 };
 
 describe('a polynomial regression: the setting and the request', () => {
-  it('reads the degree only when it is a whole number from 2 to 10 and the line is not through the origin; anything else is a straight line', () => {
+  it('reads the degree only when it is a whole number from 2 to 10, through the origin too; anything else is a straight line', () => {
     expect(polynomialDegree({ origin: false, degree: 2 })).toBe(2);
     expect(polynomialDegree({ origin: false, degree: 10 })).toBe(10);
     expect(polynomialDegree({ origin: false })).toBe(1);
     expect(polynomialDegree({ origin: false, degree: 1 })).toBe(1);
     expect(polynomialDegree({ origin: false, degree: 11 })).toBe(1);
     expect(polynomialDegree({ origin: false, degree: 2.5 })).toBe(1);
-    expect(polynomialDegree({ origin: true, degree: 3 })).toBe(1);
+    expect(polynomialDegree({ origin: true, degree: 3 })).toBe(3);
   });
 
-  it('sends the degree only above 1, never with the origin, and the stored result of each degree is its own', () => {
+  it('sends the degree only above 1, with the origin too, and the stored result of each degree is its own', () => {
     expect(regressionRequest(0.95, polyInput, quadratic)?.options).toEqual({ level: 0.95, degree: 2 });
     expect(regressionRequest(0.95, polyInput, { origin: false, degree: 1 })?.options).toEqual({ level: 0.95 });
-    expect(regressionRequest(0.95, polyInput, { origin: true, degree: 3 })?.options).toEqual({ level: 0.95, origin: true });
+    expect(regressionRequest(0.95, polyInput, { origin: true, degree: 3 })?.options).toEqual({ level: 0.95, origin: true, degree: 3 });
     const keys = [regressionKey(polyTable, 0.95), regressionKey(polyTable, 0.95, quadratic), regressionKey(polyTable, 0.95, { origin: false, degree: 3 })];
     expect(new Set(keys).size).toBe(3);
     expect(regressionKey(polyTable, 0.95, { origin: false, degree: 1 })).toBe(keys[0]);
@@ -244,5 +248,143 @@ describe('a polynomial regression: the R script', () => {
     expect(script).toContain('degree <- 3');
     expect(script).toContain('poly(z, degree, raw = TRUE)');
     expect(script).not.toContain('lm(y ~ x, data = d)');
+  });
+});
+
+/** A reply of R as typed values. */
+function replyOf(raw: unknown) {
+  const r = readRegressionReply(raw);
+  if (!r.ok) throw new Error(r.error);
+  return r.reply;
+}
+
+describe('a polynomial through the origin (contract 40)', () => {
+  const lineTable = table([LINE.x, LINE.y]);
+  const lineInput = regressionInput(lineTable);
+  const lineLabels = Object.fromEntries(lineInput.series.map((v) => [v.id, v.label]));
+  const r = replyOf(POLY_ORIGIN);
+  const g = r.results[0];
+  const hand = leastSquares(LINE.x, LINE.y, 2, true);
+
+  it('gives the coefficients of x and x² with no intercept, and R squared about 0, as least squares by hand does', () => {
+    expect(r.options).toEqual({ level: 0.95, origin: true, degree: 2 });
+    expect(g.coefficients.map((c) => c.name)).toEqual(['x', 'x^2']);
+    g.coefficients.forEach((c, j) => {
+      expect(c.estimate.value).toBeCloseTo(hand.b[j], 10);
+      expect(c.se.value).toBeCloseTo(hand.se[j], 10);
+    });
+    expect(g.df).toBe(LINE.x.length - 2);
+    expect(g.rSquared?.value).toBeCloseTo(hand.r2, 12);
+    // The curve is drawn from the origin; a power of Y and the Box-Cox power are not made through the origin.
+    expect(g.curve?.from).toBe(0);
+    expect(g.diagnostics?.boxCox).toBeUndefined();
+  });
+
+  it('is laid out and worded as a polynomial through the origin', () => {
+    const sheet = regressionSheet(r, lineLabels);
+    const names = sheet.rows.map((row) => row.label);
+    expect(names).toEqual(expect.arrayContaining(['x', 'x^2', 'R squared (about 0)']));
+    expect(names).not.toContain('Intercept');
+    const text = words(regressionInterpretation(r, lineLabels, 'Polynomial regression', 'X', false));
+    expect(text).toContain('the polynomial of degree 2 in X through the origin');
+    expect(text).toContain('of the sum of squares of Y about 0');
+    expect(text).toContain('The highest power, x^2,');
+    expect(text).toMatch(/through the origin.*no intercept/);
+  });
+
+  it('writes the R script without an intercept, X scaled but not centred, and no Box-Cox', () => {
+    const request = regressionRequest(0.95, lineInput, { origin: true, degree: 2 });
+    if (!request) throw new Error('no request');
+    const script = regressionRScript(request, lineLabels, 'T', 'X');
+    expect(script).toContain('lm(y ~ 0 + poly(z, degree, raw = TRUE), data = d)');
+    expect(script).toContain('c0 <- 0; s0 <- sqrt(mean(d$x^2))');
+    expect(script).toContain('tm <- tm[-1, -1, drop = FALSE]');
+    expect(script).not.toContain('boxcox_power');
+  });
+});
+
+describe('a line fitted to a power of Y (contract 40)', () => {
+  const growTable = table([GROW.x, GROW.y]);
+  const growInput = regressionInput(growTable);
+  const growLabels = Object.fromEntries(growInput.series.map((v) => [v.id, v.label]));
+  const log = replyOf(LOG_GROW);
+  const inverse = replyOf(INVERSE_GROW);
+
+  it('keeps a power only when it is one offered and the line is not through the origin, and sends it', () => {
+    expect(yPower({ origin: false, power: 0 })).toBe(0);
+    expect(yPower({ origin: true, power: 0 })).toBe(1);
+    expect(yPower({ origin: false, power: 3 })).toBe(1);
+    expect(normalRegressionTest({ origin: false, degree: 1, power: 1 })).toEqual({ origin: false });
+    expect(normalRegressionTest({ origin: true, degree: 2, power: 0.5 })).toEqual({ origin: true, degree: 2 });
+    expect(regressionRequest(0.95, growInput, { origin: false, power: 0 })?.options).toEqual({ level: 0.95, power: 0 });
+    expect(regressionRequest(0.95, growInput, { origin: true, power: 0 })?.options).toEqual({ level: 0.95, origin: true });
+    const keys = [regressionKey(growTable, 0.95), regressionKey(growTable, 0.95, { origin: false, power: 0 }), regressionKey(growTable, 0.95, { origin: false, power: -1 })];
+    expect(new Set(keys).size).toBe(3);
+    expect(regressionKey(growTable, 0.95, { origin: false, power: 1 })).toBe(keys[0]);
+  });
+
+  it('fits log Y as least squares by hand does, and takes the curve back by exp', () => {
+    expect(log.options).toEqual({ level: 0.95, power: 0 });
+    const g = log.results[0];
+    const hand = leastSquares(GROW.x, GROW.y.map(Math.log), 1);
+    g.coefficients.forEach((c, j) => expect(c.estimate.value).toBeCloseTo(hand.b[j], 10));
+    expect(g.rSquared?.value).toBeCloseTo(hand.r2, 12);
+    const curve = g.curve;
+    if (!curve) throw new Error('no curve');
+    curve.x.forEach((x, i) => expect(curve.fit[i]).toBeCloseTo(Math.exp(hand.b[0] + hand.b[1] * x), 9));
+    expect(g.diagnostics?.boxCox).toBeUndefined();
+    expect(g.output).toMatch(/^Fitted to log\(y\) in place of y/);
+  });
+
+  it('takes the bands of 1/Y back with their ends changing places, as worked by hand', () => {
+    const g = inverse.results[0];
+    const curve = g.curve;
+    if (!curve) throw new Error('no curve');
+    const z = GROW.y.map((v) => 1 / v);
+    const hand = leastSquares(GROW.x, z, 1);
+    const n = GROW.x.length;
+    const mx = GROW.x.reduce((a, b) => a + b, 0) / n;
+    const sxx = GROW.x.reduce((a, x) => a + (x - mx) ** 2, 0);
+    const t = studentTQuantileUpper(0.025, n - 2);
+    let checked = 0;
+    curve.x.forEach((x, i) => {
+      const fit = hand.b[0] + hand.b[1] * x;
+      const half = t * hand.sigma * Math.sqrt(1 / n + (x - mx) ** 2 / sxx);
+      // On the scale of 1/Y the band is fit ± half; taken back, the upper end comes from the lower one.
+      if (fit - half > 0) {
+        expect(curve.fit[i]).toBeCloseTo(1 / fit, 8);
+        expect(curve.confUpper[i]).toBeCloseTo(1 / (fit - half), 6);
+        expect(curve.confLower[i]).toBeCloseTo(1 / (fit + half), 8);
+        checked++;
+      } else expect(Number.isFinite(curve.confUpper[i])).toBe(false);
+    });
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  it('is a curve on a graph, and is named by its power in the sheet, the Residuals tab and the Interpretation', () => {
+    expect(fitsCurve(log)).toBe(true);
+    expect(fitsCurve(reply)).toBe(false);
+    const analysis = { id: 'a', name: 'A', kind: 'regression' as const, dataTableId: growTable.id, level: 0.95, regression: { origin: false, power: 0 } };
+    const key = regressionKey(growTable, 0.95, { origin: false, power: 0 }) ?? '';
+    const fit = resolveFit({ analysisId: 'a', band: 'confidence', extend: false, showParameters: false }, { analyses: [{ ...analysis, result: { key, reply: LOG_GROW } }], dataTables: [growTable] }, growTable.id);
+    expect(fit).toMatchObject({ chosen: true, shape: 'curve' });
+    expect(regressionSheet(log, growLabels).corner).toMatch(/log Y/);
+    const points = regressionPointsSheets(log, growLabels, [{ ...GROW, label: 'Growth', incomplete: 0 }])?.[0]?.sheet;
+    expect(points?.columns[1].label).toBe('log Y');
+    expect(Number(points?.rows[0].exact?.[1])).toBeCloseTo(Math.log(GROW.y[0]), 12);
+    const text = words(regressionInterpretation(log, growLabels, 'Linear regression', 'X', false));
+    expect(text).toContain('log Y depended statistically significantly on X');
+    expect(text).toContain('Each Y was replaced by log Y before the fit');
+  });
+
+  it('writes the R script with the power and the curve taken back, and without Box-Cox', () => {
+    const request = regressionRequest(0.95, growInput, { origin: false, power: -1 });
+    if (!request) throw new Error('no request');
+    const script = regressionRScript(request, growLabels, 'T', 'X');
+    expect(script).toContain('power <- -1');
+    expect(script).toContain('d$y <- to_power(d$y)');
+    expect(script).toContain('band <- back(predict(fit, grid, interval = "confidence"');
+    expect(script).toContain('if (power < 0) o[c("lwr", "upr")] <- o[c("upr", "lwr")]');
+    expect(script).not.toContain('boxcox_power');
   });
 });

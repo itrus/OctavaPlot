@@ -1,6 +1,7 @@
 import { isObj } from '../../../util/isObj';
 import { need, num, readNum, readTestReply, ShapeError, str, strings, type RNum } from '../rReply';
 import { readCoefficient, type Coefficient } from '../regressionReply';
+import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnosticsReply';
 
 /** Reading the reply of R to a multiple linear regression (protocol 1, procedure "multiple_lm", scripts/plumber2.R), on the readers of rReply.ts and regressionReply.ts. */
 
@@ -22,6 +23,8 @@ export interface MultipleResult {
   sigma?: RNum;
   fTest?: { statistic: RNum; df1: number; df2: number; p: RNum };
   /** The predictors that are constant or a combination of the others (the fit is refused). */
+  /** The checks of the fit (contract 36); absent in a result kept from before. */
+  diagnostics?: FitDiagnostics;
   aliased: string[];
   unavailable?: string;
   unavailableCode?: 'too_few_points' | 'constant_y' | 'collinear' | 'error';
@@ -49,6 +52,8 @@ function readResult(g: unknown, i: number): MultipleResult {
   if (typeof g.df === 'number') out.df = g.df;
   for (const k of ['rSquared', 'adjustedRSquared', 'sigma'] as const) if (g[k] !== undefined) out[k] = readNum(g[k], `${at}.${k}`);
   if (isObj(g.fTest)) out.fTest = { statistic: readNum(g.fTest.statistic, `${at}.fTest.statistic`), df1: need(num(g.fTest.df1), `${at}.fTest.df1`), df2: need(num(g.fTest.df2), `${at}.fTest.df2`), p: readNum(g.fTest.p, `${at}.fTest.p`) };
+  const diagnostics = readDiagnostics(g.diagnostics, `${at}.diagnostics`);
+  if (diagnostics) out.diagnostics = diagnostics;
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   const code = (['too_few_points', 'constant_y', 'collinear', 'error'] as const).find((c) => c === g.unavailableCode);
   if (code) out.unavailableCode = code;
@@ -60,7 +65,10 @@ export const readMultipleReply = (reply: unknown) =>
   readTestReply(
     reply,
     ['multiple_lm'] as const,
-    (o): { level: number; dependent: string; predictors: string[] } => ({ level: need(num(o.level), 'options.level'), dependent: need(str(o.dependent), 'options.dependent'), predictors: strings(o.predictors) }),
+    (o): { level: number; dependent: string; predictors: string[]; origin?: true; power?: number } => ({
+      level: need(num(o.level), 'options.level'), dependent: need(str(o.dependent), 'options.dependent'), predictors: strings(o.predictors),
+      ...(o.origin === true ? { origin: true as const } : {}), ...(typeof o.power === 'number' && o.power !== 1 ? { power: o.power } : {}),
+    }),
     readResult,
   );
 export type MultipleReply = Extract<ReturnType<typeof readMultipleReply>, { ok: true }>['reply'];

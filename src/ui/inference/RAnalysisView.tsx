@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { Interpretation } from '../../model/inference/methods';
 import { interpretationText } from '../../model/inference/methods';
 import type { Sheet } from '../../model/project/resultSheet';
@@ -10,7 +10,11 @@ import { SheetTable, sheetText, useSheetSelection } from '../views/ResultsSheet'
 import type { EstimationData } from '../../model/inference/estimation/estimationReply';
 import { estimationPlot } from '../../chart/export/estimationPlot';
 import { EstimationPlotPanel } from './EstimationPlotPanel';
-import { InterpretationPanel, ResultTabBar, RText, type ResultTab } from './ResultTabs';
+import { residualPlots } from '../../chart/export/residualPlots';
+import type { ResidualPlotFit } from '../../model/inference/diagnostics/residualPlotData';
+import type { PointsTable } from '../../model/inference/diagnostics/diagnosticsText';
+import { PlotFigure } from '../components/PlotFigure';
+import { InterpretationPanel, ResultTabBar, resultTabId, RText, type ResultTab } from './ResultTabs';
 import type { RRunState } from './useRRun';
 
 const EMPTY_SHEET: Sheet = { corner: '', columns: [], rows: [] };
@@ -33,8 +37,16 @@ export interface RContent {
   footnote?: string;
   /** The estimation plot of a test of groups of a column table, drawn above the sheet of the Results tab (and offered to a page of a layout). */
   estimation?: EstimationData;
+  /** More tables, each a tab of its own right after Results, named by `label` (the cleaned data and the outliers of the outlier search), with a note under it. */
+  tables?: Array<{ label: string; sheet: Sheet; note?: string }>;
   /** The number-at-risk table of a survival analysis: a tab of its own after Results. */
   risk?: Sheet;
+  /** The residuals and the influence of each point of a regression: a tab for each fit (each data set) after Results. */
+  residuals?: PointsTable[];
+  /** What the Residuals tab shows, when it is not the residuals and influence of a linear fit (a nonlinear fit has its leverage only). */
+  residualsNote?: string;
+  /** The plots of the residuals of each fit of a regression: a tab for each fit after the Residuals tabs. */
+  residualPlots?: ResidualPlotFit[];
   /** What was analysed, the conclusion in plain words and the checks of the conditions, over the sheet of the Results tab. */
 }
 
@@ -55,8 +67,8 @@ interface Props {
   onGraph?: () => void;
 }
 
-/** The tab each analysis (by its name) was left on, so that coming back to it shows the same tab. Not stored in the project. */
-const LAST_TAB = new Map<string, ResultTab>();
+/** The tab each analysis (by its name) was left on, and which data set's tab of the residuals, so that coming back to it shows the same tab. Not stored in the project. */
+const LAST_TAB = new Map<string, { tab: ResultTab; part: number }>();
 
 /**
  * The body of every analysis calculated by R: the tab bar (Options…, Copy, Results · Interpretation · R input · R output),
@@ -67,16 +79,34 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   const { setStatus } = useCommands();
   const { settings } = usePreferences();
   const { resultsZoom } = useResultsViewport();
-  const [chosenTab, setChosenTab] = useState<ResultTab>(() => LAST_TAB.get(name) ?? 'results');
-  const setTab = (t: ResultTab) => {
-    LAST_TAB.set(name, t);
-    setChosenTab(t);
+  const [chosen, setChosen] = useState(() => LAST_TAB.get(name) ?? { tab: 'results' as ResultTab, part: 0 });
+  const setTab = (tab: ResultTab, part = 0) => {
+    LAST_TAB.set(name, { tab, part });
+    setChosen({ tab, part });
   };
+  const chosenTab = chosen.tab;
   // The plot tab exists only while the content has a plot (switched off in Options, or no result yet: back to Results).
   const hasPlot = content?.estimation !== undefined;
   const hasRisk = content?.risk !== undefined;
-  const tab: ResultTab = chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab === 'risk' && !hasRisk ? 'results' : chosenTab;
-  const shown = tab === 'risk' ? content?.risk : content?.sheet;
+  // The residuals and their plots: a tab for each fit (each data set).
+  const extraTables = content?.tables ?? [];
+  const residualTables = content?.residuals ?? [];
+  const residualPictures = useMemo(() => (content?.residualPlots ?? []).flatMap((fit) => {
+    const picture = residualPlots([fit]);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.residualPlots]);
+  const hasResiduals = residualTables.length > 0;
+  const hasResidualPlots = residualPictures.length > 0;
+  const tab: ResultTab = chosenTab === 'table' && extraTables.length === 0 ? 'results' : chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab === 'risk' && !hasRisk ? 'results' : chosenTab === 'residuals' && !hasResiduals ? 'results' : chosenTab === 'residualPlots' && !hasResidualPlots ? 'results' : chosenTab;
+  // The data set of a Residuals or Residual plots tab; the first when there are fewer data sets than before.
+  const count = tab === 'table' ? extraTables.length : tab === 'residuals' ? residualTables.length : tab === 'residualPlots' ? residualPictures.length : 1;
+  const part = chosen.part < count ? chosen.part : 0;
+  const extraTable = extraTables[part];
+  const residualTable = residualTables[part];
+  const residualPicture = residualPictures[part];
+  // The tabs that show a sheet: its cells can be selected and copied.
+  const sheetTab = tab === 'results' || tab === 'table' || tab === 'risk' || tab === 'residuals';
+  const shown = tab === 'table' ? extraTable?.sheet : tab === 'risk' ? content?.risk : tab === 'residuals' ? residualTable?.sheet : content?.sheet;
   const selection = useSheetSelection(shown ?? EMPTY_SHEET, setStatus);
 
   // While R calculates, the results on screen are those of the request before (dimmed): they are not copied or exported beside the new data.
@@ -94,6 +124,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
     if (pending) return wait();
     const [text, done] =
       tab === 'plot' ? [estimationPlot(content.estimation?.groups ?? [], content.estimation?.results ?? [], '', content.estimation?.reference, content.estimation?.ranked)?.svg ?? '', 'The plot was copied to the clipboard as SVG text.']
+      : tab === 'residualPlots' ? [residualPicture?.picture.svg ?? '', 'The plots were copied to the clipboard as SVG text.']
       : tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
       : tab === 'input' ? [content.rInput, 'The R script was copied to the clipboard.']
       : tab === 'output' ? [content.rOutput, 'What R printed was copied to the clipboard.']
@@ -104,7 +135,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   // copied, as Copy does. Ctrl+A on a text tab selects the text of the tab (the sheet has its own selection of cells, on the Results tab only).
   const selectedTextOnPage = () => !(window.getSelection()?.isCollapsed ?? true);
   const onScrollerKey = (e: ReactKeyboardEvent<HTMLElement>) => {
-    if (tab === 'results' || tab === 'risk') {
+    if (sheetTab) {
       selection.onKeyDown(e);
       return;
     }
@@ -116,7 +147,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
   const onViewKey = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'c' || e.altKey || e.shiftKey) return;
     // Text the user selected is copied by the browser; cells selected on the Results tab by Copy (from the sheet itself, which has already prevented the default; from the tab bar, here).
-    if (!((tab === 'results' || tab === 'risk') && selection.hasSelection) && selectedTextOnPage()) return;
+    if (!(sheetTab && selection.hasSelection) && selectedTextOnPage()) return;
     e.preventDefault();
     void copy();
   };
@@ -126,8 +157,8 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
 
   return (
     <div className="analysis-view" onKeyDown={onViewKey}>
-      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tab={tab} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null && !pending} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
-      <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={`result-tab-${tab}`} tabIndex={0} onKeyDown={onScrollerKey} onCopy={tab === 'results' || tab === 'risk' ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
+      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tables={extraTables.map((t) => t.label)} residuals={residualTables.map((r) => r.label)} residualPlots={residualPictures.map((r) => r.label)} tab={tab} part={part} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null && !pending} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
+      <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={resultTabId(tab, part)} tabIndex={0} onKeyDown={onScrollerKey} onCopy={sheetTab ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (
           blocked
         ) : run.status === 'error' ? (
@@ -154,10 +185,28 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
                     {content.footnote && <p className="muted small results-note">{content.footnote}</p>}
                   </>
                 )}
+                {tab === 'table' && extraTable && (
+                  <>
+                    {extraTable.sheet.rows.length > 0 ? <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={extraTable.sheet} selection={selection} /></div> : <p className="empty">No values.</p>}
+                    {extraTable.note && <p className="muted small results-note">{extraTable.note}</p>}
+                  </>
+                )}
                 {tab === 'risk' && content.risk && (
                   <>
                     <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={content.risk} selection={selection} /></div>
                     <p className="muted small results-note">Subjects still followed at each time (their time is at or after it), and the events and censorings before it, counted from the table.</p>
+                  </>
+                )}
+                {tab === 'residuals' && residualTable && (
+                  <>
+                    <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={residualTable.sheet} selection={selection} /></div>
+                    <p className="muted small results-note">{content.residualsNote ?? 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised) and by the standard error without the point (studentised), its leverage, and how much the fit changes without it (Cook\'s distance, DFFITS, the covariance ratio, DFBETAS). "Influential by" names the measures past the rules of R\'s influence.measures.'}</p>
+                  </>
+                )}
+                {tab === 'residualPlots' && residualPicture && (
+                  <>
+                    <PlotFigure plot={residualPicture.picture} name={residualPictures.length > 1 ? `${name} ${residualPicture.label}` : name} />
+                    <p className="muted small results-note">Left: the standardised residuals along the fit; a curve means the shape of the model is wrong, a funnel that the scatter grows with the value. Right: the normal Q-Q plot; standardised residuals of normal errors lie near the line y = x. Point at a mark for its values.</p>
                   </>
                 )}
                 {tab === 'interpretation' && <InterpretationPanel value={content.interpretation} />}
