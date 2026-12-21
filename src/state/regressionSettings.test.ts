@@ -43,3 +43,46 @@ describe('the setting of a linear regression through the origin', () => {
     expect(read.notes.join(' ')).toMatch(/regression could not be read/);
   });
 });
+
+describe('the setting of a polynomial regression', () => {
+  it('is written with its degree, goes back to no setting at degree 1, and is replaced by the origin when that is chosen', () => {
+    const cubic = setRegressionTest('reg', { origin: false, degree: 3 }, 0.95)(base());
+    expect(regression(cubic)?.regression).toEqual({ origin: false, degree: 3 });
+    expect(setRegressionTest('reg', { origin: false, degree: 3 }, 0.95)(cubic)).toBe(cubic);
+    const quadratic = setRegressionTest('reg', { origin: false, degree: 2 }, 0.95)(cubic);
+    expect(regression(quadratic)?.regression).toEqual({ origin: false, degree: 2 });
+    expect(regression(setRegressionTest('reg', { origin: false, degree: 1 }, 0.95)(cubic))).not.toHaveProperty('regression');
+    expect(regression(setRegressionTest('reg', { origin: true, degree: 3 }, 0.95)(cubic))?.regression).toEqual({ origin: true });
+    expect(regression(setRegressionTest('reg', { origin: false, degree: 12 }, 0.95)(cubic))).not.toHaveProperty('regression');
+  });
+
+  it('is kept in the file', () => {
+    const cubic = setRegressionTest('reg', { origin: false, degree: 3 }, 0.95)(base());
+    const back = parseProjectWithNotes(stringifyProject(cubic));
+    expect(regression(back.project)?.regression).toEqual({ origin: false, degree: 3 });
+    expect(back.notes).toEqual([]);
+  });
+
+  const read = (setting: unknown) => {
+    const json = JSON.parse(stringifyProject(base())) as { project: { analyses: Array<Record<string, unknown>> } };
+    json.project.analyses[0].regression = setting;
+    return parseProjectWithNotes(JSON.stringify(json));
+  };
+
+  it('is read as a straight line, with a note, when the degree is not a whole number from 1 to 10', () => {
+    for (const degree of [11, 0, 2.5, '3']) {
+      const back = read({ origin: false, degree });
+      expect(regression(back.project)).not.toHaveProperty('regression');
+      expect(back.notes.join(' ')).toMatch(/degree could not be read/);
+    }
+    const one = read({ origin: false, degree: 1 });
+    expect(regression(one.project)).not.toHaveProperty('regression');
+    expect(one.notes).toEqual([]);
+  });
+
+  it('keeps the origin and leaves the degree out, with a note, when a file asks for both', () => {
+    const back = read({ origin: true, degree: 2 });
+    expect(regression(back.project)?.regression).toEqual({ origin: true });
+    expect(back.notes.join(' ')).toMatch(/not fitted through the origin/);
+  });
+});
