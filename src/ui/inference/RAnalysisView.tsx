@@ -13,6 +13,10 @@ import { EstimationPlotPanel } from './EstimationPlotPanel';
 import { residualPlots } from '../../chart/export/residualPlots';
 import type { ResidualPlotFit } from '../../model/inference/diagnostics/residualPlotData';
 import type { PointsTable } from '../../model/inference/diagnostics/diagnosticsText';
+import { rocPlot } from '../../chart/export/rocPlot';
+import { blandPlot } from '../../chart/export/blandPlot';
+import type { RocPlotFit } from '../../model/inference/roc/rocReply';
+import type { BlandPlotFit } from '../../model/inference/bland/blandReply';
 import { PlotFigure } from '../components/PlotFigure';
 import { InterpretationPanel, ResultTabBar, resultTabId, RText, type ResultTab } from './ResultTabs';
 import type { RRunState } from './useRRun';
@@ -47,6 +51,10 @@ export interface RContent {
   residualsNote?: string;
   /** The plots of the residuals of each fit of a regression: a tab for each fit after the Residuals tabs. */
   residualPlots?: ResidualPlotFit[];
+  /** The ROC curve of each series of a ROC analysis: a tab for each series after the Residual plots tabs. */
+  rocPlots?: RocPlotFit[];
+  /** The Bland-Altman plot of each series of an agreement analysis: a tab for each series after the ROC curve tabs. */
+  blandPlots?: BlandPlotFit[];
   /** What was analysed, the conclusion in plain words and the checks of the conditions, over the sheet of the Results tab. */
 }
 
@@ -95,15 +103,27 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
     const picture = residualPlots([fit]);
     return picture ? [{ label: fit.label, picture }] : [];
   }), [content?.residualPlots]);
+  const rocPictures = useMemo(() => (content?.rocPlots ?? []).flatMap((fit) => {
+    const picture = rocPlot([fit]);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.rocPlots]);
+  const hasRoc = rocPictures.length > 0;
+  const blandPictures = useMemo(() => (content?.blandPlots ?? []).flatMap((fit) => {
+    const picture = blandPlot(fit);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.blandPlots]);
+  const hasBland = blandPictures.length > 0;
   const hasResiduals = residualTables.length > 0;
   const hasResidualPlots = residualPictures.length > 0;
-  const tab: ResultTab = chosenTab === 'table' && extraTables.length === 0 ? 'results' : chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab === 'risk' && !hasRisk ? 'results' : chosenTab === 'residuals' && !hasResiduals ? 'results' : chosenTab === 'residualPlots' && !hasResidualPlots ? 'results' : chosenTab;
+  const tab: ResultTab = chosenTab === 'table' && extraTables.length === 0 ? 'results' : chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab === 'risk' && !hasRisk ? 'results' : chosenTab === 'residuals' && !hasResiduals ? 'results' : chosenTab === 'residualPlots' && !hasResidualPlots ? 'results' : chosenTab === 'rocPlots' && !hasRoc ? 'results' : chosenTab === 'blandPlots' && !hasBland ? 'results' : chosenTab;
   // The data set of a Residuals or Residual plots tab; the first when there are fewer data sets than before.
-  const count = tab === 'table' ? extraTables.length : tab === 'residuals' ? residualTables.length : tab === 'residualPlots' ? residualPictures.length : 1;
+  const count = tab === 'table' ? extraTables.length : tab === 'residuals' ? residualTables.length : tab === 'residualPlots' ? residualPictures.length : tab === 'rocPlots' ? rocPictures.length : tab === 'blandPlots' ? blandPictures.length : 1;
   const part = chosen.part < count ? chosen.part : 0;
   const extraTable = extraTables[part];
   const residualTable = residualTables[part];
   const residualPicture = residualPictures[part];
+  const rocPicture = rocPictures[part];
+  const blandPicture = blandPictures[part];
   // The tabs that show a sheet: its cells can be selected and copied.
   const sheetTab = tab === 'results' || tab === 'table' || tab === 'risk' || tab === 'residuals';
   const shown = tab === 'table' ? extraTable?.sheet : tab === 'risk' ? content?.risk : tab === 'residuals' ? residualTable?.sheet : content?.sheet;
@@ -125,6 +145,8 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
     const [text, done] =
       tab === 'plot' ? [estimationPlot(content.estimation?.groups ?? [], content.estimation?.results ?? [], '', content.estimation?.reference, content.estimation?.ranked)?.svg ?? '', 'The plot was copied to the clipboard as SVG text.']
       : tab === 'residualPlots' ? [residualPicture?.picture.svg ?? '', 'The plots were copied to the clipboard as SVG text.']
+      : tab === 'rocPlots' ? [rocPicture?.picture.svg ?? '', 'The ROC curve was copied to the clipboard as SVG text.']
+      : tab === 'blandPlots' ? [blandPicture?.picture.svg ?? '', 'The Bland-Altman plot was copied to the clipboard as SVG text.']
       : tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
       : tab === 'input' ? [content.rInput, 'The R script was copied to the clipboard.']
       : tab === 'output' ? [content.rOutput, 'What R printed was copied to the clipboard.']
@@ -157,7 +179,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
 
   return (
     <div className="analysis-view" onKeyDown={onViewKey}>
-      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tables={extraTables.map((t) => t.label)} residuals={residualTables.map((r) => r.label)} residualPlots={residualPictures.map((r) => r.label)} tab={tab} part={part} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null && !pending} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
+      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tables={extraTables.map((t) => t.label)} residuals={residualTables.map((r) => r.label)} residualPlots={residualPictures.map((r) => r.label)} rocPlots={rocPictures.map((r) => r.label)} blandPlots={blandPictures.map((r) => r.label)} tab={tab} part={part} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null && !pending} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
       <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={resultTabId(tab, part)} tabIndex={0} onKeyDown={onScrollerKey} onCopy={sheetTab ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (
           blocked
@@ -207,6 +229,18 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
                   <>
                     <PlotFigure plot={residualPicture.picture} name={residualPictures.length > 1 ? `${name} ${residualPicture.label}` : name} />
                     <p className="muted small results-note">Left: the standardised residuals along the fit; a curve means the shape of the model is wrong, a funnel that the scatter grows with the value. Right: the normal Q-Q plot; standardised residuals of normal errors lie near the line y = x. Point at a mark for its values.</p>
+                  </>
+                )}
+                {tab === 'rocPlots' && rocPicture && (
+                  <>
+                    <PlotFigure plot={rocPicture.picture} name={rocPictures.length > 1 ? `${name} ${rocPicture.label}` : name} />
+                    <p className="muted small results-note">The true positive rate against the false positive rate at every cutoff of the score; the dashed line is a score that tells nothing. The diamond is the best cutoff by Youden's J{content.rocPlots?.some((g) => g.chosen) ? ', the square the cutoff chosen in Options' : ''}. Point at a mark for its values.</p>
+                  </>
+                )}
+                {tab === 'blandPlots' && blandPicture && (
+                  <>
+                    <PlotFigure plot={blandPicture.picture} name={blandPictures.length > 1 ? `${name} ${blandPicture.label}` : name} />
+                    <p className="muted small results-note">The difference of each pair against the mean of the pair. The solid line is the bias, the dashed lines the limits of agreement, each with the shaded band of its confidence interval; a dotted grey line shows a proportional bias when there is one. Point at a mark for its values.</p>
                   </>
                 )}
                 {tab === 'interpretation' && <InterpretationPanel value={content.interpretation} />}

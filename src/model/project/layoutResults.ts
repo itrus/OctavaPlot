@@ -1,4 +1,6 @@
 import type { EstimationData } from '../inference/estimation/estimationReply';
+import type { RocPlotFit } from '../inference/roc/rocReply';
+import type { BlandPlotFit } from '../inference/bland/blandReply';
 import type { ResidualPlotFit } from '../inference/diagnostics/residualPlotData';
 import type { Interpretation } from '../inference/methods';
 import type { AnalysisKind, Id, Layout, LayoutResult, ResultPart } from '../types';
@@ -19,10 +21,16 @@ export const RESULT_PARTS: ReadonlyArray<{ part: ResultPart; label: string }> = 
   { part: 'routput', label: 'R output' },
   { part: 'plot', label: 'Estimation plot' },
   { part: 'residualPlots', label: 'Residual plots' },
+  { part: 'rocPlots', label: 'ROC curve' },
+  { part: 'blandPlots', label: 'Bland-Altman plot' },
 ];
 
 /** The analyses that have plots of the residuals (the checks of a fit). */
 export const RESIDUAL_PLOT_KINDS: readonly AnalysisKind[] = ['regression', 'nonlinear', 'multiple'];
+
+/** The analyses that have a ROC curve, and those that have a Bland-Altman plot. */
+export const ROC_PLOT_KINDS: readonly AnalysisKind[] = ['roc'];
+export const BLAND_PLOT_KINDS: readonly AnalysisKind[] = ['bland'];
 
 export const RESULT_PT_DEFAULT = 8;
 export const RESULT_PT_MIN = 4;
@@ -31,7 +39,7 @@ export const RESULT_PT_MAX = 14;
 export const RESULT_FIT_MIN_PT = 3;
 
 /** The analyses whose results can be put on a page: all of them (each is calculated by R and has a table; the page offers its table). */
-const WITH_TEXTS: readonly AnalysisKind[] = ['descriptive', 'regression', 'onesample', 'twogroup', 'multigroup', 'correlation', 'contingency', 'matched', 'logrank', 'repeated', 'assumptions', 'twoway', 'nonlinear', 'logistic', 'multiple', 'auc', 'outliers'];
+const WITH_TEXTS: readonly AnalysisKind[] = ['descriptive', 'regression', 'onesample', 'twogroup', 'multigroup', 'correlation', 'contingency', 'matched', 'logrank', 'repeated', 'assumptions', 'twoway', 'nonlinear', 'logistic', 'multiple', 'auc', 'roc', 'bland', 'outliers'];
 export const hasResultTexts = (kind: AnalysisKind): boolean => WITH_TEXTS.includes(kind);
 
 /** The texts of one analysis, as its view shows them in its four tabs. */
@@ -44,6 +52,10 @@ export interface ResultTexts {
   estimation?: EstimationData;
   /** What the plots of the residuals draw (a linear, nonlinear or multiple regression with its checks); absent for any other analysis. */
   residualPlots?: ResidualPlotFit[];
+  /** The ROC curve of each series (a ROC analysis); absent for any other analysis. */
+  rocPlots?: RocPlotFit[];
+  /** The Bland-Altman plot of each series (an agreement analysis); absent for any other analysis. */
+  blandPlots?: BlandPlotFit[];
 }
 
 const PARTS = RESULT_PARTS.map((p) => p.part);

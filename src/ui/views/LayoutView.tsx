@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { drawLayout } from '../../chart/export/layoutExport';
 import { clampFrame, FREE_MAX, GAP_MM_MAX, GRID_MAX, LABEL_PT_MAX, LEGEND_PT_MAX, LEGEND_PT_MIN, LABEL_PT_MIN, MARGIN_MM_MAX, pageMm, PERCENT_MAX, PERCENT_MIN, standardArrangements, sameArrangement } from '../../model/project/layout';
-import type { Annotation, Drawing, FrameMm, Layout, LayoutArrangement, LayoutLegend, LayoutScaling, PanelLabelStyle } from '../../model/types';
+import type { Annotation, Drawing, FrameMm, Layout, LayoutArrangement, LayoutLegend, LayoutScaling, PanelLabelStyle, Project } from '../../model/types';
 import { ptToMm } from '../../model/units';
 import { createAnnotation, FONT_FAMILY, PAGE_TEXT_LOOK } from '../../model/defaults';
 import { annotationBox } from '../../chart/shared/scene/annotations';
@@ -13,7 +13,6 @@ import { useCommands, useLayoutViewport, useProject } from '../../state/AppConte
 import { useResultTexts } from '../../state/resultTexts';
 import { newId } from '../../model/ids';
 import { analysesOf } from '../../model/project/analysis';
-import { RESIDUAL_PLOT_KINDS, RESULT_PARTS } from '../../model/project/layoutResults';
 import { LayoutResultsEditor } from '../inspector/sections/LayoutResultsEditor';
 import { addDrawing, addFreePanel, composeCommands, freeLayout, patchDrawings, patchLayout, removeDrawings, removeFreePanel, setFrame, setLayoutPanel, setLayoutResult } from '../../state/commands';
 import { createDrawing, DRAWING_WIDTH, pointsOfDrag, presetById } from '../../model/graph/drawingPresets';
@@ -31,12 +30,11 @@ import { LayoutExportPanel } from '../export/ExportPanel';
 import { copyObjects, objectsCount, objectsFromText, pasteStep } from '../components/objectClipboard';
 import { usePasteCatcher } from '../components/pasteCatcher';
 import { InspectorShell, type InspectorKit } from '../inspector/common/InspectorShell';
+import { CascadeSelect } from '../inspector/common/CascadeSelect';
+import { ANALYSIS_PREFIX, BLAND_PREFIX, panelChoices, PLOT_PREFIX, RESIDUALS_PREFIX, ROC_PREFIX } from './panelChoices';
 import { Check, ColorInput, Field, NumField, Section, SelectInput, TextInput } from '../inspector/common/controls';
 
 /** Marks a choice in a panel's list that is an analysis to put there (a graph's or a held table's value is its own ID). */
-const ANALYSIS_PREFIX = 'analysis:';
-const PLOT_PREFIX = 'plot:';
-const RESIDUALS_PREFIX = 'residuals:';
 
 /** A position on the page as a fraction, kept on the page (a text must stay grabbable) and rounded to a thousandth. */
 const clampFrac = (v: number) => Math.min(0.98, Math.max(0, Math.round(v * 1000) / 1000));
@@ -48,6 +46,12 @@ const LAYOUT_KIT: InspectorKit<LayoutInspectorPage> = {
   pages: LAYOUT_INSPECTOR_PAGES,
   icons: LAYOUT_PAGE_ICONS,
 };
+
+/** The choice of what a panel holds: a graph, or an analysis, an estimation plot or residual plots by data table (the groups open to the left). */
+function PanelCascade({ project, layout, id, onPick }: { project: Project; layout: Layout; id: string | null; onPick: (value: string) => void }) {
+  const choices = panelChoices(project, layout, id);
+  return <CascadeSelect current={choices.current} entries={choices.entries} onPick={onPick} />;
+}
 
 /** What choosing Array starts with; the numbers across and down are then typed. */
 const ARRAY_START: LayoutArrangement = { kind: 'grid', cols: 3, rows: 2 };
@@ -582,20 +586,16 @@ function LayoutPage({ layout }: { layout: Layout }) {
           <Section title="Graphs in the panels">
             {layout.panels.map((id, i) => (
               <Field key={i} label={`Panel ${drawing.arranged.placements[i]?.label || i + 1}`}>
-                <SelectInput<string> dropdown
-                  value={id ?? ''}
-                  options={[
-                    { value: '', label: '(empty)' },
-                    ...project.charts.map((c) => ({ value: c.id, label: c.name })),
-                    ...analysesOf(project).map((x) => ({ value: ANALYSIS_PREFIX + x.id, label: `Analysis: ${x.name}` })),
-                    ...analysesOf(project).filter((x) => (x.kind === 'twogroup' || x.kind === 'multigroup' || x.kind === 'onesample') && project.dataTables.find((t) => t.id === x.dataTableId)?.kind === 'column').map((x) => ({ value: PLOT_PREFIX + x.id, label: `Estimation plot: ${x.name}` })),
-                    ...analysesOf(project).filter((x) => RESIDUAL_PLOT_KINDS.includes(x.kind)).map((x) => ({ value: RESIDUALS_PREFIX + x.id, label: `Residual plots: ${x.name}` })),
-                    ...(layout.results ?? []).filter((r) => r.id === id).map((r) => ({ value: r.id, label: `Analysis: ${analysesOf(project).find((x) => x.id === r.analysisId)?.name ?? 'missing'}${r.part === 'table' ? '' : ` (${RESULT_PARTS.find((p) => p.part === r.part)?.label ?? r.part})`}` })),
-                  ]}
-                  onChange={(v) => {
+                <PanelCascade project={project} layout={layout} id={id} onPick={(v) => {
                     if (v.startsWith(RESIDUALS_PREFIX)) {
                       const chosen = analysesOf(project).find((x) => x.id === v.slice(RESIDUALS_PREFIX.length));
                       if (chosen) run('Residual plots in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'residualPlots', `Residual plots`));
+                    } else if (v.startsWith(ROC_PREFIX)) {
+                      const chosen = analysesOf(project).find((x) => x.id === v.slice(ROC_PREFIX.length));
+                      if (chosen) run('ROC curve in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'rocPlots', `ROC curve`));
+                    } else if (v.startsWith(BLAND_PREFIX)) {
+                      const chosen = analysesOf(project).find((x) => x.id === v.slice(BLAND_PREFIX.length));
+                      if (chosen) run('Bland-Altman plot in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'blandPlots', `Bland-Altman plot`));
                     } else if (v.startsWith(PLOT_PREFIX)) {
                       const chosen = analysesOf(project).find((x) => x.id === v.slice(PLOT_PREFIX.length));
                       if (chosen) run('Estimation plot in panel', setLayoutResult(layout.id, i, newId('result'), chosen.id, 'plot', `Estimation plot`));

@@ -11,6 +11,8 @@ const TABS = [
   { id: 'risk', label: 'Number at risk' },
   { id: 'residuals', label: 'Residuals' },
   { id: 'residualPlots', label: 'Residual plots' },
+  { id: 'rocPlots', label: 'ROC curve' },
+  { id: 'blandPlots', label: 'Bland-Altman plot' },
   { id: 'interpretation', label: 'Interpretation' },
   { id: 'input', label: 'R input' },
   { id: 'output', label: 'R output' },
@@ -18,7 +20,7 @@ const TABS = [
 export type ResultTab = (typeof TABS)[number]['id'];
 
 /** The tabs that come once for each data set (each fit of a regression): their part is the index of the data set. */
-const PER_DATA_SET: ReadonlySet<ResultTab> = new Set<ResultTab>(['table', 'residuals', 'residualPlots']);
+const PER_DATA_SET: ReadonlySet<ResultTab> = new Set<ResultTab>(['table', 'residuals', 'residualPlots', 'rocPlots', 'blandPlots']);
 
 /** The id of a tab's button, which its panel is labelled by. */
 export const resultTabId = (tab: ResultTab, part = 0): string => (PER_DATA_SET.has(tab) ? `result-tab-${tab}-${part}` : `result-tab-${tab}`);
@@ -30,6 +32,8 @@ const COPY_TITLE: Record<ResultTab, string> = {
   risk: 'Copy the number-at-risk table as tab-separated text',
   residuals: 'Copy the residuals and the influence of each point as tab-separated text',
   residualPlots: 'Copy the plots of the residuals as SVG text',
+  rocPlots: 'Copy the ROC curve as SVG text',
+  blandPlots: 'Copy the Bland-Altman plot as SVG text',
   interpretation: 'Copy the results, the methods and the references as text',
   input: 'Copy the R script',
   output: 'Copy what R printed',
@@ -41,9 +45,9 @@ const COPY_TITLE: Record<ResultTab, string> = {
  * drawn by the view, under it. The Residuals and Residual plots tabs come once for each data set (`residuals`, `residualPlots`: their names), as
  * "Residuals: A", "Residuals: B" when there are several; the tabs scroll sideways when they do not fit (the wheel scrolls them too).
  */
-export function ResultTabBar({ tab, part = 0, onTab, onOptions, onCopy, canCopy, onRecalculate, onGraph, hasPlot = false, hasRisk = false, tables = [], residuals = [], residualPlots = [] }: { hasPlot?: boolean; hasRisk?: boolean; tables?: readonly string[]; residuals?: readonly string[]; residualPlots?: readonly string[]; tab: ResultTab; part?: number; onTab: (tab: ResultTab, part: number) => void; onOptions?: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void; onGraph?: () => void }) {
+export function ResultTabBar({ tab, part = 0, onTab, onOptions, onCopy, canCopy, onRecalculate, onGraph, hasPlot = false, hasRisk = false, tables = [], residuals = [], residualPlots = [], rocPlots = [], blandPlots = [] }: { hasPlot?: boolean; hasRisk?: boolean; tables?: readonly string[]; residuals?: readonly string[]; residualPlots?: readonly string[]; rocPlots?: readonly string[]; blandPlots?: readonly string[]; tab: ResultTab; part?: number; onTab: (tab: ResultTab, part: number) => void; onOptions?: () => void; onCopy: () => void; canCopy: boolean; onRecalculate?: () => void; onGraph?: () => void }) {
   // The Estimation plot tab comes right after Results, for the tests that have one.
-  const perDataSet: Partial<Record<ResultTab, readonly string[]>> = { table: tables, residuals, residualPlots };
+  const perDataSet: Partial<Record<ResultTab, readonly string[]>> = { table: tables, residuals, residualPlots, rocPlots, blandPlots };
   const tabs = TABS.filter((t) => (t.id !== 'plot' || hasPlot) && (t.id !== 'risk' || hasRisk)).flatMap((t) => {
     const names = perDataSet[t.id];
     if (names === undefined) return [{ id: t.id, part: 0, label: t.label as string }];

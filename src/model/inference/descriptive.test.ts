@@ -64,9 +64,10 @@ describe('descriptive statistics from R', () => {
     expect(methods.filter((x) => typeof x !== 'string')).toEqual([{ bold: '95%' }]);
     expect(text).not.toContain('Percentiles are the');
     // Base R only: R is cited, rstatix is not.
-    expect(text).toMatch(/Analyses were performed through OctavaPlot using R version 4\.6\.0 \[1\]\.$/);
-    expect(references).toHaveLength(1);
-    expect(references[0]).toMatch(/^R Core Team\. R: a language and environment/);
+    expect(text).toMatch(/Analyses were performed through OctavaPlot using R version 4\.6\.0 \[2\]\.$/);
+    // Shapiro-Wilk, then R.
+    expect(references).toHaveLength(2);
+    expect(references[1]).toMatch(/^R Core Team\. R: a language and environment/);
   });
 
   it('show the numbers with the significant digits chosen, in the sheet and in the interpretation (the secondary numbers one fewer)', () => {

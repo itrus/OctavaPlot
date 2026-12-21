@@ -133,7 +133,8 @@ describe('correlationInterpretation', () => {
     expect(plain(i.methods)).toContain("Pearson's correlation");
     expect(plain(i.methods)).toContain("Fisher's z transformation");
     expect(plain(i.methods)).toContain('adjusted for the 2 series tested by Holm');
-    expect(i.references).toHaveLength(2);
+    // Fisher's z, Holm, then R and rstatix.
+    expect(i.references).toHaveLength(4);
     expect(interpretationText(i)).toMatch(/Results\nPearson correlation\n- Dose vs\. Response/);
   });
 

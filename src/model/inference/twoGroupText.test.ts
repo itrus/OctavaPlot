@@ -94,7 +94,7 @@ describe("Levene's test, Hedges' g and the interval of d", () => {
     expect(items[0]).toContain("Levene's test: F(1, 18) = 0.2482, p = .624. Student's test was used.");
     expect(items[1]).toContain("Levene's test: F(1, 10) = 8.122, p = .017. Welch's test was used.");
     expect(plain(interpret(reply).results[0].heading)).toBe("Welch's or Student's t test (chosen by Levene's test)");
-    expect(plain(interpret(reply).methods)).toContain("For each comparison the test was chosen by Levene's test of equal variances (centred on the medians, the Brown-Forsythe form): Student's t test when p > .05, Welch's t test otherwise.");
+    expect(plain(interpret(reply).methods)).toContain("For each comparison the test was chosen by Levene's test [2] of equal variances (centred on the medians, the Brown-Forsythe [3] form): Student's t test when p > .05, Welch's t test [4] otherwise.");
     // The paired test has no Levene's test.
     expect(twoGroupSheet(read(TG_T_PAIRED_REPLY), LABELS).rows.some((r) => r.label.startsWith('Levene'))).toBe(false);
   });
@@ -109,8 +109,8 @@ describe("Levene's test, Hedges' g and the interval of d", () => {
     expect(sheet.rows.some((r) => r.label === "Cohen's d")).toBe(false);
     expect(plain(interpret(reply).results[0].items[0])).toContain('g = -0.797 (95% CI [-1.67, 0.0914])');
     const methods = plain(interpret(reply).methods);
-    expect(methods).toContain("Hedges' g was calculated as Cohen's d, which is the difference between the means divided by the pooled standard deviation (Student's test) or by the root mean square of the two standard deviations (Welch's test), times the small-sample correction J = 1 - 3 / (4 df - 1).");
-    expect(methods).toContain("The confidence interval of g was calculated from the noncentral t distribution and, for Welch's test, whose d has no exact interval, by the normal approximation of Hedges and Olkin (the interval of d times J).");
+    expect(methods).toContain("Hedges' g [5] was calculated as Cohen's d [6], which is the difference between the means divided by the pooled standard deviation (Student's test) or by the root mean square of the two standard deviations (Welch's test), times the small-sample correction J = 1 - 3 / (4 df - 1).");
+    expect(methods).toContain("The confidence interval of g was calculated from the noncentral t distribution and, for Welch's test, whose d has no exact interval, by the normal approximation of Hedges and Olkin [7] (the interval of d times J).");
   });
 
   it('has the interval of Cohen\'s d in the sheet, with the exact value for the copy', () => {
@@ -149,18 +149,18 @@ describe('twoGroupInterpretation', () => {
   it('has the methods: the test and its options in bold, the variances, Cohen\'s d, the adjustment, the Shapiro-Wilk diagnostic and the software cited', () => {
     const { methods, references } = interpret(read(TG_T_REPLY));
     const text = plain(methods);
-    expect(text).toMatch(/^The means of two groups were compared by Welch's t test, two-sided, with 95% confidence intervals of the difference between the means \(first group minus second\); the first two columns of the table were compared\./);
-    expect(text).toContain("The test does not assume equal variances. Levene's test of equal variances (centred on the medians) is reported for information.");
-    expect(text).toContain("Cohen's d was calculated as the difference between the means divided by the root mean square of the two standard deviations. The confidence interval of d was calculated by the normal approximation of Hedges and Olkin.");
-    expect(text).toContain("adjusted for the 2 comparisons tested by Holm's method");
-    expect(text).toContain('The Shapiro-Wilk test was used as a normality diagnostic');
-    expect(text).toMatch(/using R version 4\.6\.0 \[1\] and the rstatix package version 1\.1\.0 \[2\]\.$/);
+    expect(text).toMatch(/^The means of two groups were compared by Welch's t test \[1\], two-sided, with 95% confidence intervals of the difference between the means \(first group minus second\); the first two columns of the table were compared\./);
+    expect(text).toContain("The test does not assume equal variances. Levene's test [2] of equal variances (centred on the medians) is reported for information.");
+    expect(text).toContain("Cohen's d [3] was calculated as the difference between the means divided by the root mean square of the two standard deviations. The confidence interval of d was calculated by the normal approximation of Hedges and Olkin [4].");
+    expect(text).toContain("adjusted for the 2 comparisons tested by Holm's method [5]");
+    expect(text).toContain('The Shapiro-Wilk test [6] was used as a normality diagnostic');
+    expect(text).toMatch(/using R version 4\.6\.0 \[7\] and the rstatix package version 1\.1\.0 \[8\]\.$/);
     expect(methods.filter((s) => typeof s !== 'string')).toEqual([{ bold: "Welch's t test" }, { bold: 'two-sided' }, { bold: '95%' }, { bold: "Holm's method" }]);
-    expect(references).toHaveLength(2);
-    expect(plain(interpret(read(TG_T_STUDENT_LESS_REPLY)).methods)).toContain('Student\'s t test, one-sided (alternative: the first group is below the second), with 90% confidence');
+    expect(references).toHaveLength(8);
+    expect(plain(interpret(read(TG_T_STUDENT_LESS_REPLY)).methods)).toContain('Student\'s t test [1], one-sided (alternative: the first group is below the second), with 90% confidence');
     expect(plain(interpret(read(TG_T_STUDENT_LESS_REPLY)).methods)).toContain('The variances of the two groups were assumed equal.');
     expect(plain(interpret(read(TG_T_STUDENT_LESS_REPLY)).methods)).toContain("divided by the pooled standard deviation. The confidence interval of d was calculated from the noncentral t distribution.");
-    expect(plain(interpret(read(TG_T_PAIRED_REPLY)).methods)).toContain('Cohen\'s d was calculated as the mean of the differences divided by their standard deviation. The confidence interval of d was calculated from the noncentral t distribution.');
+    expect(plain(interpret(read(TG_T_PAIRED_REPLY)).methods)).toContain('Cohen\'s d [1] was calculated as the mean of the differences divided by their standard deviation. The confidence interval of d was calculated from the noncentral t distribution.');
     expect(plain(interpret(read(TG_T_PAIRED_REPLY)).methods)).toContain('A pair with a value missing or excluded in either column was left out.');
     expect(plain(interpret(read(TG_W_REPLY)).methods)).toContain('The rank-biserial correlation r was calculated as 2U / (n1 n2) - 1.');
   });

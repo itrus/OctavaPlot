@@ -1,6 +1,7 @@
 import type { Analysis, DataTable, Id, RegressionTest } from '../types';
 import { correlationInput } from './correlation';
 import { STATS_PROTOCOL } from './rReply';
+import { normalWeighting } from './models/weighting';
 
 /**
  * The input of a linear regression, and the request sent to R (protocol 1, procedure "lm"): the Y of each series of an XY table on its
@@ -57,12 +58,34 @@ export const powerName = (power: number): string => ({ '-2': '1/Y²', '-1': '1/Y
 /** The power of Y of the settings: 1 (Y as it is) unless one of Y_POWERS is given and the fit is not through the origin. */
 export const yPower = (test: Partial<RegressionTest>): number => (!test.origin && test.power !== undefined && Y_POWERS.includes(test.power) ? test.power : 1);
 
-/** The settings as they are kept: the origin, a degree above 1 and a power other than 1 only (a power never with the origin). */
+/**
+ * The model to compare with (contract 41): its origin and degree (1 to 10), or undefined when there is none, when it is the model fitted, or when it goes through
+ * the origin and Y is fitted as a power (the server fits no power of Y through the origin).
+ */
+export function comparedModel(test: Partial<RegressionTest>): { origin: boolean; degree: number } | undefined {
+  const c = test.compareWith;
+  if (!c) return undefined;
+  const origin = c.origin === true;
+  const degree = polynomialDegree(c);
+  if (origin === (test.origin === true) && degree === polynomialDegree(test)) return undefined;
+  if (origin && yPower(test) !== 1) return undefined;
+  return { origin, degree };
+}
+
+/** A linear model in words, as R names it: "a straight line", "a polynomial of degree 2 through the origin". */
+export const linearModelLabel = (origin: boolean, degree: number): string => `${degree > 1 ? `a polynomial of degree ${degree}` : 'a straight line'}${origin ? ' through the origin' : ''}`;
+
+/** The settings as they are kept: the origin, a degree above 1, a power other than 1 (never with the origin), fixed weights (never with a power of Y) and a model to compare with only. */
 export const normalRegressionTest = (test: RegressionTest): RegressionTest => {
   const degree = polynomialDegree(test);
   const power = yPower(test);
-  return { origin: test.origin === true, ...(degree > 1 ? { degree } : {}), ...(power !== 1 ? { power } : {}) };
+  const other = comparedModel(test);
+  const weighting = power === 1 ? normalWeighting(test.weighting) : undefined;
+  return { origin: test.origin === true, ...(degree > 1 ? { degree } : {}), ...(power !== 1 ? { power } : {}), ...(weighting ? { weighting } : {}), ...(other ? { compareWith: { origin: other.origin, ...(other.degree > 1 ? { degree: other.degree } : {}) } } : {}) };
 };
+
+/** Whether the settings write anything: the usual line with no comparison has no settings. */
+export const regressionTestWritten = (test: RegressionTest): boolean => test.origin || test.degree !== undefined || test.power !== undefined || test.weighting !== undefined || test.compareWith !== undefined;
 
 export const regressionTestOf = (analysis: Pick<Analysis, 'regression'>): RegressionTest => ({ ...DEFAULT_REGRESSION_TEST, ...analysis.regression });
 
@@ -75,7 +98,7 @@ export function regressionRequest(level: number, input: RegressionInput, test: R
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'lm' as const,
-    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}) },
+    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}), ...(yPower(test) === 1 && normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(comparedModel(test) ? { compareWith: comparedModel(test) } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

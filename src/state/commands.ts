@@ -1,4 +1,4 @@
-import { dropOrphanResults, hasResultTexts, pruneResults, RESIDUAL_PLOT_KINDS, RESULT_PT_DEFAULT, sanitizeResults } from '../model/project/layoutResults';
+import { BLAND_PLOT_KINDS, dropOrphanResults, hasResultTexts, pruneResults, RESIDUAL_PLOT_KINDS, ROC_PLOT_KINDS, RESULT_PT_DEFAULT, sanitizeResults } from '../model/project/layoutResults';
 import { MAX_EXTRA_TICKS, sanitizeAxis } from '../model/graph/axis';
 import { sanitizeBarLabels, sanitizeBars } from '../model/options/columnOptions';
 import { sanitizeDistribution } from '../model/options/distributionOptions';
@@ -9,8 +9,11 @@ import { sanitizeOrder } from '../model/table/groupOrder';
 import { type ChartStart, createChart, createColumnTable, createContingencyTable, createGroupedTable, createSurvivalTable, createGroup, createXyTable, defaultSummaryFor, nextGroupName, PRESET_KEYS, TYPE_PRESETS } from '../model/defaults';
 import { kindChangeEffects } from '../model/table/tableKind';
 import { analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
-import { DEFAULT_NONLINEAR_TEST } from '../model/inference/nonlinear/nonlinear';
-import { normalRegressionTest, regressionTestOf } from '../model/inference/regression';
+import { comparedCurve, DEFAULT_NONLINEAR_TEST, normalConstraints } from '../model/inference/nonlinear/nonlinear';
+import { normalWeighting } from '../model/inference/models/weighting';
+import { normalRocTest } from '../model/inference/roc/roc';
+import { normalBlandTest } from '../model/inference/bland/bland';
+import { normalRegressionTest, regressionTestOf, regressionTestWritten } from '../model/inference/regression';
 import { normalMultipleTest } from '../model/inference/multiple/multiple';
 import { inheritChart } from '../model/graph/chartLink';
 import { clampFrame, defaultLayout, FREE_MAX, framesOf, newFrame, resizePanels, sanitizeLayout, turnFrames } from '../model/project/layout';
@@ -31,7 +34,7 @@ import type { TimeColumn } from '../util/timeColumn';
 import { followThresholds, sanitizeVolcano, withVolcanoLines } from '../model/options/volcanoOptions';
 import { LABEL_STYLE_KEYS, clearGroupKeys, clearObjectKeys, groupObjectIds, patchAllGroups, patchGroup, patchObject, resetGroupStyle, dataLayer } from '../model/graph/style';
 import { highlightOf } from '../model/project/highlight';
-import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, RegressionTest, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
+import type { HighlightColor, ImportedTable, Drawing, LayerStyle, Analysis, AnalysisKind, RegressionTest, OneSampleTest, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, RocTest, BlandTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, StoredResult, LayoutResult, ResultPart, Annotation, AxisConfig, BarLabels, BarLayout, DistributionOptions, GridStyle, Chart, ChartLayer, ChartStyle, ChartType, DataRow, DataTable, Group, Id, Observation, JitterConfig, VolcanoOptions, Layout, LegendConfig, FolderKey, Project, ReferenceLine, ShadedRegion, ReplicateLayout, SummarySpec, SurvivalOptions, TableKind } from '../model/types';
 
 /** A command is a pure project -> project function; the history reducer applies it. */
 export type Command = (p: Project) => Project;
@@ -820,12 +823,19 @@ export const setMultiGroupTest = (id: Id, test: MultiGroupTest, level: number): 
 export const setAnalysisResult = (id: Id, result: StoredResult): Command => (p) =>
   mapAnalysis(p, id, (a) => ((a.result?.key === result.key && a.result.reply === result.reply) ? a : { ...a, result }));
 
-/** The settings of a nonlinear regression, from its settings window: the curve, the scale of X, the ECx and the confidence level in one step. The same settings again make no undo step, except the first time. */
+/**
+ * The settings of a nonlinear regression, from its settings window: the curve, the scale of X, the ECx, the curve to compare with (kept only when it is another
+ * curve) and the confidence level in one step. The same settings again make no undo step, except the first time.
+ */
 export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'nonlinear' || !(level > 0 && level < 1)) return a;
-    const same = a.nonlinear !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx;
-    return same ? a : { ...a, nonlinear: { ...test }, level };
+    const other = comparedCurve(test);
+    const constraints = normalConstraints(test);
+    const same = a.nonlinear !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
+      && JSON.stringify(a.nonlinear.constraints) === JSON.stringify(constraints) && (a.nonlinear.profile === true) === (test.profile === true) && normalWeighting(a.nonlinear.weighting) === normalWeighting(test.weighting);
+    const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, ...rest } = test;
+    return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}) }, level };
   });
 
 /** The settings of a logistic regression, from its settings window: the extra probability whose X is given and the confidence level in one step. The same settings again make no undo step, except the first time. */
@@ -867,7 +877,7 @@ export const setRegressionTest = (id: Id, test: RegressionTest, level: number): 
     if (a.level === level && same) return a;
     const { regression: _old, ...rest } = a;
     // The usual line (no origin, degree 1, Y as it is) is not written.
-    return { ...rest, level, ...(next.origin || next.degree !== undefined || next.power !== undefined ? { regression: next } : {}) };
+    return { ...rest, level, ...(regressionTestWritten(next) ? { regression: next } : {}) };
   });
 
 /** The settings of the area under the curve, from its settings window: the baseline and the confidence level in one step. The same settings again make no undo step, except the first time. */
@@ -876,6 +886,23 @@ export const setAucTest = (id: Id, test: AucTest, level: number): Command => (p)
     if (a.kind !== 'auc' || !(level > 0 && level < 1) || !Number.isFinite(test.baseline)) return a;
     const same = a.auc !== undefined && a.level === level && a.auc.baseline === test.baseline;
     return same ? a : { ...a, auc: { baseline: test.baseline }, level };
+  });
+
+/** The settings of a Bland-Altman analysis, from its settings window: the scale and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setBlandTest = (id: Id, test: BlandTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'bland' || !(level > 0 && level < 1)) return a;
+    const next = normalBlandTest(test);
+    return a.bland !== undefined && a.level === level && a.bland.scale === next.scale ? a : { ...a, bland: next, level };
+  });
+
+/** The settings of a ROC curve, from its settings window: the direction, the cutoff (optional) and the confidence level in one step. The same settings again make no undo step, except the first time. */
+export const setRocTest = (id: Id, test: RocTest, level: number): Command => (p) =>
+  mapAnalysis(p, id, (a) => {
+    if (a.kind !== 'roc' || !(level > 0 && level < 1) || (test.cutoff !== undefined && !Number.isFinite(test.cutoff))) return a;
+    const next = normalRocTest(test);
+    const same = a.roc !== undefined && a.level === level && a.roc.direction === next.direction && a.roc.cutoff === next.cutoff;
+    return same ? a : { ...a, roc: next, level };
   });
 
 /** The settings of a two-way ANOVA, from its settings window: the type of the sums of squares, the comparisons afterwards and the confidence level in one step. The same settings again make no undo step, except the first time. */
@@ -1081,7 +1108,10 @@ export const removeItems = (folder: FolderKey, ids: ReadonlyArray<Id>): Command 
 export const duplicateItems = (folder: FolderKey, copies: ReadonlyArray<readonly [Id, Id]>): Command =>
   composeCommands(...copies.map(([id, copyId]) => (folder === 'tables' ? duplicateTable(id, copyId) : folder === 'graphs' ? duplicateChart(id, copyId) : folder === 'results' ? duplicateAnalysis(id, copyId) : duplicateLayout(id, copyId))));
 
-/** Rename a data table, a graph or an analysis from the navigator; a blank name is ignored. */
+/**
+ * Rename a data table, a graph, an analysis or a page from the navigator; a blank name is ignored. The name goes downwards: a table's graphs take it as name and title,
+ * a graph's title and a page's title follow its name; each stops following once the user gives it a text of its own.
+ */
 export const renameItem = (kind: 'table' | 'chart' | 'analysis' | 'layout', id: Id, name: string): Command => (p) => {
   const next = name.trim();
   if (next === '') return p;
@@ -1098,8 +1128,9 @@ export const renameItem = (kind: 'table' | 'chart' | 'analysis' | 'layout', id: 
         : c)),
     };
   }
-  if (kind === 'chart') return mapChart(p, id, (c) => (c.name === next ? c : { ...c, name: next }));
-  if (kind === 'layout') return mapLayout(p, id, (l) => (l.name === next ? l : { ...l, name: next }));
+  // The title of a graph or a page follows its name for as long as it equals it; one the user has changed to something else is left alone.
+  if (kind === 'chart') return mapChart(p, id, (c) => (c.name === next ? c : { ...c, name: next, title: c.title === c.name ? next : c.title }));
+  if (kind === 'layout') return mapLayout(p, id, (l) => (l.name === next ? l : { ...l, name: next, title: l.title === l.name ? next : l.title }));
   return mapAnalysis(p, id, (a) => (a.name === next ? a : { ...a, name: next }));
 };
 
@@ -1293,7 +1324,7 @@ export const setLayoutPanel = (id: Id, slot: number, chartId: Id | null): Comman
 export const setLayoutResult = (id: Id, slot: number, resultId: Id, analysisId: Id, part: ResultPart, title: string): Command => (p) =>
   mapLayout(p, id, (l) => {
     const analysis = (p.analyses ?? []).find((a) => a.id === analysisId);
-    if (!analysis || !hasResultTexts(analysis.kind) || (part === 'plot' && analysis.kind !== 'twogroup' && analysis.kind !== 'multigroup' && analysis.kind !== 'onesample') || (part === 'residualPlots' && !RESIDUAL_PLOT_KINDS.includes(analysis.kind)) || slot < 0 || slot >= l.panels.length || (l.results ?? []).some((r) => r.id === resultId)) return l;
+    if (!analysis || !hasResultTexts(analysis.kind) || (part === 'plot' && analysis.kind !== 'twogroup' && analysis.kind !== 'multigroup' && analysis.kind !== 'onesample') || (part === 'residualPlots' && !RESIDUAL_PLOT_KINDS.includes(analysis.kind)) || (part === 'rocPlots' && !ROC_PLOT_KINDS.includes(analysis.kind)) || (part === 'blandPlots' && !BLAND_PLOT_KINDS.includes(analysis.kind)) || slot < 0 || slot >= l.panels.length || (l.results ?? []).some((r) => r.id === resultId)) return l;
     const panels = [...l.panels];
     panels[slot] = resultId;
     return pruneResults({ ...l, panels, results: [...(l.results ?? []), { id: resultId, analysisId, part, title: title.slice(0, 200), fontSizePt: RESULT_PT_DEFAULT }] });

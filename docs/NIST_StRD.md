@@ -21,7 +21,7 @@ Run on 2026-12-21 by `src/model/inference/strd.test.ts` against the R server of 
 - **Through the origin** (NoInt1-2, procedure `lm` with `origin`): 14.1 digits or more. R, like NIST, gives R squared and the regression sum of squares about 0, not about the mean, so they agree.
 - **Polynomials** (procedure `lm` with `options.degree`; x is centred and scaled before the powers are taken, and the coefficients are converted back to the powers of x): Pontius (quadratic, rated lower) 11.9 digits or more; Filip (degree 10) 13.5 or more; Wampler1-3 9.4 to 13.0; Wampler4 9.7; Wampler5 7.8 (it adds large noise to a fifth-degree polynomial in x = 0 to 20). For the exact fits Wampler1 and Wampler2 the certified F is infinite and is not compared (R gives about 3e32 and 4e31).
 - **Multiple regression** (Longley, six predictors, rated higher, procedure `multiple_lm`): 13.0 digits or more.
-- **Nonlinear regression** (the 27 NIST sets, with the fitting function of the server, `nl_fit`, from both NIST starts): 47 of the 54 starts converged, and every one of them to the certified minimum: the estimates to 4.0 digits or more (the fewest: b8 of ENSO, a poorly determined period). Apart from Lanczos1 (below), the standard errors also agree to 4.0 digits or more and the residual sum of squares to 9.8 or more. The 7 starts that did not converge are reported as such, which is what the app says ('the fit did not converge'); none converged to a wrong answer. Five are NIST's start 1, far from the solution (Nelson, MGH17, MGH09, BoxBOD, MGH10); the other two are start 2 of Lanczos2 and Lanczos3. The Lanczos sets have residuals near 0 (residual sum of squares 1.4e-25, 2.2e-11 and 1.6e-8). Before contract 40 the convergence test of nls, which is relative to the residuals, was never met on them, and 10 starts failed (R's documentation warns against nls on data with no scatter). The server now passes a scale offset to `nls.control` (1e-6 times the largest |y|), so Lanczos1 converges from both starts and Lanczos2 from start 1. Lanczos1 is the edge case: its estimates agree to 9.4 digits or more, but its residuals are rounding error alone, so its residual sum of squares (2.0 digits from start 2, -1.6 from start 1: 6.4e-24 against 1.4e-25) and its standard errors, which scale with the square root of it (2.3 and -0.8 digits), cannot be reproduced. The test holds the estimates of a converged fit, not these values. Rat42, Eckerle4 and Rat43 converged from start 1 with the port algorithm, the second try of the server. Misra1d, which is the hyperbola of the app (Bmax = b1, Kd = 1 / b2), fitted through a request of the app from its own starting values, agrees to 7.7 digits or more. NIST's Rat43 gives 9 residual degrees of freedom where 15 observations less 4 parameters are 11 (its own residual standard deviation uses 11): its degrees of freedom are not compared.
+- **Nonlinear regression** (the 27 NIST sets, with the fitting function of the server, `nl_fit`, from both NIST starts): 49 of the 54 starts converged, and every one of them to the certified minimum: the estimates to 4.0 digits or more (the fewest: b8 of ENSO, a poorly determined period). Apart from Lanczos1 (below), the standard errors also agree to 4.0 digits or more and the residual sum of squares to 9.8 or more. The 5 starts that did not converge are reported as such, which is what the app says ('the fit did not converge'); none converged to a wrong answer. All five are NIST's start 1, far from the solution (Nelson, MGH17, MGH09, BoxBOD, MGH10). Lanczos2 and Lanczos3 from start 2 stopped at their minimum, with nls's own message "step factor reduced below minFactor", because data given to 5 digits cannot meet its convergence tolerance (1e-5) there (the criterion was 5e-5 and 1.6e-5); since contract 44 the server takes the last iterate of `nls(warnOnly = TRUE)` when its criterion is at most 1e-3 and says so in a warning, and both reach the certified minimum (4.0 digits or more for every estimate and standard error). The Lanczos sets have residuals near 0 (residual sum of squares 1.4e-25, 2.2e-11 and 1.6e-8). Before contract 40 the convergence test of nls, which is relative to the residuals, was never met on them, and 10 starts failed (R's documentation warns against nls on data with no scatter). The server now passes a scale offset to `nls.control` (1e-6 times the largest |y|), so Lanczos1 converges from both starts and Lanczos2 from start 1. Lanczos1 is the edge case: its estimates agree to 9.4 digits or more, but its residuals are rounding error alone, so its residual sum of squares (2.0 digits from start 2, -1.6 from start 1: 6.4e-24 against 1.4e-25) and its standard errors, which scale with the square root of it (2.3 and -0.8 digits), cannot be reproduced. The test holds the estimates of a converged fit, not these values. Rat42, Eckerle4 and Rat43 converged from start 1 with the port algorithm, the second try of the server. Misra1d, which is the hyperbola of the app (Bmax = b1, Kd = 1 / b2), fitted through a request of the app from its own starting values, agrees to 7.7 digits or more. NIST's Rat43 gives 9 residual degrees of freedom where 15 observations less 4 parameters are 11 (its own residual standard deviation uses 11): its degrees of freedom are not compared.
 
 ### Filip, and the polynomial fit
 
@@ -375,7 +375,7 @@ Each NIST nonlinear set fitted by the fitting function of the server (`nl_fit`: 
 | Chwirut1 | lower | start 1 | yes, 5 iterations | 5.9 | b1 estimate |
 | Chwirut1 | lower | start 2 | yes, 5 iterations | 5.9 | b1 estimate |
 | Lanczos3 | lower | start 1 | yes, 14 iterations | 4.7 | b6 standard error |
-| Lanczos3 | lower | start 2 | no: Convergence failure: function evaluation limit reached without convergence (9) |  |  |
+| Lanczos3 | lower | start 2 | yes, 9 iterations | 4.4 | b3 standard error |
 | Gauss1 | lower | start 1 | yes, 4 iterations | 6.8 | b2 standard error |
 | Gauss1 | lower | start 2 | yes, 4 iterations | 6.6 | b2 standard error |
 | Gauss2 | lower | start 1 | yes, 4 iterations | 6.2 | b7 standard error |
@@ -395,7 +395,7 @@ Each NIST nonlinear set fitted by the fitting function of the server (`nl_fit`: 
 | Lanczos1 | average | start 1 | yes, 13 iterations | -1.6 | residual sum of squares |
 | Lanczos1 | average | start 2 | yes, 7 iterations | 2.0 | residual sum of squares |
 | Lanczos2 | average | start 1 | yes, 13 iterations | 4.4 | b6 standard error |
-| Lanczos2 | average | start 2 | no: Convergence failure: function evaluation limit reached without convergence (9) |  |  |
+| Lanczos2 | average | start 2 | yes, 14 iterations | 4.0 | b6 standard error |
 | Gauss3 | average | start 1 | yes, 5 iterations | 5.9 | b3 standard error |
 | Gauss3 | average | start 2 | yes, 5 iterations | 5.9 | b6 standard error |
 | Misra1c | average | start 1 | yes, 5 iterations | 6.7 | b2 standard error |
@@ -493,6 +493,21 @@ Each NIST nonlinear set fitted by the fitting function of the server (`nl_fit`: 
 | Lanczos3 | start 1 | residual sum of squares | 1.6117193594e-8 | 1.61171935943443e-8 | 10.7 |
 | Lanczos3 | start 1 | residual standard deviation | 0.000029923229172 | 0.000029923229172839 | 10.6 |
 | Lanczos3 | start 1 | residual df | 18 | 18 | 15.0 |
+| Lanczos3 | start 2 | b1 estimate | 0.086816414977 | 0.0868157970416463 | 5.1 |
+| Lanczos3 | start 2 | b1 standard error | 0.017197908859 | 0.0171974534760486 | 4.6 |
+| Lanczos3 | start 2 | b2 estimate | 0.95498101505 | 0.954977529373394 | 5.4 |
+| Lanczos3 | start 2 | b2 standard error | 0.097041624475 | 0.0970398706369679 | 4.7 |
+| Lanczos3 | start 2 | b3 estimate | 0.84400777463 | 0.844006323577101 | 5.8 |
+| Lanczos3 | start 2 | b3 standard error | 0.041488663282 | 0.0414870058931767 | 4.4 |
+| Lanczos3 | start 2 | b4 estimate | 2.9515951832 | 2.95159133409925 | 5.9 |
+| Lanczos3 | start 2 | b4 standard error | 0.10766312506 | 0.107659868027369 | 4.5 |
+| Lanczos3 | start 2 | b5 estimate | 1.5825685901 | 1.58257065889372 | 5.9 |
+| Lanczos3 | start 2 | b5 standard error | 0.058371576281 | 0.0583694515532529 | 4.4 |
+| Lanczos3 | start 2 | b6 estimate | 4.9863565084 | 4.98635529884172 | 6.6 |
+| Lanczos3 | start 2 | b6 standard error | 0.034436403035 | 0.034435092549103 | 4.4 |
+| Lanczos3 | start 2 | residual sum of squares | 1.6117193594e-8 | 1.61171935946813e-8 | 10.4 |
+| Lanczos3 | start 2 | residual standard deviation | 0.000029923229172 | 0.0000299232291731517 | 10.4 |
+| Lanczos3 | start 2 | residual df | 18 | 18 | 15.0 |
 | Gauss1 | start 1 | b1 estimate | 98.778210871 | 98.7782084572738 | 7.6 |
 | Gauss1 | start 1 | b1 standard error | 0.5752731273 | 0.575273104512989 | 7.4 |
 | Gauss1 | start 1 | b2 estimate | 0.010497276517 | 0.010497275267546 | 6.9 |
@@ -724,6 +739,21 @@ Each NIST nonlinear set fitted by the fitting function of the server (`nl_fit`: 
 | Lanczos2 | start 1 | residual sum of squares | 2.2299428125e-11 | 2.22994281282183e-11 | 9.8 |
 | Lanczos2 | start 1 | residual standard deviation | 0.0000011130395851 | 0.00000111303958520546 | 10.0 |
 | Lanczos2 | start 1 | residual df | 18 | 18 | 15.0 |
+| Lanczos2 | start 2 | b1 estimate | 0.096251029939 | 0.0962511065924761 | 6.1 |
+| Lanczos2 | start 2 | b1 standard error | 0.00066770575477 | 0.000667642696760545 | 4.0 |
+| Lanczos2 | start 2 | b2 estimate | 1.0057332849 | 1.00573367462587 | 6.4 |
+| Lanczos2 | start 2 | b2 standard error | 0.0033989646176 | 0.00339864954589264 | 4.0 |
+| Lanczos2 | start 2 | b3 estimate | 0.86424689056 | 0.864247084144561 | 6.6 |
+| Lanczos2 | start 2 | b3 standard error | 0.0017185846685 | 0.00171839843100147 | 4.0 |
+| Lanczos2 | start 2 | b4 estimate | 3.0078283915 | 3.00782886921103 | 6.8 |
+| Lanczos2 | start 2 | b4 standard error | 0.0041707005856 | 0.00417027672342541 | 4.0 |
+| Lanczos2 | start 2 | b5 estimate | 1.5529016879 | 1.55290141765941 | 6.8 |
+| Lanczos2 | start 2 | b5 standard error | 0.0023744381417 | 0.00237418756666488 | 4.0 |
+| Lanczos2 | start 2 | b6 estimate | 5.00287981 | 5.00287996770756 | 7.5 |
+| Lanczos2 | start 2 | b6 standard error | 0.0013958787284 | 0.00139572687042326 | 4.0 |
+| Lanczos2 | start 2 | residual sum of squares | 2.2299428125e-11 | 2.22994281397443e-11 | 9.2 |
+| Lanczos2 | start 2 | residual standard deviation | 0.0000011130395851 | 0.00000111303958549311 | 9.5 |
+| Lanczos2 | start 2 | residual df | 18 | 18 | 15.0 |
 | Gauss3 | start 1 | b1 estimate | 98.94036897 | 98.9403701681964 | 7.9 |
 | Gauss3 | start 1 | b1 standard error | 0.53005192833 | 0.530051950657209 | 7.4 |
 | Gauss3 | start 1 | b2 estimate | 0.010945879335 | 0.0109458798025754 | 7.4 |

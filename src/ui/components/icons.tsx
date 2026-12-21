@@ -283,6 +283,27 @@ const AucIcon = () => (
   </Icon>
 );
 
+/** Axes with the rising curve of a ROC and its diagonal: the ROC curve. */
+const RocIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" />
+    <path d="M3 13L13 3" strokeOpacity=".45" strokeDasharray="1.5 1.5" />
+    <path d="M3.4 12.6V6.2C3.4 4 5 3.6 12.8 3.6" />
+  </Icon>
+);
+
+/** Axes with a horizontal bias line between two dashed limits, and scattered points: the Bland-Altman plot. */
+const BlandIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5v11h11" />
+    <path d="M3.5 8.4h9.5" />
+    <path d="M3.5 4.6h9.5M3.5 12.2h9.5" strokeOpacity=".5" strokeDasharray="1.5 1.5" />
+    <circle cx="5.4" cy="7" r=".8" />
+    <circle cx="8" cy="9.4" r=".8" />
+    <circle cx="10.6" cy="7.8" r=".8" />
+  </Icon>
+);
+
 /** A column of points with one far above the others, circled: an outlier. */
 const OutliersIcon = () => (
   <Icon>
@@ -471,6 +492,8 @@ export const ANALYSIS_ICONS: Readonly<Record<string, () => ReactNode>> = {
   proportions: ProportionsIcon,
   logrank: LogRankIcon,
   auc: AucIcon,
+  roc: RocIcon,
+  bland: BlandIcon,
 };
 
 /** The icon of each analysis that is chosen under a family (a submenu of the menu, a choice in the window), by its kind. */

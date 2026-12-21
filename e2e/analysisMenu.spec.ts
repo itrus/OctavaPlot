@@ -18,15 +18,15 @@ async function openFamily(page: Page, name: RegExp, title: string): Promise<Loca
   return sub;
 }
 
-test('for a column table the Analyze menu lists eight entries; the log-rank test and the area under the curve are grey, and every entry has an icon', async ({ page }) => {
+test('for a column table the Analyze menu lists ten entries; the log-rank test, the ROC curve, the Bland-Altman agreement and the area under the curve are grey, and every entry has an icon', async ({ page }) => {
   await openApp(page);
   await openTable(page);
   await openAnalyze(page);
   const menu = analyzeMenu(page);
-  const entries = [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Counts and proportions/, /^Log-rank test/, /^Area under the curve/];
-  // The eight and "New analysis…": not eighteen.
+  const entries = [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Counts and proportions/, /^Log-rank test/, /^ROC curve/, /^Bland-Altman/, /^Area under the curve/];
+  // The ten and "New analysis…": not eighteen.
   await expect(menu.getByRole('menuitem')).toHaveCount(entries.length + 1);
-  for (const name of [/^Log-rank test/, /^Area under the curve/]) await expect(menu.getByRole('menuitem', { name })).toBeDisabled();
+  for (const name of [/^Log-rank test/, /^ROC curve/, /^Bland-Altman/, /^Area under the curve/]) await expect(menu.getByRole('menuitem', { name })).toBeDisabled();
   for (const name of [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Counts and proportions/]) await expect(menu.getByRole('menuitem', { name })).toBeEnabled();
   for (const name of entries) await expect(menu.getByRole('menuitem', { name }).locator('svg')).toHaveCount(1);
   // The analyses that were entries of their own are not any more.
@@ -115,7 +115,7 @@ test('the New analysis window does not list what does not suit the table it was 
   await menuItem(page, 'Analyze', 'New analysis…');
   const dialog = page.getByRole('dialog', { name: 'New analysis' });
   for (const name of [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Counts and proportions/]) await expect(dialog.getByRole('radio', { name })).toHaveCount(1);
-  for (const name of [/^Log-rank test/, /^Area under the curve/]) await expect(dialog.getByRole('radio', { name })).toHaveCount(0);
+  for (const name of [/^Log-rank test/, /^ROC curve/, /^Bland-Altman/, /^Area under the curve/]) await expect(dialog.getByRole('radio', { name })).toHaveCount(0);
   await dialog.getByRole('radio', { name: /^Regression/ }).click();
   await expect(dialog.getByRole('radio', { name: /^Multiple regression/ })).toHaveCount(1);
   for (const name of [/^Linear regression/, /^Nonlinear regression/, /^Logistic regression/]) await expect(dialog.getByRole('radio', { name })).toHaveCount(0);
@@ -129,7 +129,7 @@ test('for a contingency table the column analyses are grey and absent, and the c
   await created.getByRole('button', { name: 'Create table' }).click();
   await openAnalyze(page);
   const menu = analyzeMenu(page);
-  for (const name of [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Log-rank test/, /^Area under the curve/]) await expect(menu.getByRole('menuitem', { name })).toBeDisabled();
+  for (const name of [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Log-rank test/, /^ROC curve/, /^Bland-Altman/, /^Area under the curve/]) await expect(menu.getByRole('menuitem', { name })).toBeDisabled();
   await expect(menu.getByRole('menuitem', { name: /^Counts and proportions/ })).toBeEnabled();
   const sub = await openFamily(page, /^Counts and proportions/, 'Counts and proportions');
   for (const name of [/^Contingency table analysis/, /^Matched binary outcomes/]) await expect(sub.getByRole('menuitem', { name })).toBeEnabled();

@@ -54,6 +54,18 @@ describe('a part of an analysis in a panel of a layout', () => {
     expect(sanitizeResults([{ id: 'a', analysisId: 'x', part: 'residualPlots' }])[0]?.part).toBe('residualPlots');
   });
 
+  it('offers the ROC curve only for a ROC analysis and the Bland-Altman plot only for an agreement analysis, and keeps them in the file', () => {
+    let p = addAnalysis('roc', 'xy', 'roc')(addAnalysis('ba', 'xy', 'bland')(project()));
+    expect(setLayoutResult('lay', 0, 'r1', 'fit', 'rocPlots', 't')(p)).toBe(p);
+    expect(setLayoutResult('lay', 0, 'r1', 'roc', 'blandPlots', 't')(p)).toBe(p);
+    expect(setLayoutResult('lay', 0, 'r1', 'ba', 'rocPlots', 't')(p)).toBe(p);
+    p = setLayoutResult('lay', 1, 'r2', 'ba', 'blandPlots', 'Bland-Altman plot')(setLayoutResult('lay', 0, 'r1', 'roc', 'rocPlots', 'ROC curve')(p));
+    expect(layoutOf(p).results?.map((r) => r.part)).toEqual(['rocPlots', 'blandPlots']);
+    const back = parseProjectWithNotes(stringifyProject(p));
+    expect(back.notes).toEqual([]);
+    expect(layoutOf(back.project).results?.map((r) => r.part)).toEqual(['rocPlots', 'blandPlots']);
+  });
+
   it('takes a new part, title or size, and checks the size; the same values again change nothing', () => {
     const base = setLayoutResult('lay', 0, 'r1', 'an', 'table', 'T')(project());
     const next = patchLayoutResult('lay', 'r1', { part: 'routput', title: 'New', fontSizePt: 6 })(base);

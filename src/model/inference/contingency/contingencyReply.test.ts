@@ -69,7 +69,7 @@ describe('the sheet and the Interpretation of a response rate', () => {
     expect(text).toContain('Arm B (n = 10): 0 of 10 had the outcome, 0% (95% CI [0%, 30.85%]).');
     expect(text).toContain('The response was the outcome Response');
     expect(text).toContain('Clopper-Pearson');
-    expect(text).toContain('Analyses were performed through OctavaPlot using R version 4.6.0 [1].');
+    expect(text).toContain('Analyses were performed through OctavaPlot using R version 4.6.0 [2].');
     expect(text).not.toContain('rstatix');
     for (const [fixture, word] of [[RR_WILSON_REPLY, 'Wilson score'], [RR_AGRESTI_COULL_REPLY, 'Agresti-Coull']] as const) {
       expect(interpretationText(contingencyInterpretation(read(fixture), LABELS, 'Response', 'Response rate', 4))).toContain(word);

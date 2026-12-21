@@ -7,8 +7,8 @@ const offered = (table: TableKind) => ANALYSIS_ENTRIES.filter((e) => entryApplie
 const membersFor = (id: string, table: TableKind) => ANALYSIS_ENTRIES.find((e) => e.id === id)?.kinds.filter((k) => analysisKindApplies(k, table));
 
 describe('the entries of the Analyze menu and the New analysis window', () => {
-  it('are eight, the analyses that belong together grouped in four families, and reach every analysis through exactly one entry', () => {
-    expect(ANALYSIS_ENTRIES.map((e) => e.id)).toEqual(['descriptive', 'checks', 'groups', 'correlation', 'regressions', 'proportions', 'logrank', 'auc']);
+  it('are ten, the analyses that belong together grouped in four families, and reach every analysis through exactly one entry', () => {
+    expect(ANALYSIS_ENTRIES.map((e) => e.id)).toEqual(['descriptive', 'checks', 'groups', 'correlation', 'regressions', 'proportions', 'logrank', 'roc', 'bland', 'auc']);
     expect(ANALYSIS_ENTRIES.find((e) => e.id === 'groups')?.kinds).toEqual(['onesample', 'twogroup', 'multigroup', 'twoway', 'repeated']);
     expect(ANALYSIS_ENTRIES.find((e) => e.id === 'regressions')?.kinds).toEqual(['regression', 'nonlinear', 'logistic', 'multiple']);
     expect(ANALYSIS_ENTRIES.find((e) => e.id === 'checks')?.kinds).toEqual(['assumptions', 'outliers']);
@@ -36,7 +36,7 @@ describe('the entries of the Analyze menu and the New analysis window', () => {
   it('offer for a table only the families and analyses that have a member for it', () => {
     expect(offered('column')).toEqual(['descriptive', 'checks', 'groups', 'correlation', 'regressions', 'proportions']);
     expect(offered('grouped')).toEqual(['descriptive', 'groups', 'correlation']);
-    expect(offered('xy')).toEqual(['descriptive', 'correlation', 'regressions', 'auc']);
+    expect(offered('xy')).toEqual(['descriptive', 'correlation', 'regressions', 'roc', 'bland', 'auc']);
     expect(offered('contingency')).toEqual(['proportions']);
     // A survival table has the log-rank test (the survival summary was in JavaScript and is gone; every analysis is calculated by R).
     expect(offered('survival')).toEqual(['logrank']);

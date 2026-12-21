@@ -11,6 +11,15 @@ import { openApp, openProject } from './helpers';
  * three groups, here given to the groups of the table).
  */
 type Sent = { input: { groups: Array<{ id: string; events: number; n: number }> } };
+/** Chooses what a panel of the page holds from its list: a group of the list (null = an item of the list itself) and then the choice in it. */
+async function choose(page: Page, panel: string, group: string | null, choice: string): Promise<void> {
+  await page.getByRole('button', { name: panel, exact: true }).click();
+  if (group) {
+    await page.getByRole('menuitem', { name: group, exact: true }).click();
+    await page.getByRole('menu', { name: group }).getByRole('menuitem', { name: choice }).click();
+  } else await page.getByRole('menuitem', { name: choice, exact: true }).click();
+}
+
 const answer = (sent: Sent[]) => async (route: Route) => {
   const request = route.request().postDataJSON() as Sent;
   sent.push(request);
@@ -48,7 +57,7 @@ test('the table of an analysis put in a panel is drawn there with its title, and
   // Panel B takes the analysis from the same list as the graphs; its title and text size are under "Analysis tables".
   await tab(page, 'Graphs');
   const section = settings(page);
-  await section.getByRole('combobox', { name: 'Panel B' }).selectOption({ label: 'Analysis: Contingency table analysis of Contingency 1' });
+  await choose(page, 'Panel B', 'Analysis', 'Contingency table analysis of Contingency 1');
   const held = section.getByRole('group', { name: /^Panel B:/ });
   await held.getByRole('textbox', { name: 'Title of the table in Panel B' }).fill('Response rate by group');
 
@@ -62,7 +71,7 @@ test('the table of an analysis put in a panel is drawn there with its title, and
   await page.locator('.layout-page').screenshot({ path: info.outputPath('page-with-table.png') });
 
   // Taken off: the panel is empty and nothing of the analysis is left on the page.
-  await section.getByRole('combobox', { name: 'Panel B' }).selectOption({ label: '(empty)' });
+  await choose(page, 'Panel B', null, '(empty)');
   await expect(held).toHaveCount(0);
   await expect.poll(async () => (await pageTexts(page)).includes('Response rate by group')).toBe(false);
   expect(await pageTexts(page)).not.toContain('With the outcome');
@@ -75,10 +84,36 @@ test('the page says, under it, when the text of a panel was shrunk to fit', asyn
   await page.locator('.nav-item').filter({ hasText: 'Layout' }).first().click();
   await tab(page, 'Graphs');
   const section = settings(page);
-  await section.getByRole('combobox', { name: 'Panel B' }).selectOption({ label: 'Analysis: Contingency table analysis of Contingency 1' });
+  await choose(page, 'Panel B', 'Analysis', 'Contingency table analysis of Contingency 1');
   await expect.poll(async () => (await pageTexts(page)).includes('With the outcome')).toBe(true);
   const size = section.getByRole('group', { name: /^Panel B:/ }).getByRole('textbox', { name: 'Largest text size' });
   await size.fill('14');
   await size.press('Tab');
   await expect(page.getByLabel('Layout warnings')).toContainText('to fit the panel');
+});
+
+test('the list of a panel groups the analyses by table: the group opens to the left, the table name is bold and the test name is in the normal font', async ({ page }) => {
+  await page.route('**/api/stats/v1/run', answer([]));
+  await openApp(page);
+  await openProject(page, projectJson());
+  await page.locator('.nav-item').filter({ hasText: 'Layout' }).first().click();
+  await tab(page, 'Graphs');
+  await page.getByRole('button', { name: 'Panel B', exact: true }).click();
+  const list = page.getByRole('menu', { name: 'Panel B' });
+  // The graphs are listed as they were; the analyses are a group of their own, not a line each.
+  await expect(list.getByRole('menuitem', { name: '(empty)', exact: true })).toBeVisible();
+  await expect(list.getByRole('menuitem', { name: /^Analysis:/ })).toHaveCount(0);
+  const group = list.getByRole('menuitem', { name: 'Analysis', exact: true });
+  await group.hover();
+  const sub = page.getByRole('menu', { name: 'Analysis' });
+  await expect(sub).toBeVisible();
+  const [a, b] = [await list.boundingBox(), await sub.boundingBox()];
+  expect(b!.x + b!.width).toBeLessThanOrEqual(a!.x + 1);
+  const heading = sub.locator('.cascade-heading').first();
+  const test = sub.getByRole('menuitem').first();
+  await expect(heading).toHaveText(/\S/);
+  expect(await heading.evaluate((e) => Number(getComputedStyle(e).fontWeight))).toBeGreaterThanOrEqual(600);
+  expect(await test.evaluate((e) => Number(getComputedStyle(e).fontWeight))).toBeLessThan(600);
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
 });

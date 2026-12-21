@@ -1,8 +1,10 @@
-import type { NonlinearModel, NonlinearXScale } from '../../types';
+import type { FitWeighting, NonlinearModel, NonlinearXScale, ParameterConstraint } from '../../types';
 import { isObj } from '../../../util/isObj';
 import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from '../rReply';
 import { readCoefficient, readCurve, type Coefficient, type LmCurve } from '../regressionReply';
 import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnosticsReply';
+import { readModelComparison, type ModelComparisonResult } from '../models/modelComparisonReply';
+import { isWeighting } from '../models/weighting';
 
 /** Reading the reply of R to a nonlinear regression (protocol 1, procedure "nonlinear", scripts/plumber2.R), on the readers of rReply.ts and regressionReply.ts. */
 
@@ -19,6 +21,26 @@ interface Fixed {
   name: string;
   value: RNum;
   reason: string;
+  /** Fixed in the Options (contract 42), not by the curve itself. */
+  byUser: boolean;
+}
+
+/** A parameter kept between bounds (contract 42), and the bound the fit reached, if any: its standard error and interval then assume it was free. */
+interface Bound {
+  name: string;
+  key: string;
+  lower?: number;
+  upper?: number;
+  reached?: 'lower' | 'upper';
+}
+
+/** The profile-likelihood intervals of the parameters (contract 43): by name, and an end that was cut at the bound of a bounded parameter. */
+interface ProfileResult {
+  coefficients: Array<{ name: string; key: string; interval: RInterval; cut: Array<'lower' | 'upper'> }>;
+  /** The EC50 from the profile of LogEC50 (a log10 scale of X). */
+  ec50?: { value: RNum; interval: RInterval };
+  warnings: string[];
+  unavailable?: string;
 }
 
 export interface NonlinearResult {
@@ -30,6 +52,8 @@ export interface NonlinearResult {
   model?: NonlinearModel;
   formula?: string;
   fixed: Fixed[];
+  /** The parameters bounded in the Options (contract 42; empty before it and when none is). */
+  bounds: Bound[];
   coefficients: Coefficient[];
   derived: Derived[];
   sumSq?: RNum;
@@ -37,8 +61,12 @@ export interface NonlinearResult {
   adjustedRSquared?: RNum;
   sigma?: RNum;
   curve?: LmCurve;
+  /** Profile-likelihood intervals (contract 43; absent unless asked for). */
+  profile?: ProfileResult;
   /** The checks of the fit (contract 38; absent before). */
   diagnostics?: FitDiagnostics;
+  /** The comparison with the second curve of the analysis (contract 41; absent when none was asked for). */
+  modelComparison?: ModelComparisonResult;
   unavailable?: string;
   unavailableCode?: 'too_few_points' | 'constant_x' | 'constant_y' | 'no_convergence' | 'error';
   warnings: string[];
@@ -62,6 +90,21 @@ function readDerived(d: unknown, at: string): Derived {
   return { name: need(str(d.name), `${at}.name`), value: readNum(d.value, `${at}.value`), interval: readInterval(d.interval, `${at}.interval`), method: str(d.method) ?? '' };
 }
 
+function readProfile(p: unknown, at: string): ProfileResult {
+  if (!isObj(p)) throw new ShapeError(at);
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const out: ProfileResult = {
+    coefficients: list(p.coefficients).map((c, k) => {
+      if (!isObj(c)) throw new ShapeError(`${at}.coefficients[${k}]`);
+      return { name: str(c.name) ?? '', key: str(c.key) ?? '', interval: readInterval(c.interval, `${at}.coefficients[${k}].interval`), cut: list(c.cut).filter((e): e is 'lower' | 'upper' => e === 'lower' || e === 'upper') };
+    }),
+    warnings: strings(p.warnings),
+  };
+  if (isObj(p.ec50)) out.ec50 = { value: readNum(p.ec50.value, `${at}.ec50.value`), interval: readInterval(p.ec50.interval, `${at}.ec50.interval`) };
+  if (typeof p.unavailable === 'string') out.unavailable = p.unavailable;
+  return out;
+}
+
 function readResult(g: unknown, i: number): NonlinearResult {
   const at = `results[${i}]`;
   if (!isObj(g)) throw new ShapeError(at);
@@ -72,7 +115,12 @@ function readResult(g: unknown, i: number): NonlinearResult {
     dropped: num(g.dropped) ?? 0,
     fixed: list(g.fixed).map((f, k) => {
       if (!isObj(f)) throw new ShapeError(`${at}.fixed[${k}]`);
-      return { name: str(f.name) ?? '', value: readNum(f.value, `${at}.fixed[${k}].value`), reason: str(f.reason) ?? '' };
+      return { name: str(f.name) ?? '', value: readNum(f.value, `${at}.fixed[${k}].value`), reason: str(f.reason) ?? '', byUser: f.byUser === true };
+    }),
+    bounds: list(g.bounds).map((b, k) => {
+      if (!isObj(b)) throw new ShapeError(`${at}.bounds[${k}]`);
+      const edge = (v: unknown, to: string) => (v === undefined ? {} : { [to]: readNum(v, `${at}.bounds[${k}].${to}`).value });
+      return { name: str(b.name) ?? '', key: str(b.key) ?? '', ...edge(b.lower, 'lower'), ...edge(b.upper, 'upper'), ...(b.reached === 'lower' || b.reached === 'upper' ? { reached: b.reached } : {}) };
     }),
     coefficients: list(g.coefficients).map((c, k) => readCoefficient(c, `${at}.coefficients[${k}]`)),
     derived: list(g.derived).map((d, k) => readDerived(d, `${at}.derived[${k}]`)),
@@ -85,8 +133,11 @@ function readResult(g: unknown, i: number): NonlinearResult {
   if (typeof g.formula === 'string') out.formula = g.formula;
   for (const k of ['sumSq', 'rSquared', 'adjustedRSquared', 'sigma'] as const) if (g[k] !== undefined) out[k] = readNum(g[k], `${at}.${k}`);
   if (isObj(g.curve)) out.curve = readCurve(g.curve, `${at}.curve`);
+  if (g.profile !== undefined) out.profile = readProfile(g.profile, `${at}.profile`);
   const diagnostics = readDiagnostics(g.diagnostics, `${at}.diagnostics`);
   if (diagnostics) out.diagnostics = diagnostics;
+  const compared = readModelComparison(g.modelComparison, `${at}.modelComparison`);
+  if (compared) out.modelComparison = compared;
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   const code = (['too_few_points', 'constant_x', 'constant_y', 'no_convergence', 'error'] as const).find((c) => c === g.unavailableCode);
   if (code) out.unavailableCode = code;
@@ -104,6 +155,16 @@ function readComparison(v: unknown): ComparisonRow[] {
   });
 }
 
+/** The constraints R echoes: by key, a fixed value or bounds (numbers only). */
+function readConstraints(c: Record<string, unknown>): Record<string, ParameterConstraint> {
+  const out: Record<string, ParameterConstraint> = {};
+  for (const [key, v] of Object.entries(c)) {
+    if (!isObj(v)) continue;
+    out[key] = { ...(typeof v.fixed === 'number' ? { fixed: v.fixed } : {}), ...(typeof v.lower === 'number' ? { lower: v.lower } : {}), ...(typeof v.upper === 'number' ? { upper: v.upper } : {}) };
+  }
+  return out;
+}
+
 const MODELS: readonly NonlinearModel[] = ['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth'];
 const SCALES: readonly NonlinearXScale[] = ['conc', 'log10'];
 
@@ -112,11 +173,15 @@ export function readNonlinearReply(reply: unknown) {
   const read = readTestReply(
     reply,
     ['nonlinear'] as const,
-    (o): { level: number; model: NonlinearModel; xScale: NonlinearXScale; ecx?: number } => ({
+    (o): { level: number; model: NonlinearModel; xScale: NonlinearXScale; ecx?: number; compareWith?: NonlinearModel; constraints?: Record<string, ParameterConstraint>; profile?: boolean; weighting?: FitWeighting } => ({
       level: need(num(o.level), 'options.level'),
       model: need(MODELS.find((m) => m === o.model), 'options.model'),
       xScale: need(SCALES.find((s) => s === o.xScale), 'options.xScale'),
       ...(num(o.ecx) !== undefined ? { ecx: num(o.ecx) } : {}),
+      ...(isObj(o.compareWith) && MODELS.includes(o.compareWith.model as NonlinearModel) ? { compareWith: o.compareWith.model as NonlinearModel } : {}),
+      ...(isObj(o.constraints) ? { constraints: readConstraints(o.constraints) } : {}),
+      ...(o.profile === true ? { profile: true } : {}),
+      ...(isWeighting(o.weighting) ? { weighting: o.weighting } : {}),
     }),
     readResult,
   );

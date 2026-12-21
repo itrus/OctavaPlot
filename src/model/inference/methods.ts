@@ -48,6 +48,7 @@ interface ResultBlock {
 
 import type { NormalityResult } from './rReply';
 import type { PAdjust } from '../types';
+import { citeMethods } from './references/citations';
 import { ADJUST_INFO } from './pvalues/adjust';
 import { normalityMethods } from './normality';
 
@@ -82,7 +83,7 @@ function citedDate(time: string | undefined): { year: string; cited: string } {
  * The sentence that says what the analyses were performed with, with its numbered citations, and the references it cites:
  * R first and then, when the analysis used it, the rstatix package.
  */
-function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = false, usesMixed = false, usesLmtest = false): { sentence: string; references: string[] } {
+function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = false, usesMixed = false, usesLmtest = false, offset = 0): { sentence: string; references: string[] } {
   const { year, cited } = citedDate(sw.time);
   const when = year ? `${year}${cited ? ` [cited ${cited}]` : ''}` : '';
   const references: string[] = [];
@@ -91,33 +92,33 @@ function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = fals
   references.push(
     `R Core Team. R: a language and environment for statistical computing [Internet]. ${rVersion ? `Version ${rVersion}. ` : ''}Vienna (Austria): R Foundation for Statistical Computing${when ? `; ${when}` : ''}. doi:10.32614/R.manuals. Available from: https://www.R-project.org/`,
   );
-  parts.push(`R${rVersion ? ` version ${rVersion}` : ''} [1]`);
+  parts.push(`R${rVersion ? ` version ${rVersion}` : ''} [${offset + 1}]`);
   const rstatix = sw.packages.rstatix;
   if (usesRstatix && rstatix && rstatix !== 'not installed') {
     references.push(
       `Kassambara A. rstatix: pipe-friendly framework for basic statistical tests [Internet]. R package version ${rstatix}.${when ? ` ${when}.` : ''} doi:10.32614/CRAN.package.rstatix. Available from: https://rpkgs.datanovia.com/rstatix/`,
     );
-    parts.push(`the rstatix package version ${rstatix} [2]`);
+    parts.push(`the rstatix package version ${rstatix} [${offset + references.length}]`);
   }
   const survival = sw.packages.survival;
   if (usesSurvival && survival && survival !== 'not installed') {
     references.push(
       `Therneau TM. survival: survival analysis [Internet]. R package version ${survival}.${when ? ` ${when}.` : ''} doi:10.32614/CRAN.package.survival. Available from: https://CRAN.R-project.org/package=survival`,
     );
-    parts.push(`the survival package version ${survival} [${references.length}]`);
+    parts.push(`the survival package version ${survival} [${offset + references.length}]`);
   }
   const lme4 = sw.packages.lme4;
   const pbkrtest = sw.packages.pbkrtest;
   if (usesMixed && lme4 && lme4 !== 'not installed' && pbkrtest && pbkrtest !== 'not installed') {
     references.push('Bates D, Mächler M, Bolker B, Walker S. Fitting linear mixed-effects models using lme4. J Stat Softw. 2015;67(1):1-48. doi:10.18637/jss.v067.i01');
-    parts.push(`the lme4 package version ${lme4} [${references.length}]`);
+    parts.push(`the lme4 package version ${lme4} [${offset + references.length}]`);
     references.push('Halekoh U, Højsgaard S. A Kenward-Roger approximation and parametric bootstrap methods for tests in linear mixed models: the R package pbkrtest. J Stat Softw. 2014;59(9):1-32. doi:10.18637/jss.v059.i09');
-    parts.push(`the pbkrtest package version ${pbkrtest} [${references.length}]`);
+    parts.push(`the pbkrtest package version ${pbkrtest} [${offset + references.length}]`);
   }
   const lmtest = sw.packages.lmtest;
   if (usesLmtest && lmtest && lmtest !== 'not installed') {
     references.push('Zeileis A, Hothorn T. Diagnostic checking in regression relationships. R News. 2002;2(3):7-10. Available from: https://CRAN.R-project.org/doc/Rnews/');
-    parts.push(`the lmtest package version ${lmtest} [${references.length}]`);
+    parts.push(`the lmtest package version ${lmtest} [${offset + references.length}]`);
   }
   return { sentence: `Analyses were performed through OctavaPlot using ${parts.join(' and ')}.`, references };
 }
@@ -145,12 +146,13 @@ export function buildInterpretation(p: {
   /** The analysis used the lmtest package (the Durbin-Watson test of the checks of a linear fit). */
   usesLmtest?: boolean;
 }): Interpretation {
-  const software = softwareMethods(p.software, p.usesRstatix, p.usesSurvival, p.usesMixed, p.usesLmtest);
-  const methods = [...p.methods, ...normalityMethods(p.tested).map((s): Rich => [s]), [software.sentence]];
+  // The methods cite the literature first, in order of first appearance; the software sentence that ends them is numbered after it.
+  const cited = citeMethods(joinRich([...p.methods, ...normalityMethods(p.tested).map((s): Rich => [s])]));
+  const software = softwareMethods(p.software, p.usesRstatix, p.usesSurvival, p.usesMixed, p.usesLmtest, cited.references.length);
   return {
     results: [...(p.before ?? []), { heading: p.heading, items: p.items }, ...(p.after ?? [])].map((block) => ({ heading: [b(block.heading)], items: block.items })),
-    methods: joinRich(methods),
-    references: software.references,
+    methods: [...cited.methods, ' ', software.sentence],
+    references: [...cited.references, ...software.references],
   };
 }
 

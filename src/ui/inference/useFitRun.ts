@@ -21,7 +21,7 @@ export function useFitRun(analysisId: string | null | undefined, onTableId: stri
   const request = useMemo(
     () => (found && table && found.nonlinear !== undefined ? nonlinearRequest(nonlinearTestOf(found), found.level, nonlinearInput(table)) : null),
     // Compared by value: nonlinearTestOf makes a new object at each render.
-    [table, found?.nonlinear?.model, found?.nonlinear?.xScale, found?.nonlinear?.ecx, found?.level, found === undefined],
+    [table, found?.nonlinear?.model, found?.nonlinear?.xScale, found?.nonlinear?.ecx, found?.nonlinear?.compareWith, JSON.stringify(found?.nonlinear?.constraints), found?.nonlinear?.profile, found?.nonlinear?.weighting, found?.level, found === undefined],
   );
   const nonlinear = useStoredRun(found, request);
   if (found) {

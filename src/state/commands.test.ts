@@ -211,6 +211,34 @@ describe('renaming from the navigator', () => {
     const b = renameItem('table', t.id, 'Dose response')(own).charts.find((x) => x.id === c.id)!;
     expect([b.name, b.title]).toEqual(['Fig', 'My title']);
   });
+
+  it('carries a name down: table to graph name and title, graph name to its title, page name to its title, until a title is changed by hand', async () => {
+    const { renameItem, addLayout, patchLayout } = await import('./commands');
+    const p0 = createExampleProject();
+    const t = p0.dataTables[0];
+    const c0 = p0.charts.find((x) => x.dataTableId === t.id)!;
+    let p = { ...p0, charts: p0.charts.map((x) => (x === c0 ? { ...x, name: t.name, title: t.name } : x)) };
+    const chart = () => p.charts.find((x) => x.id === c0.id)!;
+    p = renameItem('table', t.id, 'Assay')(p);
+    expect([chart().name, chart().title]).toEqual(['Assay', 'Assay']);
+    p = renameItem('chart', c0.id, 'Figure 1')(p);
+    expect([chart().name, chart().title]).toEqual(['Figure 1', 'Figure 1']);
+    // A title changed by hand is no longer inherited, from the graph or from the table.
+    p = { ...p, charts: p.charts.map((x) => (x.id === c0.id ? { ...x, title: 'Hand made' } : x)) };
+    p = renameItem('chart', c0.id, 'Figure 2')(p);
+    expect([chart().name, chart().title]).toEqual(['Figure 2', 'Hand made']);
+    p = renameItem('table', t.id, 'Assay 2')(p);
+    expect([chart().name, chart().title]).toEqual(['Figure 2', 'Hand made']);
+    // A page: its title is its name until it is changed.
+    p = addLayout('pg')(p);
+    const page = () => p.layouts!.find((l) => l.id === 'pg')!;
+    expect(page().title).toBe(page().name);
+    p = renameItem('layout', 'pg', 'Page A')(p);
+    expect([page().name, page().title]).toEqual(['Page A', 'Page A']);
+    p = patchLayout('pg', { title: 'Our title' })(p);
+    p = renameItem('layout', 'pg', 'Page B')(p);
+    expect([page().name, page().title]).toEqual(['Page B', 'Our title']);
+  });
 });
 
 describe('duplicating and deleting items', () => {

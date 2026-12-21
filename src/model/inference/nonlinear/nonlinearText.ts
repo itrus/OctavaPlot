@@ -2,11 +2,14 @@ import type { Sheet } from '../../project/resultSheet';
 import type { Id } from '../../types';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from '../report';
+import type { RInterval } from '../rReply';
 import type { NonlinearInput } from './nonlinear';
 import { NONLINEAR_INFO } from './nonlinear';
 import type { NonlinearReply, NonlinearResult } from './nonlinearReply';
 import { checkSheetRows, checksMethods, checksNotes, checksSentence, pointsSheets, xyPointName, type PointsTable } from '../diagnostics/diagnosticsText';
 import { residualPlotFits } from '../diagnostics/residualPlotData';
+import { comparisonMethods, comparisonNotes, comparisonSentence, comparisonSheetRows } from '../models/modelComparisonText';
+import { weightingMethods, weightingName } from '../models/weighting';
 import type { RegressionInput } from '../regression';
 
 /** The results of a nonlinear regression as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
@@ -38,10 +41,21 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
     rows.push(row(`c${i}`, c0.name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
     rows.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
     rows.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g)?.interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g)?.interval) : '')), { indent: true }));
+    // The profile-likelihood interval (contract 43), beside the t interval.
+    if (reply.results.some((g) => g.profile !== undefined)) {
+      const pr = (g: NonlinearResult) => g.profile?.coefficients.find((p) => p.name === c0.name);
+      rows.push(row(`c${i}pi`, `${level} CI (profile)`, ok((g) => { const p = pr(g); return p ? profileSpan(p, precision) : ''; }), ok((g) => { const p = pr(g); return p ? spanExact(p.interval) : ''; }), { indent: true }));
+    }
   });
   const fixed = reply.results.find((g) => g.fixed.length > 0);
   fixed?.fixed.forEach((f, i) => {
     rows.push(row(`fixed${i}`, `${f.name} (fixed)`, ok((g) => n(g.fixed[i]?.value, precision)), ok((g) => exact(g.fixed[i]?.value))));
+  });
+  // The bounds the user gave (contract 42), and whether the fit reached one.
+  const bounded = reply.results.find((g) => g.bounds.length > 0);
+  bounded?.bounds.forEach((b0, i) => {
+    const of = (g: NonlinearResult) => g.bounds.find((b) => b.key === b0.key);
+    rows.push(row(`bnd${i}`, `${b0.name} (bounds)`, ok((g) => { const b = of(g); return b ? boundsText(b, precision) : ''; })));
   });
   const derived = reply.results.find((g) => g.derived.length > 0);
   if (derived) rows.push(gap('g-derived'));
@@ -49,9 +63,14 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
     const of = (g: NonlinearResult | undefined) => g?.derived[i];
     rows.push(row(`d${i}`, d0.name, ok((g) => n(of(g)?.value, precision)), ok((g) => exact(of(g)?.value))));
     rows.push(row(`d${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g)?.interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g)?.interval) : '')), { indent: true }));
+    if (d0.name === 'EC50' && reply.results.some((g) => g.profile?.ec50 !== undefined)) {
+      rows.push(row(`d${i}pi`, `${level} CI (profile)`, ok((g) => (g.profile?.ec50 ? span(g.profile.ec50.interval, precision) : '')), ok((g) => (g.profile?.ec50 ? spanExact(g.profile.ec50.interval) : '')), { indent: true }));
+    }
   });
   const checks = checkSheetRows(cols, (c) => (c.result && c.result.unavailable === undefined ? c.result.diagnostics : undefined), precision);
   if (checks.length > 0) rows.push(gap('g-checks'), ...checks);
+  const models = comparisonSheetRows(cols, (c) => (c.result && c.result.unavailable === undefined ? c.result.modelComparison : undefined), precision);
+  if (models.length > 0) rows.push(gap('g-models'), ...models);
   if (compared) {
     rows.push(gap('g-compare'));
     reply.comparison.forEach((c, i) => {
@@ -60,7 +79,18 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
       rows.push(row(`cmp${i}p`, 'P value', only(() => (c.p ? pCell(c.p.value) : c.unavailable ? 'NA' : '')), only(() => exact(c.p)), { indent: true }));
     });
   }
-  return { corner: NONLINEAR_INFO[reply.options.model].label, columns: cols.map((c) => ({ id: c.id, label: c.label })), rows };
+  return { corner: NONLINEAR_INFO[reply.options.model].label + (reply.options.weighting === undefined ? '' : `, weighted ${weightingName(reply.options.weighting)}`), columns: cols.map((c) => ({ id: c.id, label: c.label })), rows };
+}
+
+/** The bounds of a parameter in words: "0 to 90 (reached the upper bound)"; a missing bound is open. */
+function boundsText(b: { lower?: number; upper?: number; reached?: 'lower' | 'upper' }, precision = PRECISION_DEFAULT): string {
+  return `${b.lower === undefined ? 'no lower bound' : fmt(b.lower, precision)} to ${b.upper === undefined ? 'no upper bound' : fmt(b.upper, precision)}${b.reached ? ` (reached the ${b.reached} bound)` : ''}`;
+}
+
+/** A profile interval as text, with the ends cut at a bound marked. */
+function profileSpan(p: { interval: RInterval; cut: Array<'lower' | 'upper'> }, precision: number): string {
+  const base = span(p.interval, precision);
+  return p.cut.length > 0 ? `${base} (cut at the ${p.cut.join(' and ')} bound)` : base;
 }
 
 /** What R said besides its numbers, and what the browser left out, one line each. */
@@ -69,10 +99,18 @@ export function nonlinearNotes(g: NonlinearResult, labels: Labels, reply: Nonlin
   const label = labels[g.id] ?? g.id;
   if (g.unavailable) out.push({ id: g.id, label, text: `No curve: ${g.unavailable}.` });
   if (g.dropped > 0) out.push({ id: g.id, label, text: `${g.dropped} ${g.dropped === 1 ? 'point has' : 'points have'} an X of 0 or less, which the curve cannot take on the concentration scale, and ${g.dropped === 1 ? 'was' : 'were'} left out (give X as its logarithm and choose "X is log10 of the concentration" to keep ${g.dropped === 1 ? 'it' : 'them'}).` });
-  for (const f of g.fixed) out.push({ id: g.id, label, text: `${f.name} is fixed at ${fmt(f.value.value)}: ${f.reason}.` });
+  for (const f of g.fixed) out.push({ id: g.id, label, text: f.byUser ? `${f.name} is fixed at ${fmt(f.value.value)} in the Options: the curve has one parameter fewer, and one degree of freedom more.` : `${f.name} is fixed at ${fmt(f.value.value)}: ${f.reason}.` });
+  if (g.unavailable === undefined && g.bounds.length > 0 && g.bounds.every((b) => b.reached === undefined)) out.push({ id: g.id, label, text: `The fit stayed inside the bounds of ${g.bounds.map((b) => b.name).join(', ')}: they did not change it.` });
   for (const w of g.warnings) out.push({ id: g.id, label, text: `R: ${w.replace(/\s+/g, ' ')}.` });
+  if (g.profile?.unavailable) out.push({ id: g.id, label, text: `No profile intervals: ${g.profile.unavailable}.` });
+  else if (g.profile) {
+    const cut = g.profile.coefficients.filter((p) => p.cut.length > 0).map((p) => p.name);
+    if (cut.length > 0) out.push({ id: g.id, label, text: `The profile of ${cut.join(', ')} met a bound of the Options before it reached the limit of the interval: that end of the interval is the bound.` });
+    for (const w of g.profile.warnings) out.push({ id: g.id, label, text: `R (profile): ${w.replace(/\s+/g, ' ')}.` });
+  }
   if (g.unavailable === undefined && g.df !== undefined && g.df < 3) out.push({ id: g.id, label, text: `Only ${g.df} degrees of freedom are left: the intervals are wide and the fit may not be reliable.` });
   out.push(...checksNotes(g.id, label, g.diagnostics, g.unavailable === undefined));
+  if (g.unavailable === undefined) out.push(...comparisonNotes(g.id, label, g.modelComparison));
   if (g === reply.results.find((x) => x.unavailable === undefined)) {
     for (const c of reply.comparison) if (c.unavailable) out.push({ id: 'comparison', label: 'Comparison', text: `${c.parameter}: no test, because ${c.unavailable}.` });
   }
@@ -88,8 +126,12 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
     const name = b(labels[g.id] ?? g.id);
     if (g.unavailable !== undefined || g.coefficients.length === 0 || !g.rSquared || g.df === undefined) return r`${name}: no curve, because ${g.unavailable ?? 'R gave no fit'}.`;
     const values = g.coefficients.map((c) => `${c.name} = ${F(c.estimate.value)} (${level} CI [${F(c.interval[0].value)}, ${F(c.interval[1].value)}])`);
+    const profiled = g.profile && !g.profile.unavailable ? `; the profile-likelihood ${level} intervals are ${g.profile.coefficients.map((p) => `${p.name} [${F(p.interval[0].value)}, ${F(p.interval[1].value)}]`).join(', ')}` : '';
     const derived = g.derived.map((d) => (Number.isFinite(d.interval[0].value) ? `${d.name} = ${F(d.value.value)} (${level} CI [${F(d.interval[0].value)}, ${F(d.interval[1].value)}])` : `${d.name} = ${F(d.value.value)}`));
-    return r`${name}: ${[...values, ...derived].join('; ')}. The curve explained ${F(g.rSquared.value * 100)}% of the variance of Y (R² = ${F(g.rSquared.value)}; Sy.x = ${F(g.sigma?.value ?? NaN)}; ${g.n} points, ${g.df} degrees of freedom).`;
+    const fixed = g.fixed.filter((f) => f.byUser).map((f) => `${f.name} = ${F(f.value.value)}`);
+    const bounded = g.bounds.map((b) => `${b.name} ${boundsText(b, precision)}`);
+    const kept = [...(fixed.length > 0 ? [`fixed in the Options: ${fixed.join(', ')}`] : []), ...(bounded.length > 0 ? [`bounded in the Options: ${bounded.join('; ')}`] : [])];
+    return r`${name}: ${[...values, ...derived].join('; ')}${profiled}${kept.length > 0 ? ` (${kept.join('; ')})` : ''}. The curve explained ${F(g.rSquared.value * 100)}% of the variance of Y (R² = ${F(g.rSquared.value)}; Sy.x = ${F(g.sigma?.value ?? NaN)}; ${g.n} points, ${g.df} degrees of freedom).`;
   });
   const done = reply.results.filter((g) => g.unavailable === undefined).length;
   if (done >= 2) {
@@ -105,8 +147,15 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
   const x = input.xLabel || 'X';
   const methods: Rich[] = [
     r`A ${b('nonlinear regression')} of Y on ${x} was fitted to each series by least squares with ${b('nls')}: ${b(info.label)}, ${info.equation}${reply.options.model === 'dr3' ? ' (the Hill slope was fixed at 1, or at -1 when Y falls with X, as the trend of the data showed)' : ''}. ${input.pooled ? 'Every replicate was a point of its own. ' : ''}Points with a missing X or Y were left out${reply.options.model === 'dr4' || reply.options.model === 'dr3' ? (reply.options.xScale === 'log10' ? '; X was taken as the base 10 logarithm of the concentration, so the curve has a LogEC50 and the EC50 is 10 to its power' : '; X was the concentration, and points with an X of 0 or less were left out') : ''}. The starting values come from the data (the extremes of Y and the X halfway between them); if the first start did not converge other starts and the port algorithm with bounds were tried.`,
+    ...(reply.options.weighting !== undefined ? [weightingMethods(reply.options.weighting)] : []),
     r`The ${b('coefficients')} are given with their asymptotic standard errors and ${level} confidence intervals (t distribution); the ${b('derived quantities')} (EC50 from LogEC50, the span, ECx, half-life or doubling time) have intervals by the ${b('delta method')} or by transforming the ends of the interval of a coefficient. ${b('R²')} is 1 minus the residual sum of squares over the total sum of squares. The ${b('curve')} on a graph, with its confidence and prediction bands, comes from the same fit by the delta method.`,
     ...(done >= 2 ? [r`With more than one series, the ${b('extra sum-of-squares F test')} compares, for each parameter, a fit that shares it among the series (the others kept separate) with the separate fits: F = ((SS shared - SS separate) / (df shared - df separate)) / (SS separate / df separate). A small P value says the parameter is not the same; the last test shares all of them (one curve for all).`] : []),
+    ...(reply.results.some((g) => g.fixed.some((f) => f.byUser) || g.bounds.length > 0)
+      ? [r`Some parameters were ${b('constrained')}: a ${b('fixed')} parameter was written into the formula as a constant (the fit has one parameter fewer and one degree of freedom more), and a ${b('bounded')} one was kept between its bounds by the port algorithm of nls. A parameter that ends at a bound has no reliable standard error or interval (they assume it was free), and a constrained fit cannot fit better than the free one: a poor fit with a parameter at a bound says the bound is wrong or the model does not suit the data. EC50 and Kd are kept above 0.`]
+      : []),
+    ...(reply.results.some((g) => g.profile && !g.profile.unavailable)
+      ? [r`The ${b('profile-likelihood intervals')} are those of ${b('confint')} on the nls fit (profile.nls): for each parameter in turn, the parameter is held at a value and the others refitted, and the interval is the set of values whose profile t statistic, sign(value - estimate) sqrt((SS held - SS fit) / s²), lies within the t quantiles. They need not be symmetric about the estimate, and they respect the curve where the t intervals can include impossible values; a limit the profile did not reach is shown as not calculated, or as the bound of the Options that stopped it.`]
+      : []),
     r`The tests assume that the points are independent, that the scatter around the curve is roughly normal and has the same spread all along it, and that the curve describes the relation; the intervals of a nonlinear fit are approximate.`,
   ];
   // The checks of each curve: a block after the results, and their methods, when R sent them (contract 38).
@@ -115,8 +164,12 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
     const s = input.series?.find((v) => v.id === g.id);
     return [checksSentence(labels[g.id] ?? g.id, g.diagnostics, 'the curve', xyPointName(s?.x, s?.y, precision), precision)];
   });
-  if (checks.length > 0) methods.push(...checksMethods('x', 'nls', undefined, reply.results.some((g) => g.diagnostics?.outlier !== undefined)));
-  return buildInterpretation({ heading, items, after: checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [], tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
+  if (checks.length > 0) methods.push(...checksMethods('x', 'nls', undefined, reply.results.some((g) => g.diagnostics?.outlier !== undefined), reply.results.some((g) => g.diagnostics?.points.covRatio !== undefined)));
+  // The comparison with the second curve, when the analysis asked for one (contract 41).
+  const compared = reply.results.flatMap((g) => (g.unavailable === undefined && g.modelComparison ? [comparisonSentence(labels[g.id] ?? g.id, g.modelComparison, precision, reply.options.constraints !== undefined)] : []));
+  if (compared.length > 0) methods.push(comparisonMethods());
+  const after = [...(compared.length > 0 ? [{ heading: 'Comparison of models', items: compared }] : []), ...(checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [])];
+  return buildInterpretation({ heading, items, after, tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
 }
 
 /** The Residuals tabs: for each curve a table of its points with their residuals and leverage (undefined when no result has checks). */

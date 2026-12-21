@@ -160,7 +160,9 @@ describe('multiGroupInterpretation', () => {
     expect(i.methods.some((s) => typeof s !== 'string' && s.bold === 'a one-way ANOVA')).toBe(true);
     expect(plain(i.methods)).toContain("Tukey's honest significant difference test");
     expect(plain(i.methods)).toContain('whether or not the overall test was significant');
-    expect(i.references).toHaveLength(2);
+    // The literature cited in the methods (the test, Tukey, Holm, Shapiro-Wilk, ...), then R and rstatix.
+    expect(i.references.length).toBeGreaterThan(2);
+    expect(i.references.slice(-2).map((x) => x.split('.')[0])).toEqual(['R Core Team', 'Kassambara A']);
     expect(interpretationText(i)).toMatch(/Results\nGroups\n- Control/);
   });
 

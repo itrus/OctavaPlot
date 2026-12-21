@@ -31,7 +31,7 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
   const request = useMemo(
     // The options are compared by value: nonlinearTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? nonlinearRequest(test, analysis.level, input) : null),
-    [configured, test?.model, test?.xScale, test?.ecx, analysis?.level, input],
+    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readNonlinearReply(r.shown)), [r.shown]);
@@ -45,7 +45,10 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
       sheet: nonlinearSheet(reply, labels, precision),
       interpretation: nonlinearInterpretation(reply, labels, 'Nonlinear regression', input, precision),
       residuals: nonlinearPointsSheets(reply, labels, input.series, precision),
-      residualsNote: 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised, with the leverage of the tangent plane) and its leverage: how much the curve at the point depends on its own Y. "High leverage" marks a leverage above 3k/n (k parameters, n points).',
+      // A result from before contract 40 flags points by their leverage only; since then by the influence measures of the tangent plane.
+      residualsNote: reply.results.some((g) => g.diagnostics?.outlier !== undefined)
+        ? 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised) and by the standard error without the point (studentised), its leverage, and how much the curve changes without it (Cook\'s distance, DFFITS, the covariance ratio, DFBETAS), all on the tangent plane of the curve: approximations. "Influential by" names the measures past the rules of R\'s influence.measures.'
+        : 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised, with the leverage of the tangent plane) and its leverage: how much the curve at the point depends on its own Y. "High leverage" marks a leverage above 3k/n (k parameters, n points).',
       residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),

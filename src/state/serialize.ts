@@ -22,21 +22,24 @@ import { isObj, type Obj } from '../util/isObj';
 import { highlightOf } from '../model/project/highlight';
 import { FILE_FORMAT, FILE_VERSION, migrateRead, migrateShape, upgradeToCurrent } from './migrate';
 import { DEFAULT_ONE_SAMPLE_TEST } from '../model/inference/oneSample';
-import { MAX_POLYNOMIAL_DEGREE, normalRegressionTest, Y_POWERS } from '../model/inference/regression';
+import { isWeighting } from '../model/inference/models/weighting';
+import { MAX_POLYNOMIAL_DEGREE, normalRegressionTest, regressionTestWritten, Y_POWERS } from '../model/inference/regression';
 import { DEFAULT_TWO_GROUP_TEST } from '../model/inference/twoGroup';
 import { DEFAULT_MULTI_GROUP_TEST, MULTI_GROUP_INFO } from '../model/inference/multiGroup';
 import { DEFAULT_CORRELATION_TEST } from '../model/inference/correlation';
 import { DEFAULT_CONTINGENCY_TEST } from '../model/inference/contingency/contingency';
 import { hasResultTexts } from '../model/project/layoutResults';
 import { DEFAULT_MATCHED_TEST } from '../model/inference/matched';
-import { DEFAULT_NONLINEAR_TEST } from '../model/inference/nonlinear/nonlinear';
+import { DEFAULT_NONLINEAR_TEST, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
 import { DEFAULT_AUC_TEST } from '../model/inference/auc/auc';
+import { DEFAULT_ROC_TEST } from '../model/inference/roc/roc';
+import { DEFAULT_BLAND_TEST } from '../model/inference/bland/bland';
 import { DEFAULT_OUTLIERS_TEST } from '../model/inference/outliers/outliers';
 import { DEFAULT_LOGRANK_TEST } from '../model/inference/survival/logrank';
 import { DEFAULT_REPEATED_TEST } from '../model/inference/repeated/repeated';
 import { DEFAULT_ASSUMPTIONS_TEST } from '../model/inference/assumptions/assumptions';
 import { DEFAULT_TWO_WAY_TEST } from '../model/inference/twoway/twoway';
-import type { RegressionTest, Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
+import type { RegressionTest, Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, RocTest, BlandTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
 import { clamp, isHex } from '../model/sanitize';
 import { isPrecision } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
@@ -200,7 +203,35 @@ function parseNonlinearTest(raw: unknown, path: string, notes: string[]): Nonlin
   const ecx = isObj(raw) ? raw.ecx : undefined;
   const okEcx = typeof ecx === 'number' && Number.isFinite(ecx) && ecx > 0 && ecx < 100;
   if (ecx !== undefined && !okEcx) notes.push(`${path}.ecx had an invalid value and was left out.`);
-  return { model: pick('model', oneOf<NonlinearTest['model']>('dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth')), xScale: pick('xScale', oneOf<NonlinearTest['xScale']>('conc', 'log10')), ...(okEcx ? { ecx } : {}) };
+  const model = pick('model', oneOf<NonlinearTest['model']>('dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth'));
+  // The curve to compare with (since 21 December 2026): another curve, or none.
+  const cw = isObj(raw) ? raw.compareWith : undefined;
+  const okCompare = typeof cw === 'string' && Object.prototype.hasOwnProperty.call(NONLINEAR_INFO, cw) && cw !== model;
+  if (cw !== undefined && !okCompare) notes.push(`${path}.compareWith could not be read (another curve of the analysis); no curve is compared.`);
+  const xScale = pick('xScale', oneOf<NonlinearTest['xScale']>('conc', 'log10'));
+  // Fixed or bounded parameters (since 21 December 2026): only the parameters of the curve, only finite numbers.
+  const raw0 = isObj(raw) ? raw.constraints : undefined;
+  let constraints: NonlinearTest['constraints'];
+  if (raw0 !== undefined) {
+    const given: Record<string, { fixed?: number; lower?: number; upper?: number }> = {};
+    if (isObj(raw0)) {
+      for (const [k, v] of Object.entries(raw0)) {
+        if (!isObj(v)) continue;
+        const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
+        given[k] = { fixed: num(v.fixed), lower: num(v.lower), upper: num(v.upper) };
+      }
+    }
+    constraints = normalConstraints({ model, xScale, constraints: given });
+    const written = isObj(raw0) ? Object.keys(raw0).length : 0;
+    if (!isObj(raw0) || written > Object.keys(constraints ?? {}).length) notes.push(`${path}.constraints had entries that could not be read (a parameter of the curve with a fixed value or bounds); they were left out.`);
+  }
+  // Profile-likelihood intervals (since 21 December 2026): true or absent.
+  const pf = isObj(raw) ? raw.profile : undefined;
+  if (pf !== undefined && typeof pf !== 'boolean') notes.push(`${path}.profile could not be read (true or false); the intervals are not profiled.`);
+  // Fixed weights (since 21 December 2026): one of the four, or none.
+  const wg = isObj(raw) ? raw.weighting : undefined;
+  if (wg !== undefined && !isWeighting(wg)) notes.push(`${path}.weighting could not be read (1/y, 1/y2, 1/x or 1/x2); the fit is not weighted.`);
+  return { model, xScale, ...(okEcx ? { ecx } : {}), ...(okCompare ? { compareWith: cw as NonlinearTest['model'] } : {}), ...(constraints ? { constraints } : {}), ...(pf === true ? { profile: true } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}) };
 }
 
 /** The settings of a logistic regression; an extra probability outside 0 to 100 is left out, with a note. */
@@ -266,14 +297,43 @@ function parseRegressionTest(raw: unknown, path: string, notes: string[]): { reg
     notes.push(`${path}.power was left out: a power of Y is not fitted through the origin.`);
     power = undefined;
   }
-  const test = normalRegressionTest({ origin, ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}) });
-  return test.origin || test.degree !== undefined || test.power !== undefined ? { regression: test } : {};
+  // The model to compare with (since 21 December 2026): its origin and degree; one that cannot be read, or that is the model fitted, is left out with a note.
+  const cw = raw.compareWith;
+  let compareWith: RegressionTest['compareWith'];
+  if (cw !== undefined) {
+    const cd = isObj(cw) ? cw.degree : undefined;
+    const ok = isObj(cw) && (cw.origin === undefined || typeof cw.origin === 'boolean') && (cd === undefined || (typeof cd === 'number' && Number.isInteger(cd) && cd >= 1 && cd <= MAX_POLYNOMIAL_DEGREE));
+    if (ok) compareWith = { origin: cw.origin === true, ...(typeof cd === 'number' && cd > 1 ? { degree: cd } : {}) };
+    else notes.push(`${path}.compareWith could not be read (an origin and a degree from 1 to ${MAX_POLYNOMIAL_DEGREE}); no model is compared.`);
+  }
+  const wg = raw.weighting;
+  if (wg !== undefined && !isWeighting(wg)) notes.push(`${path}.weighting could not be read (1/y, 1/y2, 1/x or 1/x2); the fit is not weighted.`);
+  const test = normalRegressionTest({ origin, ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(compareWith ? { compareWith } : {}) });
+  if (isWeighting(wg) && !test.weighting) notes.push(`${path}.weighting was left out: fixed weights are not used with a power of Y.`);
+  if (compareWith && !test.compareWith) notes.push(`${path}.compareWith was left out: it is the model fitted, or a line through the origin with a power of Y.`);
+  return regressionTestWritten(test) ? { regression: test } : {};
 }
 
 /** The settings of the area under the curve; a baseline that is not a finite number is reset to 0, with a note. */
 function parseAucTest(raw: unknown, path: string, notes: string[]): AucTest {
   const { pick } = testReader(raw, DEFAULT_AUC_TEST, path, notes);
   return { baseline: pick('baseline', (v): v is number => typeof v === 'number' && Number.isFinite(v)) };
+}
+
+/** The settings of a Bland-Altman analysis; a scale that cannot be read is "difference", with a note. */
+function parseBlandTest(raw: unknown, path: string, notes: string[]): BlandTest {
+  const { pick } = testReader(raw, DEFAULT_BLAND_TEST, path, notes);
+  return { scale: pick('scale', oneOf<BlandTest['scale']>('difference', 'ratio')) };
+}
+
+/** The settings of a ROC curve; a direction that cannot be read is "higher", a cutoff that is not a finite number is left out, with a note. */
+function parseRocTest(raw: unknown, path: string, notes: string[]): RocTest {
+  const { pick } = testReader(raw, DEFAULT_ROC_TEST, path, notes);
+  const direction = pick('direction', oneOf<RocTest['direction']>('higher', 'lower'));
+  const cutoff = isObj(raw) ? raw.cutoff : undefined;
+  const ok = typeof cutoff === 'number' && Number.isFinite(cutoff);
+  if (cutoff !== undefined && !ok) notes.push(`${path}.cutoff had an invalid value and was left out.`);
+  return { direction, ...(ok ? { cutoff } : {}) };
 }
 
 /** The settings of a log-rank analysis; a setting that cannot be read takes its default, with a note. */
@@ -749,7 +809,7 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Estimation plot'}") was an estimation plot analysis, which is now a tab of the tests of two groups and of three or more groups, and was dropped.`);
       return;
     }
-    if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched' && o.kind !== 'logrank' && o.kind !== 'nonlinear' && o.kind !== 'logistic' && o.kind !== 'multiple' && o.kind !== 'auc' && o.kind !== 'outliers' && o.kind !== 'repeated' && o.kind !== 'assumptions' && o.kind !== 'twoway') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency, matched, logrank, nonlinear, logistic, multiple, auc, outliers, repeated, assumptions or twoway (curvefit and survival are read from older files)');
+    if (o.kind !== 'descriptive' && o.kind !== 'regression' && o.kind !== 'curvefit' && o.kind !== 'survival' && o.kind !== 'onesample' && o.kind !== 'twogroup' && o.kind !== 'multigroup' && o.kind !== 'correlation' && o.kind !== 'contingency' && o.kind !== 'matched' && o.kind !== 'logrank' && o.kind !== 'nonlinear' && o.kind !== 'logistic' && o.kind !== 'multiple' && o.kind !== 'auc' && o.kind !== 'roc' && o.kind !== 'bland' && o.kind !== 'outliers' && o.kind !== 'repeated' && o.kind !== 'assumptions' && o.kind !== 'twoway') fail(`${ap}.kind`, 'must be descriptive, regression, onesample, twogroup, multigroup, correlation, contingency, matched, logrank, nonlinear, logistic, multiple, auc, roc, bland, outliers, repeated, assumptions or twoway (curvefit and survival are read from older files)');
     // Files written before 29 November 2026 may hold curve fits (now a linear regression: the straight line of lm in R) and survival summaries (no longer an analysis).
     if (o.kind === 'survival') {
       notes.push(`${ap} ("${typeof o.name === 'string' ? o.name : 'Survival summary'}") was a survival summary, which is no longer an analysis, and was dropped.`);
@@ -828,10 +888,10 @@ export function parseProjectWithNotes(text: string): { project: Project; notes: 
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...(o.nonlinear === undefined ? {} : { nonlinear: parseNonlinearTest(o.nonlinear, `${ap}.nonlinear`, notes) }) });
       return;
     }
-    if (kind === 'logistic' || kind === 'auc') {
-      if (table.kind !== 'xy') fail(`${ap}.dataTableId`, kind === 'logistic' ? 'must be an XY table for a logistic regression' : 'must be an XY table for the area under the curve');
+    if (kind === 'logistic' || kind === 'auc' || kind === 'roc' || kind === 'bland') {
+      if (table.kind !== 'xy') fail(`${ap}.dataTableId`, kind === 'logistic' ? 'must be an XY table for a logistic regression' : kind === 'roc' ? 'must be an XY table for a ROC curve' : kind === 'bland' ? 'must be an XY table for a Bland-Altman analysis' : 'must be an XY table for the area under the curve');
       // An analysis without settings has not been run yet: its view asks for them.
-      const settings = kind === 'logistic' ? (o.logistic === undefined ? {} : { logistic: parseLogisticTest(o.logistic, `${ap}.logistic`, notes) }) : o.auc === undefined ? {} : { auc: parseAucTest(o.auc, `${ap}.auc`, notes) };
+      const settings = kind === 'logistic' ? (o.logistic === undefined ? {} : { logistic: parseLogisticTest(o.logistic, `${ap}.logistic`, notes) }) : kind === 'bland' ? (o.bland === undefined ? {} : { bland: parseBlandTest(o.bland, `${ap}.bland`, notes) }) : kind === 'roc' ? (o.roc === undefined ? {} : { roc: parseRocTest(o.roc, `${ap}.roc`, notes) }) : o.auc === undefined ? {} : { auc: parseAucTest(o.auc, `${ap}.auc`, notes) };
       analyses.push({ id, name, ...(highlight ? { highlight } : {}), kind, dataTableId, level, ...parseDisplayOptions(o, ap, notes), ...settings });
       return;
     }

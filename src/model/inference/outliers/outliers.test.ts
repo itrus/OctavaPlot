@@ -121,7 +121,10 @@ describe('the reply, its sheet and its words', () => {
     expect(sheet.corner).toBe('ROUT (Q = 1%)');
     expect(sheet.rows.find((r) => r.key === 'centre')?.cells).toEqual(['10.02']);
     expect(sheet.rows.find((r) => r.key === 'rsdr')?.cells).toEqual(['0.4986']);
-    expect(interpretationText(outliersInterpretation(read.reply, labels, 'Outliers', 4))).toMatch(/ROUT method.*Q = 1%/);
+    const text = interpretationText(outliersInterpretation(read.reply, labels, 'Outliers', 4));
+    expect(text).toMatch(/ROUT method \[1\].*Q = 1%/);
+    // Motulsky and Brown (2006) are cited by number and listed, in Vancouver style, ahead of the software.
+    expect(text).toMatch(/\n1\. Motulsky HJ, Brown RE\. Detecting outliers when fitting data with nonlinear regression.*BMC Bioinformatics\. 2006;7:123\. doi:10\.1186\/1471-2105-7-123\n/);
   });
 });
 

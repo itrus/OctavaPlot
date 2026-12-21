@@ -38,7 +38,7 @@ interface FieldLink {
 const FieldContext = createContext<FieldLink | null>(null);
 
 /** The attributes that make a control part of its Field for assistive technology (an explicit aria-label wins). */
-function useFieldAria(ariaLabel?: string): { 'aria-label'?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-invalid'?: true } {
+export function useFieldAria(ariaLabel?: string): { 'aria-label'?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-invalid'?: true } {
   const link = useContext(FieldContext);
   return {
     ...(ariaLabel ? { 'aria-label': ariaLabel } : link ? { 'aria-labelledby': link.labelId } : {}),

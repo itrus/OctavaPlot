@@ -92,6 +92,16 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
     description: 'Explains one column of a column table (or of an XY table) by several others with lm in R, on the rows where all have a value: each coefficient with its error, t test, confidence interval and variance inflation factor, R squared, adjusted R squared and the F test of the model. Calculated by R.',
   },
   {
+    kind: 'roc',
+    label: 'ROC curve',
+    description: 'How well a score separates two outcomes, from an XY table (X the score, each Y series 0 for no event and 1 for an event) with R: the ROC curve, the area under it (AUC, equal to the Mann-Whitney statistic) with DeLong\'s standard error, confidence interval and test against 0.5, the best cutoff by Youden\'s index, and the sensitivity, specificity, predictive values and accuracy at a cutoff with exact (Clopper-Pearson) intervals. Calculated by R.',
+  },
+  {
+    kind: 'bland',
+    label: 'Bland-Altman agreement',
+    description: 'How well two methods agree, from an XY table (X the first method, each Y series a second method measuring the same samples) with R: the bias (mean difference) with its confidence interval and t test, the 95% limits of agreement with their intervals, the proportional bias (the difference against the mean), a test of normality of the differences and the Bland-Altman plot; on the ratio scale for errors that grow with the size. Calculated by R.',
+  },
+  {
     kind: 'auc',
     label: 'Area under the curve',
     description: 'Measures the area between each Y series of an XY table and a baseline by the trapezoidal rule, on the mean Y at each X: the net area and the areas above and below the baseline, with a standard error and confidence interval when every X has replicates, and the highest and lowest points. Calculated by R.',
@@ -159,7 +169,7 @@ export const ANALYSIS_ENTRIES: readonly AnalysisEntry[] = (() => {
     if (!found) throw new Error(`No family of analyses named ${id}`);
     return found;
   };
-  return [single('descriptive'), family('checks'), family('groups'), single('correlation'), family('regressions'), family('proportions'), single('logrank'), single('auc')];
+  return [single('descriptive'), family('checks'), family('groups'), single('correlation'), family('regressions'), family('proportions'), single('logrank'), single('roc'), single('bland'), single('auc')];
 })();
 
 /** The entry that an analysis is reached through: its own, or its family's. */
@@ -174,7 +184,7 @@ export const analysisApplies = (kind: TableKind): boolean => kind === 'column' |
  * one-sample test or a test of two or more groups a column table (one sample in each column).
  */
 export const analysisKindApplies = (analysis: AnalysisKind, table: TableKind): boolean =>
-  analysis === 'regression' || analysis === 'nonlinear' || analysis === 'logistic' || analysis === 'auc' ? table === 'xy' : analysis === 'multiple' ? table === 'column' || table === 'xy' : analysis === 'logrank' ? table === 'survival' : analysis === 'repeated' || analysis === 'assumptions' || analysis === 'outliers' ? table === 'column' : analysis === 'twoway' ? table === 'grouped' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'contingency' ? table === 'contingency' : analysis === 'matched' ? table === 'column' || table === 'contingency' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' || table === 'grouped' : analysisApplies(table);
+  analysis === 'regression' || analysis === 'nonlinear' || analysis === 'logistic' || analysis === 'auc' || analysis === 'roc' || analysis === 'bland' ? table === 'xy' : analysis === 'multiple' ? table === 'column' || table === 'xy' : analysis === 'logrank' ? table === 'survival' : analysis === 'repeated' || analysis === 'assumptions' || analysis === 'outliers' ? table === 'column' : analysis === 'twoway' ? table === 'grouped' : analysis === 'correlation' ? table === 'xy' || table === 'column' || table === 'grouped' : analysis === 'contingency' ? table === 'contingency' : analysis === 'matched' ? table === 'column' || table === 'contingency' : analysis === 'onesample' || analysis === 'twogroup' || analysis === 'multigroup' ? table === 'column' || table === 'grouped' : analysisApplies(table);
 
 /** Whether an entry of the menu has an analysis that can be made of a table of this type. */
 export const entryApplies = (entry: AnalysisEntry, table: TableKind): boolean => entry.kinds.some((k) => analysisKindApplies(k, table));

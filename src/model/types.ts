@@ -970,7 +970,7 @@ export interface LayerStyle {
  * The analyses of the Results section: descriptive statistics of each column, the linear regression of an XY table, and the
  * tests (all calculated by R on the server).
  */
-export type AnalysisKind = 'descriptive' | 'regression' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation' | 'contingency' | 'matched' | 'logrank' | 'repeated' | 'assumptions' | 'twoway' | 'nonlinear' | 'logistic' | 'multiple' | 'auc' | 'outliers';
+export type AnalysisKind = 'descriptive' | 'regression' | 'onesample' | 'twogroup' | 'multigroup' | 'correlation' | 'contingency' | 'matched' | 'logrank' | 'repeated' | 'assumptions' | 'twoway' | 'nonlinear' | 'logistic' | 'multiple' | 'auc' | 'roc' | 'bland' | 'outliers';
 
 /** The procedures of a one-sample test: the t test (about the mean) and the Wilcoxon signed-rank test (about the location). */
 export type OneSampleProcedure = 'one_sample_t' | 'wilcoxon_signed_rank' | 'sign_test';
@@ -1101,15 +1101,33 @@ export interface MultipleTest {
   power?: number;
 }
 
+/** Fixed weights of a least-squares fit (contract 45): each point weighted by 1/Y, 1/Y², 1/X or 1/X² of its own observed value (absent = every point counts the same). */
+export type FitWeighting = '1/y' | '1/y2' | '1/x' | '1/x2';
+
 /**
  * The settings of a linear regression of an XY table: whether the line is forced through the origin (0, 0), the intercept being 0; since
  * 21 December 2026 a polynomial in X of `degree` 2 to 10 (absent = 1, the straight line), with or without the origin, and a `power` of Y fitted in
- * place of Y (-2, -1, -0.5, 0 = log Y, 0.5 or 2; absent = 1, Y as it is; never with the origin).
+ * place of Y (-2, -1, -0.5, 0 = log Y, 0.5 or 2; absent = 1, Y as it is; never with the origin). Since 21 December 2026 (contract 41) a second model
+ * to compare with, fitted to the same points and the same power of Y: its origin and degree (absent = no comparison; never the model fitted).
  */
 export interface RegressionTest {
   origin: boolean;
   degree?: number;
   power?: number;
+  compareWith?: { origin: boolean; degree?: number };
+  /** Since 21 December 2026 (contract 45): fixed weights; absent = unweighted. Never with a power of Y. */
+  weighting?: FitWeighting;
+}
+
+/** The settings of the ROC curve of an XY table (X the score, Y 0 or 1): whether a higher or a lower score goes with the event, and optionally a cutoff to classify at. The confidence level is the analysis's `level`. */
+export interface RocTest {
+  direction: 'higher' | 'lower';
+  cutoff?: number;
+}
+
+/** The settings of the Bland-Altman agreement of an XY table (X the first method, each Y series a second one): the scale of the differences, B - A or the ratio B / A (every value above 0; the logarithms are analysed). The confidence level is the analysis's `level`. */
+export interface BlandTest {
+  scale: 'difference' | 'ratio';
 }
 
 /** The settings of the area under the curve of an XY table. */
@@ -1132,6 +1150,13 @@ export interface OutliersTest {
   q: number;
 }
 
+/** A parameter of a nonlinear curve held at a value (`fixed`), or kept between bounds (`lower`, `upper`; either may be left out), by the key of the parameter (`bottom`, `top`, `ec50` or `logec50`, `hill`, `bmax`, `kd`, `y0`, `plateau`, `k`). */
+export interface ParameterConstraint {
+  fixed?: number;
+  lower?: number;
+  upper?: number;
+}
+
 /** The settings of a nonlinear regression of an XY table. The confidence level is the analysis's `level`. */
 export interface NonlinearTest {
   model: NonlinearModel;
@@ -1139,6 +1164,14 @@ export interface NonlinearTest {
   xScale: NonlinearXScale;
   /** A dose-response curve also gives the concentration of this percent of the effect (the EC80 for 80), with its interval; absent = none. */
   ecx?: number;
+  /** Since 21 December 2026 (contract 41): a second curve fitted to the same points and compared with this one (never the same curve); absent = none. */
+  compareWith?: NonlinearModel;
+  /** Since 21 December 2026 (contract 42): parameters of this curve fixed at a value or kept between bounds, by key; absent = every parameter free. */
+  constraints?: Record<string, ParameterConstraint>;
+  /** Since 21 December 2026 (contract 43): also give the profile-likelihood interval of each parameter (stats::confint of the nls fit); absent = the t intervals only. */
+  profile?: boolean;
+  /** Since 21 December 2026 (contract 45): fixed weights (nls weights); absent = unweighted. */
+  weighting?: FitWeighting;
 }
 
 /**
@@ -1243,6 +1276,10 @@ export interface Analysis {
   regression?: RegressionTest;
   /** Area under the curve of an XY table: the settings; absent until they are chosen the first time (the analysis is not run before). */
   auc?: AucTest;
+  /** ROC curve of an XY table (X the score, Y 0 or 1): the settings; absent until they are chosen the first time (the analysis is not run before). */
+  roc?: RocTest;
+  /** Bland-Altman agreement of an XY table: the settings; absent until they are chosen the first time (the analysis is not run before). */
+  bland?: BlandTest;
   /** Outliers of each column of a column table: the settings; absent until they are chosen the first time (the analysis is not run before). */
   outliers?: OutliersTest;
   /** Log-rank tests of a survival table: the settings; absent until they are chosen the first time (the analysis is not run before). */
@@ -1318,7 +1355,7 @@ export interface LayoutLegend {
  * The parts of an analysis that a panel of a page can show: its table, its Interpretation, the R input, the R output, for a test of groups of a column table the
  * estimation plot, and (since 21 December 2026) for a linear, nonlinear or multiple regression the plots of the residuals.
  */
-export type ResultPart = 'table' | 'interpretation' | 'rinput' | 'routput' | 'plot' | 'residualPlots';
+export type ResultPart = 'table' | 'interpretation' | 'rinput' | 'routput' | 'plot' | 'residualPlots' | 'rocPlots' | 'blandPlots';
 
 /** A part of an analysis on a page (a live link: the text follows the analysis). Its text is shrunk to fit the panel, from `fontSizePt` down. */
 export interface LayoutResult {

@@ -1,0 +1,34 @@
+import type { Analysis, BlandTest, DataTable } from '../../types';
+import { regressionInput, type RegressionInput } from '../regression';
+import { STATS_PROTOCOL } from '../rReply';
+
+/**
+ * The input of a Bland-Altman analysis of an XY table, and the request sent to R (protocol 1, procedure "bland"): the pairs are those of the linear regression (a row with
+ * X or Y empty or excluded is left out). X is the first method (A), each Y series a second method (B) that measured the same samples. A table that holds means and spreads,
+ * and a date, time or duration X, are refused with a reason, never guessed.
+ */
+
+export const DEFAULT_BLAND_TEST: BlandTest = { scale: 'difference' };
+
+/** The settings of an agreement analysis, with the defaults where it has none. */
+export const blandTestOf = (analysis: Pick<Analysis, 'bland'>): BlandTest => ({ ...DEFAULT_BLAND_TEST, ...analysis.bland });
+
+/** The settings as they are kept. */
+export const normalBlandTest = (test: BlandTest): BlandTest => ({ scale: test.scale === 'ratio' ? 'ratio' : 'difference' });
+
+export function blandInput(table: DataTable): RegressionInput {
+  const input = regressionInput(table);
+  return { ...input, refusal: input.refusal === null ? null : input.refusal.replace('A linear regression needs', 'An agreement analysis needs').replace('fit a line to', 'compare the methods of') };
+}
+
+/** The request of protocol 1 (null when the table is refused). */
+export function blandRequest(test: BlandTest, level: number, input: RegressionInput) {
+  if (input.refusal) return null;
+  return {
+    protocol: STATS_PROTOCOL,
+    procedure: 'bland' as const,
+    options: { level, scale: normalBlandTest(test).scale },
+    input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
+  };
+}
+export type BlandRequest = NonNullable<ReturnType<typeof blandRequest>>;

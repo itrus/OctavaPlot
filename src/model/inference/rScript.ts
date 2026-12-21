@@ -1,4 +1,4 @@
-import type { CorrelationMethod, Id, PAdjust, TestSides } from '../types';
+import type { CorrelationMethod, FitWeighting, Id, NonlinearModel, PAdjust, ParameterConstraint, TestSides } from '../types';
 import { ESTIMATION_SEED_DEFAULT } from './estimation/estimationReply';
 import { levelPercent } from './report';
 import { PROCEDURE_INFO, SIDES_INFO, type OneSampleRequest } from './oneSample';
@@ -14,9 +14,12 @@ import type { RepeatedRequest } from './repeated/repeated';
 import type { AssumptionsRequest } from './assumptions/assumptions';
 import type { TwoWayRequest } from './twoway/twoway';
 import type { RegressionRequest } from './regression';
+import { WEIGHTINGS } from './models/weighting';
 import type { LogisticRequest } from './logistic/logistic';
 import type { MultipleRequest } from './multiple/multiple';
 import type { AucRequest } from './auc/auc';
+import type { RocRequest } from './roc/roc';
+import type { BlandRequest } from './bland/bland';
 import type { OutliersRequest } from './outliers/outliers';
 
 /**
@@ -697,26 +700,51 @@ const runsAndLackOfFit = (order: string, same: string, df: string): string[] => 
   '  pr <- function(r) { h <- r %/% 2; if (r %% 2 == 0) 2 * exp(lchoose(a - 1, h - 1) + lchoose(b - 1, h - 1) - lchoose(a + b, a))',
   '    else exp(lchoose(a - 1, h - 1) + lchoose(b - 1, h) - lchoose(a + b, a)) + exp(lchoose(a - 1, h) + lchoose(b - 1, h - 1) - lchoose(a + b, a)) }',
   '  cat("Runs test:", runs, "runs,", 1 + 2 * a * b / (a + b), "expected, p (too few runs) =", min(1, sum(sapply(2:runs, pr))), "\\n")',
-  `  g <- factor(${same}); pe <- sum((y - ave(y, g))^2); dfpe <- n - nlevels(g); dflof <- ${df} - dfpe`,
+  `  g <- factor(${same}); pe <- sum(w * (y - ave(w * y, g) / ave(w, g))^2); dfpe <- n - nlevels(g); dflof <- ${df} - dfpe`,
   '  if (dfpe > 0 && dflof > 0) { f <- ((sum(e^2) - pe) / dflof) / (pe / dfpe)   # lack of fit against the pure error of the replicates',
   '    cat("Lack of fit: F =", f, "on", dflof, "and", dfpe, "df, p =", pf(f, dflof, dfpe, lower.tail = FALSE), "\\n") }',
 ];
 
 /**
- * The checks of a nonlinear fit in R: the residuals standardised by the leverage of the tangent plane, the influence measures of the tangent plane (contract 40),
+ * Fixed weights (contract 45) in a script: the R expression of the raw weight of the points of the data frame `d` (or at the X `x` and the fitted value `y` of a grid),
+ * and the lines that make the weights of a series, scaled to a mean of 1, as the server does.
+ */
+const weightExpr = (w: FitWeighting, x = 'd$x', y = 'd$y'): string => ({ '1/y': `1 / ${y}`, '1/y2': `1 / ${y}^2`, '1/x': `1 / ${x}`, '1/x2': `1 / ${x}^2` })[w];
+const weightInfo = (w: FitWeighting) => WEIGHTINGS.find((e) => e.value === w)!;
+const weightLines = (w: FitWeighting, skip: string): string[] => [
+  `  wraw <- ${weightExpr(w)}                       # fixed weights ${weightInfo(w).text}: each point by its observed ${weightInfo(w).basis.toUpperCase()}`,
+  `  if (any(!is.finite(wraw) | wraw <= 0)) { cat("${skip}: the weights ${weightInfo(w).text} need every ${weightInfo(w).basis.toUpperCase()} above 0\\n"); next }`,
+  '  d$w <- wraw / mean(wraw)                       # scaled to a mean of 1 (the estimates do not depend on the scale; sigma and the sums of squares do)',
+];
+/** The prediction band of a weighted lm: the variance of a new value is sigma^2 / w(x), w that of the X of the grid (of the curve there for 1/Y). */
+const weightedBandLines = (w: FitWeighting, level: string): string[] => [
+  `  wg <- (${weightExpr(w, 'grid$x', 'band[, "fit"]')}) / mean(wraw)   # the weight at each X of the grid`,
+  `  half <- qt(1 - (1 - ${level}) / 2, df.residual(fit)) * sqrt(predict(fit, grid, se.fit = TRUE)$se.fit^2 + sigma(fit)^2 / wg)`,
+  '  new <- cbind(fit = band[, "fit"], lwr = band[, "fit"] - half, upr = band[, "fit"] + half)     # where new values lie',
+];
+/** The comparison functions of a weighted fit: the sums of squares are the weighted ones, and the other model is fitted with the same weights. */
+const weightedCompare = (lines: string[]): string[] => lines.map((l) => l.replace('SS = sum(resid(m)^2)', 'SS = sum(if (inherits(m, "nls")) m$m$resid()^2 else weighted.residuals(m)^2)'));
+
+/**
+ * The checks of a nonlinear fit in R: the residuals standardised by the leverage of the tangent plane, the influence measures of the tangent plane (contract 40; the covariance ratio and DFBETAS since 41),
  * and the tests of the residuals in the order of x.
  */
 const NLS_CHECKS_FUNCTION = [
   'library(lmtest)   # the Durbin-Watson test',
-  'checks <- function(fit, x) {',
-  '  e <- resid(fit); fv <- fitted(fit); y <- fv + e; n <- length(e); k <- length(coef(fit))',
+  'checks <- function(fit, x, w = NULL) {   # w: the weights of a weighted fit, whose residuals are sqrt(w) (y - fit)',
+  '  e <- as.numeric(fit$m$resid()); fv <- fitted(fit); y <- fv + resid(fit); n <- length(e); k <- length(coef(fit)); if (is.null(w)) w <- rep(1, n)',
   '  J <- fit$m$gradient()                                                  # the gradient of the curve at the estimates (the tangent plane)',
   '  h <- diag(J %*% solve(crossprod(J), t(J)))                             # the leverage of each point',
   '  rs <- e / (summary(fit)$sigma * sqrt(1 - h))                           # standardised residuals',
   '  df <- n - k; ts <- rs * sqrt((df - 1) / (df - rs^2))                    # studentised residuals (the formulas of a linear fit on the tangent plane)',
   '  cooks <- rs^2 * h / (k * (1 - h)); dffits <- ts * sqrt(h / (1 - h))',
-  '  flag <- cbind(DFFITS = abs(dffits) > 3 * sqrt(k / df), "Cook\'s distance" = cooks > qf(0.5, k, df), leverage = h > 3 * k / n)   # the rules of influence.measures',
-  '  print(data.frame(x = x, fitted = fv, residual = e, standardised = rs, studentised = ts, leverage = h, cooks = cooks, dffits = dffits,',
+  '  si <- summary(fit)$sigma * sqrt((df - rs^2) / (df - 1))                # the scatter without each point',
+  '  covr <- (si / summary(fit)$sigma)^(2 * k) / (1 - h)                    # the covariance ratio',
+  '  V <- solve(crossprod(J)); dfb <- (J %*% V) * (e / (1 - h)) / outer(si, sqrt(diag(V)))   # the DFBETAS of each parameter',
+  '  colnames(dfb) <- paste0("dfb.", names(coef(fit)))',
+  '  flag <- cbind(DFBETAS = apply(abs(dfb) > 1, 1, any), DFFITS = abs(dffits) > 3 * sqrt(k / df), "covariance ratio" = abs(1 - covr) > 3 * k / df,',
+  '                "Cook\'s distance" = cooks > qf(0.5, k, df), leverage = h > 3 * k / n)   # the rules of influence.measures',
+  '  print(data.frame(x = x, fitted = fv, residual = e, standardised = rs, studentised = ts, leverage = h, cooks = cooks, dffits = dffits, covratio = covr, dfb,',
   '                   influential_by = apply(flag, 1, function(f) paste(colnames(flag)[f], collapse = ", "))))',
   '  i <- which.max(abs(ts)); p <- 2 * pt(-abs(ts[i]), df - 1)',
   '  cat("Largest studentised residual:", ts[i], "at point", i, "p =", p, "Bonferroni p =", min(1, n * p), "\\n")',
@@ -735,15 +763,16 @@ const NLS_CHECKS_FUNCTION = [
 
 const CHECKS_FUNCTION = [
   'library(lmtest)   # the Durbin-Watson test',
-  'checks <- function(fit, along, same, Z) {',
-  '  e <- resid(fit); y <- fitted(fit) + e; n <- length(e)',
+  'checks <- function(fit, along, same, Z, w = NULL) {   # w: the weights of a weighted fit, whose residuals are sqrt(w) (y - fit)',
+  '  raw <- resid(fit); y <- fitted(fit) + raw; n <- length(raw); if (is.null(w)) w <- rep(1, n); e <- sqrt(w) * raw',
   '  im <- influence.measures(fit)',
   '  print(data.frame(fitted = fitted(fit), residual = e, standardised = rstandard(fit), studentised = rstudent(fit), im$infmat,',
   '                   influential = apply(im$is.inf, 1, any), check.names = FALSE))   # each point; influential by the rules of influence.measures',
   '  print(shapiro.test(e))                                                 # normality of the residuals',
   '  aux <- lm(e^2 ~ Z); bp <- n * summary(aux)$r.squared                   # Breusch-Pagan (Koenker): n R squared of the squared residuals',
   '  cat("Breusch-Pagan (Koenker): BP =", bp, "df =", aux$rank - 1, "p =", pchisq(bp, aux$rank - 1, lower.tail = FALSE), "\\n")',
-  '  print(dwtest(fit, order.by = along, alternative = "two.sided"))       # correlation of successive residuals',
+  '  fitw <- if (all(w == 1)) fit else { yw <- sqrt(w) * y; Xw <- sqrt(w) * model.matrix(fit); lm(yw ~ 0 + Xw) }   # dwtest does not take weights: the same test on the weighted data',
+  '  print(dwtest(fitw, order.by = along, alternative = "two.sided"))      # correlation of successive residuals',
   ...runsAndLackOfFit('if (is.null(along)) seq_len(n) else order(along)', 'same', 'fit$df.residual'),
   '  t <- rstudent(fit); i <- which.max(abs(t)); p <- 2 * pt(-abs(t[i]), fit$df.residual - 1)',
   '  cat("Largest studentised residual:", t[i], "at", names(t)[i], "p =", p, "Bonferroni p =", min(1, n * p), "\\n")',
@@ -774,6 +803,47 @@ const BOXCOX_FUNCTION = [
   '}',
 ];
 
+/**
+ * Two models of the same data compared, as the server compares them (contract 41): AIC, AICc and BIC (K = the coefficients + 1, as logLik counts the scatter), the
+ * Akaike weights from AICc (from AIC when a model has too few points for it), the evidence ratio, and the extra sum-of-squares F test when one model is a special
+ * case of the other (`simpler`: 1 or 2).
+ */
+const COMPARE_FUNCTION = [
+  'compare_models <- function(m1, m2, simpler = NULL) {',
+  '  ic <- function(m) { n <- nobs(m); K <- length(coef(m)) + 1; a <- AIC(m); c(K = K, SS = sum(resid(m)^2), AIC = a, AICc = if (n - K - 1 > 0) a + 2 * K * (K + 1) / (n - K - 1) else NA, BIC = BIC(m)) }',
+  '  t <- rbind(ic(m1), ic(m2)); crit <- if (anyNA(t[, "AICc"])) "AIC" else "AICc"',
+  '  rel <- exp(-(t[, crit] - min(t[, crit])) / 2); w <- rel / sum(rel)   # the Akaike weights',
+  '  print(cbind(t, weight = w)); cat("Weights from", crit, "- evidence ratio:", max(w) / min(w), "\\n")',
+  '  if (!is.null(simpler)) print(anova(list(m1, m2)[[simpler]], list(m1, m2)[[3 - simpler]]))   # the extra sum-of-squares F test (decides at 5%)',
+  '}',
+];
+
+/** The linear model of the comparison fitted as the server fits it (x centred and scaled, or only scaled through the origin, for a polynomial). */
+const FIT_MODEL_FUNCTION = [
+  'fit_model <- function(d, origin, degree) {   # the model compared with, on the same points (and the same power of Y)',
+  '  d$z <- if (origin) d$x / sqrt(mean(d$x^2)) else (d$x - mean(d$x)) / sd(d$x)',
+  '  if (degree == 1) { if (origin) lm(y ~ 0 + x, data = d) else lm(y ~ x, data = d) }',
+  '  else if (origin) lm(y ~ 0 + poly(z, degree, raw = TRUE), data = d) else lm(y ~ poly(z, degree, raw = TRUE), data = d)',
+  '}',
+];
+
+/** The lines of a linear regression that compare its fit `fit` with the model of `compareWith`: the functions, and the call in the loop over the series. */
+function linearComparison(options: { origin?: boolean; degree?: number; compareWith?: { origin: boolean; degree: number } }, weighted = false): { functions: string[]; call: string[] } {
+  const c = options.compareWith;
+  if (!c) return { functions: [], call: [] };
+  const origin = options.origin === true;
+  const degree = options.degree ?? 1;
+  const within = (ao: boolean, ad: number, bo: boolean, bd: number) => ad <= bd && (ao || !bo);
+  const simpler = within(origin, degree, c.origin, c.degree) ? 1 : within(c.origin, c.degree, origin, degree) ? 2 : null;
+  return {
+    functions: weighted ? [...weightedCompare(COMPARE_FUNCTION), ...FIT_MODEL_FUNCTION.map((l) => l.replace(/data = d\)/g, 'data = d, weights = w)'))] : [...COMPARE_FUNCTION, ...FIT_MODEL_FUNCTION],
+    call: [
+      `  other <- fit_model(d, ${c.origin ? "TRUE" : "FALSE"}, ${c.degree})   # ${c.degree > 1 ? `a polynomial of degree ${c.degree}` : "a straight line"}${c.origin ? " through the origin" : ""}`,
+      `  compare_models(fit, other${simpler ? `, simpler = ${simpler}` : ""})   # ${simpler ? "the F test, and" : "neither is a special case of the other:"} AICc`,
+    ],
+  };
+}
+
 /** Y fitted as a power of Y (contract 40): the transformation, and the curve and its bands taken back to the scale of Y as the server does. */
 function powerFunctions(power: number): string[] {
   return [
@@ -794,16 +864,20 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
   const origin = 'origin' in request.options && request.options.origin === true;
   const degree = 'degree' in request.options ? request.options.degree : undefined;
   const power = 'power' in request.options && request.options.power !== undefined && !origin ? request.options.power : 1;
-  if (degree !== undefined && degree > 1) return polynomialRScript(degree, series.map((s) => ({ name: names[s.id], x: s.x, y: s.y })), note, level, pct, tableName, xLabel, origin, power);
+  const weighting = 'weighting' in request.options && power === 1 ? request.options.weighting : undefined;
+  const compared = linearComparison({ origin, degree, compareWith: 'compareWith' in request.options ? request.options.compareWith : undefined }, weighting !== undefined);
+  if (degree !== undefined && degree > 1) return polynomialRScript(degree, series.map((s) => ({ name: names[s.id], x: s.x, y: s.y })), note, level, pct, tableName, xLabel, origin, power, compared, weighting);
   const fitted = power !== 1;
   return [
     `# OctavaPlot: linear regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm${origin ? ', through the origin' : ''}) and lmtest (the Durbin-Watson test of the checks).`,
     `# ${origin ? 'Y = Slope * X (the intercept is 0)' : fitted ? `${power === 0 ? 'log(Y)' : `Y^${rNumber(power)}`} = Intercept + Slope * X` : 'Y = Intercept + Slope * X'}, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).`,
+    ...(weighting ? [`# Weighted least squares (contract 45): each point weighted by ${weightInfo(weighting).text} of its observed value, the weights scaled to a mean of 1; the checks use the weighted residuals sqrt(w) (y - fit).`] : []),
     ...note,
     '',
     ...CHECKS_FUNCTION,
-    ...(origin || fitted ? [] : BOXCOX_FUNCTION),
+    ...(origin || fitted || weighting ? [] : BOXCOX_FUNCTION),
     ...(fitted ? powerFunctions(power) : []),
+    ...compared.functions,
     '',
     'series <- list(',
     ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
@@ -819,12 +893,14 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
     '  cat("\\n#", name, "\\n")',
     origin ? '  if (!usable(d)) { cat("no line: fewer than 2 points, or every x equal to 0\\n"); next }' : '  if (!usable(d)) { cat("no line: fewer than 3 points, or every x the same\\n"); next }',
     ...(fitted ? ['  if (any(d$y <= 0)) { cat("no line: a power of Y needs every Y above 0\\n"); next }', '  d$y <- to_power(d$y)                        # the line is fitted to the power of Y'] : []),
-    origin ? '  fit <- lm(y ~ 0 + x, data = d)' : '  fit <- lm(y ~ x, data = d)',
+    ...(weighting ? weightLines(weighting, 'no line') : []),
+    origin ? `  fit <- lm(y ~ 0 + x, data = d${weighting ? ', weights = w' : ''})` : `  fit <- lm(y ~ x, data = d${weighting ? ', weights = w' : ''})`,
     '  print(summary(fit))                         # the coefficients with their t tests, R squared, the residual standard error',
     `  print(confint(fit, level = ${level}))         # the confidence intervals of the coefficients`,
     '  print(anova(fit))                           # the analysis of variance table (F tests the slope)',
-    '  checks(fit, d$x, d$x, d$x)             # the checks of the fit: residuals, influence, tests of the residuals',
-    ...(origin || fitted ? [] : [`  boxcox_power(fit, ${level})`]),
+    weighting ? '  checks(fit, d$x, d$x, d$x, d$w)         # the checks of the fit (weighted residuals): influence, tests of the residuals' : '  checks(fit, d$x, d$x, d$x)             # the checks of the fit: residuals, influence, tests of the residuals',
+    ...(origin || fitted || weighting ? [] : [`  boxcox_power(fit, ${level})`]),
+    ...compared.call,
     origin ? '  grid <- data.frame(x = seq(min(d$x, 0), max(d$x, 0), length.out = 101))   # the line is drawn from the origin' : '  grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 101))',
     ...(fitted
       ? [
@@ -833,7 +909,7 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
         ]
       : [
           `  band <- predict(fit, grid, interval = "confidence", level = ${level})    # where the line itself lies`,
-          `  new <- predict(fit, grid, interval = "prediction", level = ${level})     # where new values lie`,
+          ...(weighting ? weightedBandLines(weighting, level) : [`  new <- predict(fit, grid, interval = "prediction", level = ${level})     # where new values lie`]),
         ]),
     '  print(head(cbind(grid, band, new), 3))',
     '}',
@@ -845,7 +921,7 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
  * The R script of a polynomial regression: X centred and scaled before the powers are taken, as the server fits it, and the coefficients and their covariance
  * converted to those of the powers of X, so that it prints the numbers of the app.
  */
-function polynomialRScript(degree: number, series: ReadonlyArray<{ name: string; x: number[]; y: number[] }>, note: string[], level: string, pct: number, tableName: string, xLabel: string, origin = false, power = 1): string {
+function polynomialRScript(degree: number, series: ReadonlyArray<{ name: string; x: number[]; y: number[] }>, note: string[], level: string, pct: number, tableName: string, xLabel: string, origin = false, power = 1, compared: { functions: string[]; call: string[] } = { functions: [], call: [] }, weighting?: FitWeighting): string {
   const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
   const fitted = power !== 1;
   const yName = !fitted ? 'Y' : power === 0 ? 'log(Y)' : `Y^${rNumber(power)}`;
@@ -857,11 +933,13 @@ function polynomialRScript(degree: number, series: ReadonlyArray<{ name: string;
     origin
       ? '# X is scaled by its root mean square before the powers are taken (the curve still goes through the origin); the coefficients are then converted to those of the powers of X.'
       : '# X is centred on its mean and scaled by its SD before the powers are taken (the powers of an X far from 0 are nearly collinear); the coefficients are then converted to those of the powers of X.',
+    ...(weighting ? [`# Weighted least squares (contract 45): each point weighted by ${weightInfo(weighting).text} of its observed value, the weights scaled to a mean of 1; the checks use the weighted residuals sqrt(w) (y - fit).`] : []),
     ...note,
     '',
     ...CHECKS_FUNCTION,
-    ...(origin || fitted ? [] : BOXCOX_FUNCTION),
+    ...(origin || fitted || weighting ? [] : BOXCOX_FUNCTION),
     ...(fitted ? powerFunctions(power) : []),
+    ...compared.functions,
     '',
     'series <- list(',
     ...series.map((s, i) => `  ${rString(s.name)} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
@@ -877,8 +955,9 @@ function polynomialRScript(degree: number, series: ReadonlyArray<{ name: string;
     '  cat("\\n#", name, "\\n")',
     `  if (!usable(d)) { cat("no curve: fewer than ${k + 1} points, or fewer than ${minX} different x values${origin ? ' other than 0' : ''}\\n"); next }`,
     ...(fitted ? ['  if (any(d$y <= 0)) { cat("no curve: a power of Y needs every Y above 0\\n"); next }', '  d$y <- to_power(d$y)                        # the curve is fitted to the power of Y'] : []),
+    ...(weighting ? weightLines(weighting, 'no curve') : []),
     origin ? '  c0 <- 0; s0 <- sqrt(mean(d$x^2)); d$z <- d$x / s0' : '  c0 <- mean(d$x); s0 <- sd(d$x); d$z <- (d$x - c0) / s0',
-    origin ? '  fit <- lm(y ~ 0 + poly(z, degree, raw = TRUE), data = d)' : '  fit <- lm(y ~ poly(z, degree, raw = TRUE), data = d)',
+    origin ? `  fit <- lm(y ~ 0 + poly(z, degree, raw = TRUE), data = d${weighting ? ', weights = w' : ''})` : `  fit <- lm(y ~ poly(z, degree, raw = TRUE), data = d${weighting ? ', weights = w' : ''})`,
     '  # From the coefficients of z to those of x: z^k = sum over j of choose(k, j) (-c0)^(k - j) x^j / s0^k.',
     '  tm <- matrix(0, degree + 1, degree + 1)',
     '  for (k in 0:degree) for (j in 0:k) tm[j + 1, k + 1] <- choose(k, j) * (-c0)^(k - j) / s0^k',
@@ -890,13 +969,14 @@ function polynomialRScript(degree: number, series: ReadonlyArray<{ name: string;
     '  s <- summary(fit)                           # its coefficients are those of z; R squared, sigma and F are those of the polynomial',
     '  cat("R squared:", s$r.squared, " adjusted:", s$adj.r.squared, " sigma:", s$sigma, "\\n")',
     '  print(anova(fit))                           # the analysis of variance table (F tests all the powers together)',
-    `  checks(fit, d$x, d$x, model.matrix(fit)${origin ? '' : '[, -1]'})   # the checks of the fit (the DFBETAS printed are of the coefficients of z; the app gives those of the powers of x)`,
-    ...(origin || fitted ? [] : ['  boxcox_power(fit, level)']),
+    `  checks(fit, d$x, d$x, model.matrix(fit)${origin ? '' : '[, -1]'}${weighting ? ', d$w' : ''})   # the checks of the fit (the DFBETAS printed are of the coefficients of z; the app gives those of the powers of x)`,
+    ...(origin || fitted || weighting ? [] : ['  boxcox_power(fit, level)']),
+    ...compared.call,
     origin
       ? '  grid <- data.frame(x = seq(min(d$x, 0), max(d$x, 0), length.out = 101)); grid$z <- grid$x / s0   # the curve is drawn from the origin'
       : '  grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 101)); grid$z <- (grid$x - c0) / s0',
     fitted ? '  band <- back(predict(fit, grid, interval = "confidence", level = level))    # where the curve itself lies, on the scale of Y' : '  band <- predict(fit, grid, interval = "confidence", level = level)    # where the curve itself lies',
-    fitted ? '  new <- back(predict(fit, grid, interval = "prediction", level = level))     # where new values lie, on the scale of Y' : '  new <- predict(fit, grid, interval = "prediction", level = level)     # where new values lie',
+    ...(fitted ? ['  new <- back(predict(fit, grid, interval = "prediction", level = level))     # where new values lie, on the scale of Y'] : weighting ? weightedBandLines(weighting, 'level') : ['  new <- predict(fit, grid, interval = "prediction", level = level)     # where new values lie']),
     '  print(head(cbind(grid["x"], band, new), 3))',
     '}',
     '',
@@ -1130,6 +1210,120 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
   const log = xScale === 'log10';
   const vec = (values: number[]) => `c(${values.join(', ')})`;
   const lv = rNumber(level);
+  const parts = nlsParts(model, log);
+  const keep = parts.keep;
+  const constraints = 'constraints' in request.options ? request.options.constraints : undefined;
+  const cp = constrainParts(parts, constraints);
+  const { rhs, start } = cp;
+  const hasFixed = cp.fixed.length > 0;
+  const profile = 'profile' in request.options && request.options.profile === true;
+  const other = 'compareWith' in request.options ? request.options.compareWith?.model : undefined;
+  const weighting = 'weighting' in request.options ? request.options.weighting : undefined;
+  const compared = other ? nlsComparison(model, other, log, constraints, weighting) : { functions: [], call: [] };
+  const ssr = (m: string) => (weighting ? `sum(${m}$m$resid()^2)` : `sum(resid(${m})^2)`);
+  return [
+    `# OctavaPlot: nonlinear regression (${NONLINEAR_EQUATION[model]}) of the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls, and lmtest (the Durbin-Watson test of the checks).`,
+    '# The starting values are taken from the data; the server tries other starts, and the port algorithm with bounds, if this one does not converge.',
+    ...(hasFixed ? [`# Fixed in the Options: ${cp.fixed.map(([k, v]) => `${k} = ${rNumber(v)}`).join(', ')} (their values stand in the formula, so they are not estimated).`] : []),
+    ...(cp.bounded ? ['# Bounds from the Options: the port algorithm keeps each parameter between its lower and upper bound; a parameter at a bound has a standard error that assumes it was free.'] : []),
+    ...(weighting ? [`# Weighted least squares (contract 45): each point weighted by ${weightInfo(weighting).text} of its observed value, scaled to a mean of 1 in each series (nls weights); the sums of squares, R squared and the checks are weighted.`] : []),
+    ...note,
+    '',
+    'series <- list(',
+    ...series.map((g, i) => `  ${rString(names[g.id])} = data.frame(x = ${vec(g.x)}, y = ${vec(g.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    `level <- ${lv}`,
+    ...(weighting ? [`weights_of <- function(d) { w <- ${weightExpr(weighting)}; w / mean(w) }   # ${weightInfo(weighting).text}, scaled to a mean of 1 (every ${weightInfo(weighting).basis.toUpperCase()} must be above 0)`] : []),
+    '',
+    'fit_one <- function(d) {',
+    ...(keep ? [`  d <- subset(d, ${keep})  // the curve is not defined elsewhere`.replace('//', '#')] : []),
+    ...(weighting ? ['  d$w <- weights_of(d)'] : []),
+    '  x <- d$x; y <- d$y',
+    `  nls(y ~ ${rhs}, data = d${weighting ? ', weights = w' : ''}, start = ${start}${cp.extra}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))   # scaleOffset: the convergence test of near-exact data`,
+    '}',
+    'fits <- lapply(series, fit_one)',
+    '',
+    ...NLS_CHECKS_FUNCTION,
+    ...compared.functions,
+    '',
+    'for (name in names(fits)) {',
+    '  cat("\\n# ", name, "\\n", sep = "")',
+    '  m <- fits[[name]]',
+    '  print(summary(m))',
+    '  est <- coef(m); se <- sqrt(diag(vcov(m))); tq <- qt(1 - (1 - level) / 2, df.residual(m))',
+    ...(hasFixed ? [`  allp <- c(est, c(${cp.fixed.map(([k, v]) => `${k} = ${rNumber(v)}`).join(', ')}))   # with the fixed parameters`] : []),
+    '  print(cbind(estimate = est, se = se, lower = est - tq * se, upper = est + tq * se))',
+    weighting ? '  yy <- fitted(m) + resid(m); cat("R squared:", 1 - sum(m$m$resid()^2) / sum(weights(m) * (yy - weighted.mean(yy, weights(m)))^2), "\\n")   # about the weighted mean' : '  cat("R squared:", 1 - sum(resid(m)^2) / sum((fitted(m) + resid(m) - mean(fitted(m) + resid(m)))^2), "\\n")',
+    ...(profile ? ['  print(confint(m, level = level))   # the profile-likelihood intervals (profile.nls), asymmetric where the curve is'].concat(log && dose && constraints?.logec50?.fixed === undefined ? ['  cat("EC50, profile:", 10^confint(m, "logec50", level = level), "\\n")'] : []) : []),
+    ...(log && dose && constraints?.logec50?.fixed === undefined ? ['  cat("EC50:", 10^est[["logec50"]], " (", 10^(est[["logec50"]] - tq * se[["logec50"]]), " to ", 10^(est[["logec50"]] + tq * se[["logec50"]]), ")\\n")'] : []),
+    ...(ecx !== undefined && dose && model === 'dr4'
+      ? [`  # EC${ecx}: EC50 * (${ecx} / ${100 - ecx})^(1 / HillSlope), on the log scale`, `  cat("EC${ecx}:", ${log ? `10^(${hasFixed ? 'allp' : 'est'}[["logec50"]]` : `10^(log10(${hasFixed ? 'allp' : 'est'}[["ec50"]])`} + log10(${ecx} / ${100 - ecx}) / ${hasFixed ? 'allp' : 'est'}[["hill"]]), "\\n")`]
+      : []),
+    `  d <- series[[name]]${keep ? `; d <- subset(d, ${keep})` : ''}`,
+    weighting ? '  checks(m, d$x, weights(m))   # the checks of the fit (weighted residuals)' : '  checks(m, d$x)   # the checks of the fit',
+    ...compared.call,
+    '}',
+    ...(series.length >= 2
+      ? [
+          '',
+          '# The extra sum-of-squares F test: each parameter shared among the series (the others separate) against the separate fits.',
+          ...(weighting ? ['d <- do.call(rbind, lapply(seq_along(series), function(i) { s <- ' + (keep ? `subset(series[[i]], ${keep})` : 'series[[i]]') + '; s$w <- weights_of(s); cbind(s, g = i) }))'] : ['d <- do.call(rbind, lapply(seq_along(series), function(i) cbind(' + (keep ? `subset(series[[i]], ${keep})` : 'series[[i]]') + ', g = i)))']),
+          `ss_sep <- sum(sapply(fits, function(m) ${ssr('m')})); df_sep <- sum(sapply(fits, df.residual))`,
+          ...(model === 'dr3' ? [`hill0 <- with(d[d$g == 1, ], if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1)  # the fixed Hill slope, of the first series`] : []),
+          `rhs <- "${rhs.replace(/\(if \(cor\(.*?, y\) >= 0\) 1 else -1\)/, 'hill0')}"`,
+          'all <- names(coef(fits[[1]]))',
+          'ctl <- nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(d$y)))',
+          'start <- lapply(setNames(all, all), function(q) sapply(fits, function(m) coef(m)[[q]]))',
+          ...(cp.bounded ? [`lo <- c(${Object.entries(cp.lower).map(([k, v]) => `${k} = ${v}`).join(', ')}); up <- c(${Object.entries(cp.upper).map(([k, v]) => `${k} = ${v}`).join(', ')})   # the bounds, repeated for each series where a parameter is separate`, 'bounds_of <- function(st) list(lower = unlist(lapply(names(st), function(q) rep(lo[[q]], length(st[[q]])))), upper = unlist(lapply(names(st), function(q) rep(up[[q]], length(st[[q]])))))'] : []),
+          'for (p in all) {',
+          '  # p is shared (one value), every other parameter has a value for each series',
+          '  text <- rhs; for (q in setdiff(all, p)) text <- gsub(paste0("\\\\b", q, "\\\\b"), paste0(q, "[g]"), text)',
+          '  st <- start; st[[p]] <- mean(st[[p]])',
+          cp.bounded ? `  b <- bounds_of(st); sh <- nls(as.formula(paste("y ~", text)), data = d${weighting ? ', weights = w' : ''}, start = st, algorithm = "port", lower = b$lower, upper = b$upper, control = ctl)` : `  sh <- nls(as.formula(paste("y ~", text)), data = d${weighting ? ', weights = w' : ''}, start = st, control = ctl)`,
+          `  f <- ((${ssr('sh')} - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)`,
+          '  cat("Same", p, "in all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
+          '}',
+          '# One curve for all the series: every parameter shared.',
+          cp.bounded ? `st <- lapply(start, mean); b <- bounds_of(st); sh <- nls(as.formula(paste("y ~", rhs)), data = d${weighting ? ', weights = w' : ''}, start = st, algorithm = "port", lower = b$lower, upper = b$upper, control = ctl)` : `sh <- nls(as.formula(paste("y ~", rhs)), data = d${weighting ? ', weights = w' : ''}, start = lapply(start, mean), control = ctl)`,
+          `f <- ((${ssr('sh')} - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)`,
+          'cat("One curve for all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
+        ]
+      : []),
+    '',
+  ].join('\n');
+}
+
+/**
+ * Fixed and bounded parameters (contract 42) in the script of a curve: the fixed values replace their names in the formula and leave the start, bounds make the fit
+ * use the port algorithm (a concentration then has a lower bound of 1e-300, as the server sets it). `extra` is what follows `start` in the nls call.
+ */
+function constrainParts(parts: { rhs: string; items: Array<[string, string]> }, constraints: Record<string, ParameterConstraint> | undefined): { rhs: string; start: string; extra: string; fixed: Array<[string, number]>; lower: Record<string, string>; upper: Record<string, string>; bounded: boolean } {
+  const c = constraints ?? {};
+  let rhs = parts.rhs;
+  const fixed: Array<[string, number]> = [];
+  for (const [key] of parts.items) {
+    const v = c[key]?.fixed;
+    if (v === undefined) continue;
+    fixed.push([key, v]);
+    rhs = rhs.replace(new RegExp(`\\b${key}\\b`, 'g'), `(${rNumber(v)})`);
+  }
+  const free = parts.items.filter(([k]) => c[k]?.fixed === undefined);
+  const bounded = free.some(([k]) => c[k]?.lower !== undefined || c[k]?.upper !== undefined);
+  const lower: Record<string, string> = {};
+  const upper: Record<string, string> = {};
+  for (const [k] of free) {
+    const conc = k === 'ec50' || k === 'kd';
+    lower[k] = c[k]?.lower !== undefined ? rNumber(c[k]!.lower!) : conc && bounded ? '1e-300' : '-Inf';
+    upper[k] = c[k]?.upper !== undefined ? rNumber(c[k]!.upper!) : 'Inf';
+  }
+  const start = `list(${free.map(([k, v]) => `${k} = ${bounded && (c[k]?.lower !== undefined || c[k]?.upper !== undefined) ? `min(max((${v}), ${lower[k]}), ${upper[k]})` : v}`).join(', ')})`;
+  const extra = bounded ? `, algorithm = "port", lower = c(${free.map(([k]) => lower[k]).join(', ')}), upper = c(${free.map(([k]) => upper[k]).join(', ')})` : '';
+  return { rhs, start, extra, fixed, lower, upper, bounded };
+}
+
+/** The formula of a curve, its start from the data and the points it can take (null: all), as the server writes them. */
+function nlsParts(model: NonlinearModel, log: boolean): { rhs: string; start: string; items: Array<[string, string]>; keep: string | null } {
+  const dose = model === 'dr4' || model === 'dr3';
   const hill = model === 'dr3' ? '(if (cor(' + (log ? 'x' : 'log(x)') + ', y) >= 0) 1 else -1)' : 'hill';
   const rhs = {
     dr4: log ? 'bottom + (top - bottom) / (1 + 10^((logec50 - x) * hill))' : 'bottom + (top - bottom) / (1 + (ec50 / x)^hill)',
@@ -1139,74 +1333,51 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     expGrowth: 'y0 * exp(k * x)',
   }[model];
   const mid = 'x[which.min(abs(y - (min(y) + max(y)) / 2))]';
-  const start = {
-    dr4: `list(bottom = min(y), top = max(y), ${log ? 'logec50' : 'ec50'} = ${mid}, hill = if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1)`,
-    dr3: `list(bottom = min(y), top = max(y), ${log ? 'logec50' : 'ec50'} = ${mid})`,
-    hyperbola: 'list(bmax = max(y) * 1.2, kd = median(x[x > 0]))',
-    expDecay: 'list(y0 = y[which.min(x)], plateau = y[which.max(x)], k = 3 / diff(range(x)))',
-    expGrowth: 'list(y0 = exp(coef(lm(log(y) ~ x))[[1]]), k = coef(lm(log(y) ~ x))[[2]])',
-  }[model];
-  const keep = dose && !log ? 'x > 0' : model === 'hyperbola' ? 'x >= 0' : null;
-  return [
-    `# OctavaPlot: nonlinear regression (${NONLINEAR_EQUATION[model]}) of the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls, and lmtest (the Durbin-Watson test of the checks).`,
-    '# The starting values are taken from the data; the server tries other starts, and the port algorithm with bounds, if this one does not converge.',
-    ...note,
-    '',
-    'series <- list(',
-    ...series.map((g, i) => `  ${rString(names[g.id])} = data.frame(x = ${vec(g.x)}, y = ${vec(g.y)})${i < series.length - 1 ? ',' : ''}`),
-    ')',
-    `level <- ${lv}`,
-    '',
-    'fit_one <- function(d) {',
-    ...(keep ? [`  d <- subset(d, ${keep})  // the curve is not defined elsewhere`.replace('//', '#')] : []),
-    '  x <- d$x; y <- d$y',
-    `  nls(y ~ ${rhs}, data = d, start = ${start}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))   # scaleOffset: the convergence test of near-exact data`,
-    '}',
-    'fits <- lapply(series, fit_one)',
-    '',
-    ...NLS_CHECKS_FUNCTION,
-    '',
-    'for (name in names(fits)) {',
-    '  cat("\\n# ", name, "\\n", sep = "")',
-    '  m <- fits[[name]]',
-    '  print(summary(m))',
-    '  est <- coef(m); se <- sqrt(diag(vcov(m))); tq <- qt(1 - (1 - level) / 2, df.residual(m))',
-    '  print(cbind(estimate = est, se = se, lower = est - tq * se, upper = est + tq * se))',
-    '  cat("R squared:", 1 - sum(resid(m)^2) / sum((fitted(m) + resid(m) - mean(fitted(m) + resid(m)))^2), "\\n")',
-    ...(log && dose ? ['  cat("EC50:", 10^est[["logec50"]], " (", 10^(est[["logec50"]] - tq * se[["logec50"]]), " to ", 10^(est[["logec50"]] + tq * se[["logec50"]]), ")\\n")'] : []),
-    ...(ecx !== undefined && dose && model === 'dr4'
-      ? [`  # EC${ecx}: EC50 * (${ecx} / ${100 - ecx})^(1 / HillSlope), on the log scale`, `  cat("EC${ecx}:", ${log ? '10^(est[["logec50"]]' : '10^(log10(est[["ec50"]])'} + log10(${ecx} / ${100 - ecx}) / est[["hill"]]), "\\n")`]
-      : []),
-    `  d <- series[[name]]${keep ? `; d <- subset(d, ${keep})` : ''}`,
-    '  checks(m, d$x)   # the checks of the fit',
-    '}',
-    ...(series.length >= 2
-      ? [
-          '',
-          '# The extra sum-of-squares F test: each parameter shared among the series (the others separate) against the separate fits.',
-          'd <- do.call(rbind, lapply(seq_along(series), function(i) cbind(' + (keep ? `subset(series[[i]], ${keep})` : 'series[[i]]') + ', g = i)))',
-          'ss_sep <- sum(sapply(fits, function(m) sum(resid(m)^2))); df_sep <- sum(sapply(fits, df.residual))',
-          ...(model === 'dr3' ? [`hill0 <- with(d[d$g == 1, ], if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1)  # the fixed Hill slope, of the first series`] : []),
-          `rhs <- "${rhs.replace(/\(if \(cor\(.*?, y\) >= 0\) 1 else -1\)/, 'hill0')}"`,
-          'all <- names(coef(fits[[1]]))',
-          'ctl <- nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(d$y)))',
-          'start <- lapply(setNames(all, all), function(q) sapply(fits, function(m) coef(m)[[q]]))',
-          'for (p in all) {',
-          '  # p is shared (one value), every other parameter has a value for each series',
-          '  text <- rhs; for (q in setdiff(all, p)) text <- gsub(paste0("\\\\b", q, "\\\\b"), paste0(q, "[g]"), text)',
-          '  st <- start; st[[p]] <- mean(st[[p]])',
-          '  sh <- nls(as.formula(paste("y ~", text)), data = d, start = st, control = ctl)',
-          '  f <- ((sum(resid(sh)^2) - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)',
-          '  cat("Same", p, "in all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
-          '}',
-          '# One curve for all the series: every parameter shared.',
-          'sh <- nls(as.formula(paste("y ~", rhs)), data = d, start = lapply(start, mean), control = ctl)',
-          'f <- ((sum(resid(sh)^2) - ss_sep) / (df.residual(sh) - df_sep)) / (ss_sep / df_sep)',
-          'cat("One curve for all the series: F =", f, " P =", pf(f, df.residual(sh) - df_sep, df_sep, lower.tail = FALSE), "\\n")',
-        ]
-      : []),
-    '',
-  ].join('\n');
+  const ec = log ? 'logec50' : 'ec50';
+  const items: Array<[string, string]> = {
+    dr4: [['bottom', 'min(y)'], ['top', 'max(y)'], [ec, mid], ['hill', `if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1`]],
+    dr3: [['bottom', 'min(y)'], ['top', 'max(y)'], [ec, mid]],
+    hyperbola: [['bmax', 'max(y) * 1.2'], ['kd', 'median(x[x > 0])']],
+    expDecay: [['y0', 'y[which.min(x)]'], ['plateau', 'y[which.max(x)]'], ['k', '3 / diff(range(x))']],
+    expGrowth: [['y0', 'exp(coef(lm(log(y) ~ x))[[1]])'], ['k', 'coef(lm(log(y) ~ x))[[2]]']],
+  }[model] as Array<[string, string]>;
+  const start = `list(${items.map(([k, v]) => `${k} = ${v}`).join(', ')})`;
+  return { rhs, start, items, keep: dose && !log ? 'x > 0' : model === 'hyperbola' ? 'x >= 0' : null };
+}
+
+/**
+ * The lines of a nonlinear regression that compare its curve `m` with the curve `other` (contract 41): a function that fits the other curve to the same series (starting
+ * from the estimates of `m` when it contains that curve, as the server does), and the call in the loop.
+ */
+function nlsComparison(model: NonlinearModel, other: NonlinearModel, log: boolean, constraints?: Record<string, ParameterConstraint>, weighting?: FitWeighting): { functions: string[]; call: string[] } {
+  const o = nlsParts(other, log);
+  const oc = constrainParts(o, constraints);
+  const constrained = constraints !== undefined;
+  const sign = log ? 'x' : 'log(x)';
+  const nested: Partial<Record<string, string>> = {
+    'dr3>dr4': `c(as.list(coef(m)), list(hill = if (cor(${sign}, y) >= 0) 1 else -1))`,
+    'hyperbola>dr4': log ? undefined : 'list(bottom = 0, top = coef(m)[["bmax"]], ec50 = coef(m)[["kd"]], hill = 1)',
+    'hyperbola>dr3': log ? undefined : 'list(bottom = 0, top = coef(m)[["bmax"]], ec50 = coef(m)[["kd"]])',
+    'expGrowth>expDecay': 'list(y0 = coef(m)[["y0"]], plateau = 0, k = -coef(m)[["k"]])',
+  };
+  const within = (a: NonlinearModel, b: NonlinearModel) => (a === 'dr3' && b === 'dr4') || (a === 'hyperbola' && !log && b === 'dr4') || (a === 'expGrowth' && b === 'expDecay');
+  // The hyperbola within the three-parameter curve only when that curve rises (its Hill slope fixed at 1).
+  const simpler = constrained ? null : within(model, other) ? '1' : within(other, model) ? '2' : model === 'hyperbola' && other === 'dr3' && !log ? `if (cor(log(d$x[d$x > 0]), d$y[d$x > 0]) >= 0) 1` : null;
+  return {
+    functions: [
+      ...(weighting ? weightedCompare(COMPARE_FUNCTION) : COMPARE_FUNCTION),
+      `fit_other <- function(d, m) {   # ${NONLINEAR_EQUATION[other]}, fitted to the same series`,
+      ...(o.keep ? [`  d <- subset(d, ${o.keep})`] : []),
+      ...(weighting ? ['  d$w <- weights_of(d)'] : []),
+      '  x <- d$x; y <- d$y',
+      `  nls(y ~ ${oc.rhs}, data = d${weighting ? ', weights = w' : ''}, start = ${constrained ? oc.start : nested[`${model}>${other}`] ?? o.start}${oc.extra}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))`,
+      '}',
+    ],
+    call: [
+      '  other <- fit_other(series[[name]], m)',
+      `  if (nobs(other) != nobs(m)) cat("Not compared: the curves are fitted to different points\\n") else compare_models(m, other${simpler ? `, simpler = ${simpler}` : ''})`,
+    ],
+  };
 }
 
 /** The equation of each curve, for the headings of the R scripts. */
@@ -1697,6 +1868,95 @@ export function aucRScript(request: AucRequest, labels: Record<Id, string>, tabl
     '    parts <- w^2 * v / k; se <- sqrt(sum(parts)); df <- sum(parts)^2 / sum(parts^2 / (k - 1))',
     '    cat("SE:", se, " df:", df, " CI:", area + c(-1, 1) * qt(1 - (1 - level) / 2, df) * se, "\\n")',
     '  }',
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** The R script of a ROC curve: base R only, with the data in it; the AUC from the pairs, DeLong's standard error, and the measures at the best cutoff by Youden's J and at the cutoff asked for. */
+export function rocRScript(request: RocRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
+  const series = request.input.series;
+  const { names, note } = scriptNames(series.map((s) => s.id), labels);
+  const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
+  const { direction, cutoff } = request.options;
+  return [
+    `# OctavaPlot: ROC curve of each series of ${rString(tableName)} (score: ${rString(xLabel)}), base R: the area from the pairs of an event and a non-event (ties count half), DeLong's standard error, Youden's best cutoff.`,
+    `# A ${direction} score goes with the event (Y = 1). A row with the score or the Y value empty or excluded is left out.`,
+    ...note,
+    '',
+    'series <- list(',
+    ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    `level <- ${rNumber(request.options.level)}`,
+    `direction <- ${rString(direction)}`,
+    `cutoff <- ${cutoff === undefined ? 'NULL' : rNumber(cutoff)}                       # a score at or beyond the cutoff, in the direction, is called positive`,
+    '',
+    'measures <- function(s, y, t) {                          # s: the score turned so that higher goes with the event; t: the cutoff in the same turn',
+    '  call <- s >= t',
+    '  tp <- sum(call & y == 1); fp <- sum(call & y == 0); tn <- sum(!call & y == 0); fn <- sum(!call & y == 1)',
+    '  ci <- function(x, n) if (n > 0) c(x / n, binom.test(x, n, conf.level = level)$conf.int) else rep(NA, 3)',
+    '  r <- rbind(sensitivity = ci(tp, tp + fn), specificity = ci(tn, tn + fp), PPV = ci(tp, tp + fp), NPV = ci(tn, tn + fn), accuracy = ci(tp + tn, length(y)))',
+    '  colnames(r) <- c("value", "lower", "upper"); print(r)',
+    '  sens <- tp / (tp + fn); spec <- tn / (tn + fp)',
+    '  cat("tp", tp, "fp", fp, "tn", tn, "fn", fn, " LR+:", sens / (1 - spec), " LR-:", (1 - sens) / spec, " Youden J:", sens + spec - 1, "\\n")',
+    '}',
+    '',
+    'for (name in names(series)) {',
+    '  d <- series[[name]]',
+    '  cat("\\n#", name, "\\n")',
+    '  if (!all(d$y %in% c(0, 1)) || sum(d$y == 1) < 1 || sum(d$y == 0) < 1) { cat("no ROC curve: every Y must be 0 or 1, with at least one of each\\n"); next }',
+    '  s <- if (direction == "lower") -d$x else d$x',
+    '  pos <- s[d$y == 1]; neg <- s[d$y == 0]; m <- length(pos); n0 <- length(neg)',
+    '  v10 <- sapply(pos, function(p) mean((neg < p) + 0.5 * (neg == p)))   # the placement value of each event among the non-events',
+    '  v01 <- sapply(neg, function(q) mean((pos > q) + 0.5 * (pos == q)))   # and of each non-event among the events',
+    '  auc <- mean(v10)',
+    '  cat("AUC:", auc, " Mann-Whitney U:", auc * m * n0, " events:", m, " non-events:", n0, "\\n")',
+    '  if (m >= 2 && n0 >= 2) {',
+    '    se <- sqrt(var(v10) / m + var(v01) / n0); z <- (auc - 0.5) / se',
+    '    cat("DeLong SE:", se, " CI:", pmax(0, pmin(1, auc + c(-1, 1) * qnorm(1 - (1 - level) / 2) * se)), " z:", z, " P (AUC = 0.5):", 2 * pnorm(-abs(z)), "\\n")',
+    '  }',
+    '  cuts <- sort(unique(s), decreasing = TRUE)',
+    '  J <- sapply(cuts, function(t) mean(s[d$y == 1] >= t) + mean(s[d$y == 0] < t) - 1)',
+    '  best <- cuts[which.max(J)]                              # the first (stricter) of equal ones',
+    '  cat("\\nBest cutoff by Youden\'s J:", if (direction == "lower") -best else best, "\\n"); measures(s, d$y, best)',
+    '  if (!is.null(cutoff)) { cat("\\nAt the cutoff", cutoff, "\\n"); measures(s, d$y, if (direction == "lower") -cutoff else cutoff) }',
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** The R script of a Bland-Altman analysis: base R only, with the data in it; it prints the numbers the server sends. */
+export function blandRScript(request: BlandRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
+  const series = request.input.series;
+  const { names, note } = scriptNames(series.map((s) => s.id), labels);
+  const vec = (values: number[]) => `c(${values.map(rNumber).join(', ')})`;
+  return [
+    `# OctavaPlot: Bland-Altman agreement of each series of ${rString(tableName)} (B) against ${rString(xLabel)} (A), base R: the bias, the 95% limits of agreement with their intervals, the proportional bias.`,
+    `# The scale is "${request.options.scale}": ${request.options.scale === 'ratio' ? 'the differences of the logarithms, given back as ratios B / A' : 'B - A'}. A row with a value empty or excluded is left out.`,
+    ...note,
+    '',
+    'series <- list(',
+    ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(a = ${vec(s.x)}, b = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
+    ')',
+    `level <- ${rNumber(request.options.level)}`,
+    `ratio <- ${request.options.scale === 'ratio' ? 'TRUE' : 'FALSE'}`,
+    '',
+    'for (name in names(series)) {',
+    '  d0 <- series[[name]]; n <- nrow(d0)',
+    '  cat("\\n#", name, "\\n")',
+    '  if (n < 3) { cat("no analysis: 3 or more pairs are needed\\n"); next }',
+    '  if (ratio && any(d0$a <= 0 | d0$b <= 0)) { cat("no analysis: a ratio needs every value above 0\\n"); next }',
+    '  d <- if (ratio) log(d0$b) - log(d0$a) else d0$b - d0$a',
+    '  m <- if (ratio) (log(d0$a) + log(d0$b)) / 2 else (d0$a + d0$b) / 2',
+    '  back <- function(v) if (ratio) exp(v) else v',
+    '  tq <- qt(1 - (1 - level) / 2, n - 1); k <- qnorm(0.975)',
+    '  bias <- mean(d); s <- sd(d); se <- s / sqrt(n); sel <- s * sqrt(1 / n + k^2 / (2 * (n - 1)))   # SE of a limit: Bland and Altman (1999)',
+    '  cat("bias:", back(bias), " CI:", back(bias + c(-1, 1) * tq * se), " SD:", s, " t:", bias / se, " df:", n - 1, " P:", 2 * pt(-abs(bias / se), n - 1), "\\n")',
+    '  cat("lower limit:", back(bias - k * s), " CI:", back(bias - k * s + c(-1, 1) * tq * sel), "\\n")',
+    '  cat("upper limit:", back(bias + k * s), " CI:", back(bias + k * s + c(-1, 1) * tq * sel), "\\n")',
+    '  fit <- lm(d ~ m)                                        # a proportional bias: the difference grows with the size',
+    '  print(summary(fit)$coefficients); print(confint(fit, level = level))',
+    '  if (n <= 5000 && s > 0) print(shapiro.test(d))',
     '}',
     '',
   ].join('\n');

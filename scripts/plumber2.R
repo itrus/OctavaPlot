@@ -219,7 +219,29 @@ PROTOCOL <- 1L
 # and the Bonferroni test of the largest studentised residual; nls converges on data it fits almost exactly (scaleOffset). The polynomial may go through the
 # origin (options.origin with options.degree: x scaled, not centred), the multiple regression may go through the origin (options.origin), and the linear and
 # multiple regressions may fit a power of Y (options.power: -2, -1, -0.5, 0 = log, 0.5 or 2; every Y above 0).
-CONTRACT_VERSION <- 40L
+# 41 (21 Dec 2026): two models of the same data compared. options.compareWith ({origin, degree} for lm, {model} for nonlinear) fits a second model to the same points
+# (the same power of Y, the same scale of X); each fitted result has `modelComparison`: for each model its parameters, residual df and sum of squares, log-likelihood,
+# AIC, AICc, BIC and Akaike weight (from AICc), the evidence ratio, and when one model is a special case of the other (`simpler`) the extra sum-of-squares F test
+# (`fTest`); `preferred` (0 the model fitted, 1 the other) by the F test at 5% when the models are nested, otherwise by the smaller AICc; or why there is no comparison.
+# The checks of a nonlinear fit also have the covariance ratio and the DFBETAS of the tangent plane, and flag points by all five rules of influence.measures.
+# 46 (21 Dec 2026): ROC curve and AUC (procedure roc, XY input: X the score, each Y series the 0/1 outcome; options.direction higher or lower, options.cutoff optional): the AUC (Mann-Whitney) with DeLong's
+# standard error, interval and z test, the ROC curve, the best cutoff by Youden's J and the measures at a cutoff (sensitivity, specificity, PPV, NPV, accuracy with Clopper-Pearson intervals, likelihood ratios).
+# 45 (21 Dec 2026): fixed weights. options.weighting ("1/y", "1/y2", "1/x" or "1/x2") fits the line, the polynomial (lm) and the nonlinear curves (nls) by weighted least squares, each point weighted
+# by its observed Y or X (every one above 0; not with a power of Y), the weights scaled to a mean of 1 so that sigma and the sums of squares stay on the scale of Y. The sums of squares, R squared, sigma, the
+# checks of the fit (weighted residuals sqrt(w) (y - fit)), the lack of fit and the comparisons of models (same weights for both) are weighted; the prediction band has the variance sigma^2 / w(x). The reply echoes options.weighting.
+# 44 (21 Dec 2026): nl_fit has a last resort for a fit that stops at its minimum without meeting the convergence tolerance of nls (data of few digits): the iterate of nls(warnOnly = TRUE)
+# is taken when its criterion (convInfo$finTol) is at most 1e-3, with a warning that gives it. Nothing else changes in the replies.
+# 43 (21 Dec 2026): profile-likelihood intervals of a nonlinear fit. options.profile (true) adds to each fitted result `profile`: the interval of every estimated parameter from
+# stats::confint of the nls fit (the profile t statistic of profile.nls, not the Wald interval), by key; an end the profile did not reach is cut at the bound of a bounded parameter
+# (`cut`) or is NA with its reason; with a log10 X the interval of the EC50 is 10 to the power of that of LogEC50. The Wald intervals of `coefficients` are unchanged. The reply echoes options.profile.
+# 42 (21 Dec 2026): fixed and bounded parameters of a nonlinear fit. options.constraints ({key: {fixed} or {lower, upper}}, the keys of the parameters of the curve: bottom, top,
+# ec50 or logec50, hill, bmax, kd, y0, plateau, k) fixes a parameter at a value (written into the formula, so the fit has one parameter fewer and the residual df one more) or keeps it
+# between bounds (nls algorithm "port"; ec50 and kd stay above 0 either way). The result has `fixed` (also the parameters fixed by the user, with their value) and `bounds` (each
+# bounded parameter, its limits and which one it reached: its standard error and interval then assume it was free); the shared fits of the comparison of series keep the constraints; a comparison of two curves
+# (contract 41) is then by AICc only. The reply echoes options.constraints.
+# 47 (21 Dec 2026): Bland-Altman agreement (procedure bland, XY input: X the first method, each Y series a second one; options.scale difference or ratio): the bias with its interval and t test, the limits
+# of agreement with their intervals, the proportional bias (lm of the difference on the mean), normality of the differences, and the points for the plot.
+CONTRACT_VERSION <- 47L
 LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon", "paired_sign_test")
@@ -234,7 +256,7 @@ MAX_FAMILIES <- 100L
 MAX_FAMILY_GROUPS <- 1000L
 MAX_COUNT <- 2147483647
 MCNEMAR_TESTS <- c("chisq", "exact")
-PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", "sign_test", TWO_GROUP, MULTI_GROUP, "correlation", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "cochran_q", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "descriptive", "lm", "nonlinear", "logistic", "multiple_lm", "auc", "outliers")
+PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", "sign_test", TWO_GROUP, MULTI_GROUP, "correlation", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "cochran_q", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "descriptive", "lm", "nonlinear", "logistic", "multiple_lm", "auc", "roc", "bland", "outliers")
 SIDES <- c(two = "two.sided", less = "less", greater = "greater")
 
 # JSON at full precision (15 significant digits) for the replies of the tests; plumber2's own JSON keeps 4 decimals.
@@ -1840,14 +1862,15 @@ koenker_bp <- function(e, Z, test) {
 
 # The tests of the residuals that a linear and a nonlinear fit share: their normality, the runs of their signs in the order `ord`, and the lack of fit
 # against the scatter among the points with the same `same` (`df_res` the residual degrees of freedom of the fit).
-residual_tests <- function(e, y, df_res, same, ord, tiny, no_scatter) {
+residual_tests <- function(e, y, df_res, same, ord, tiny, no_scatter, w = NULL) {
   n <- length(e)
+  if (is.null(w)) w <- rep(1, n)
   lack <- (function() {
     if (tiny) return(no_scatter)
     g <- as.integer(factor(same))
     ng <- max(g)
     if (ng == n) return(list(unavailable = "no point repeats the predictors of another, so there is no pure error to compare with"))
-    sspe <- sum((y - stats::ave(y, g))^2)
+    sspe <- sum(w * (y - stats::ave(w * y, g) / stats::ave(w, g))^2)   # weighted about the weighted mean of the replicates (all weights 1: the plain pure error)
     dfpe <- n - ng
     dflof <- df_res - dfpe
     if (dflof < 1L) return(list(unavailable = "there are no more distinct x values than coefficients, so the shape of the fit cannot be tested"))
@@ -1928,12 +1951,38 @@ box_cox_line <- function(bc) {
           if (is.null(bc$suggested)) "none of -2, -1, -0.5, 0, 0.5, 1, 2 is in the interval" else format(bc$suggested))
 }
 
+# ---- Fixed weights (contract 45, options.weighting): weighted least squares with weights from the data, for the line, the polynomial and the nonlinear curves. "1/y" and "1/y2" weight a point
+# by 1/Y or 1/Y^2 (every Y above 0), "1/x" and "1/x2" by 1/X or 1/X^2 (every X above 0); the weights are those of the observed values, not refitted. They are scaled to a mean of 1 over the points
+# fitted, so the weighted sum of squares and sigma stay on the scale of Y (the estimates and their standard errors do not depend on the scale). A band of a prediction at a new X has the
+# variance sigma^2 / w(x): w is that of the X asked (1/x, 1/x2) or that of the curve at the X asked (1/y, 1/y2), NA where it is not above 0. The residuals of the checks are the weighted ones, sqrt(w) (y - fit).
+WEIGHTINGS <- c("1/y", "1/y2", "1/x", "1/x2")
+weight_text <- function(kind) switch(kind, "1/y" = "1/y", "1/y2" = "1/y^2", "1/x" = "1/x", "1/x2" = "1/x^2")
+weight_raw <- function(kind, x, y) switch(kind, "1/y" = 1 / y, "1/y2" = 1 / y^2, "1/x" = 1 / x, "1/x2" = 1 / x^2)
+weights_of <- function(kind, x, y) {
+  if (is.null(kind)) return(NULL)
+  basis <- if (kind %in% c("1/y", "1/y2")) y else x
+  if (!all(is.finite(basis) & basis > 0)) return(list(error = sprintf("the weights %s need every %s above 0", weight_text(kind), if (kind %in% c("1/y", "1/y2")) "y" else "x")))
+  raw <- weight_raw(kind, x, y)
+  list(kind = kind, w = raw / mean(raw), scale = mean(raw))
+}
+weights_at <- function(wt, x, fit) {
+  basis <- if (wt$kind %in% c("1/y", "1/y2")) fit else x
+  raw <- weight_raw(wt$kind, x, fit)
+  raw[!(is.finite(basis) & basis > 0)] <- NA_real_
+  raw / wt$scale
+}
+weighted_line <- function(wt) if (is.null(wt)) NULL else sprintf("Weighted least squares, weights %s (every point weighted by its observed value, scaled to a mean of 1): the sums of squares, sigma and the checks are weighted.", weight_text(wt$kind))
+# nls and lm with the weights of the data frame (the column w), when it has one.
+nls_w <- function(formula, data, ...) if (is.null(data$w)) stats::nls(formula, data = data, ...) else stats::nls(formula, data = data, weights = w, ...)
+lm_w <- function(formula, data) if (is.null(data$w)) stats::lm(formula, data = data) else stats::lm(formula, data = data, weights = w)
+
 # `m` the lm fit; `position` of each point in the values sent (from 0); `along` the values that order the residuals (NULL: the order of the points); `same` a key equal for the
 # points with the same predictors (lack of fit); `Z` the predictors as a matrix (Breusch-Pagan); `names` of the coefficients reported; `tm` the map from the coefficients of the
 # fit to those reported (the polynomial), so that the DFBETAS are of the coefficients the user sees.
-lm_diagnostics <- function(m, position, along, same, Z, names, tm = NULL, level = 0.95, with_box_cox = TRUE) {
-  e <- unname(stats::residuals(m))
-  y <- unname(stats::fitted(m)) + e
+lm_diagnostics <- function(m, position, along, same, Z, names, tm = NULL, level = 0.95, with_box_cox = TRUE, w = NULL) {
+  raw <- unname(stats::residuals(m))
+  y <- unname(stats::fitted(m)) + raw
+  e <- if (is.null(w)) raw else sqrt(w) * raw   # the weighted residuals of a weighted fit (contract 45)
   n <- length(e); k <- length(stats::coef(m))
   # No scatter: the residuals are rounding errors, and no test of them means anything.
   tiny <- !(sqrt(sum(e^2) / max(1, m$df.residual)) > 1e-12 * max(abs(y)))
@@ -1966,11 +2015,13 @@ lm_diagnostics <- function(m, position, along, same, Z, names, tm = NULL, level 
   dw <- (function() {
     if (tiny) return(no_scatter)
     if (!has_lmtest) return(list(unavailable = "the lmtest package is not installed on the server"))
-    w <- catching(lmtest::dwtest(m, order.by = if (is.null(along)) NULL else along, alternative = "two.sided"))
-    if (is.null(w$value)) return(list(unavailable = w$error))
-    list(statistic = num(unname(w$value$statistic)), p = num(w$value$p.value), alternative = "two-sided")
+    # dwtest refuses a weighted lm: the same test on the weighted data, sqrt(w) y on sqrt(w) X, whose residuals are the weighted ones.
+    target <- if (is.null(w)) m else { yw <- sqrt(w) * y; Xw <- sqrt(w) * stats::model.matrix(m); stats::lm(yw ~ 0 + Xw) }
+    dwr <- catching(lmtest::dwtest(target, order.by = if (is.null(along)) NULL else along, alternative = "two.sided"))
+    if (is.null(dwr$value)) return(list(unavailable = dwr$error))
+    list(statistic = num(unname(dwr$value$statistic)), p = num(dwr$value$p.value), alternative = "two-sided")
   })()
-  common <- residual_tests(e, y, m$df.residual, same, ord, tiny, no_scatter)
+  common <- residual_tests(e, y, m$df.residual, same, ord, tiny, no_scatter, w)
   lack <- common$lack; runs <- common$runs; normality <- common$normality
   outlier <- (function() {
     if (tiny) return(no_scatter)
@@ -2009,9 +2060,11 @@ lm_diagnostics <- function(m, position, along, same, Z, names, tm = NULL, level 
 # of the tangent plane (Cook 1986; St. Laurent and Cook 1993), so approximations: the studentised residual t = r sqrt((n - k - 1) / (n - k - r^2)) (r the
 # standardised residual), Cook's distance r^2 h / (k (1 - h)), DFFITS t sqrt(h / (1 - h)), and the Bonferroni test of the largest studentised residual. A
 # point is flagged by the rules of influence.measures for these three: leverage above 3k/n, Cook's distance above the median of F(k, n - k), |DFFITS|
-# above 3 sqrt(k / (n - k)). No DFBETAS or covariance ratio. `position` of each point in the values sent (from 0).
-nl_diagnostics <- function(m, x, y, position) {
-  e <- as.numeric(stats::residuals(m)); fit <- as.numeric(stats::fitted(m))
+# above 3 sqrt(k / (n - k)). Since contract 41 also the covariance ratio (s_(i) / s)^(2k) / (1 - h) and the DFBETAS (J'J)^-1 J_i' e_i / (1 - h_i), each scaled by
+# s_(i) sqrt(diag((J'J)^-1)) (s_(i)^2 = s^2 (n - k - r^2) / (n - k - 1), the scatter without the point): the formulas of stats::influence.measures with J for the
+# model matrix; the points are flagged by all five rules (also |DFBETAS| above 1 and |1 - covariance ratio| above 3k/(n - k)). `position` of each point in the values sent (from 0).
+nl_diagnostics <- function(m, x, y, position, w = NULL) {
+  e <- as.numeric(m$m$resid()); fit <- as.numeric(stats::fitted(m))   # the weighted residuals of a weighted fit (contract 45); residuals(m) is not weighted
   n <- length(e); k <- length(stats::coef(m)); df <- n - k
   sigma <- sqrt(sum(e^2) / max(1, df))
   tiny <- !(sigma > 1e-12 * max(abs(y)))
@@ -2025,8 +2078,17 @@ nl_diagnostics <- function(m, x, y, position) {
   ts <- if (df > 1L) rs * sqrt((df - 1) / pmax(df - rs^2, 1e-300)) else rep(NaN, n)
   cooks <- rs^2 * h / (k * (1 - h))
   dffits <- ts * sqrt(h / (1 - h))
+  # The scatter without each point, the covariance ratio and the DFBETAS (contract 41), as influence.measures has them with J for the model matrix.
+  s_i <- if (df > 1L) sigma * sqrt(pmax(df - rs^2, 0) / (df - 1)) else rep(NaN, n)
+  cov_ratio <- (s_i / sigma)^(2 * k) / (1 - h)
+  jtji <- tryCatch(solve(crossprod(J)), error = function(e) matrix(NaN, k, k))
+  dfb <- ((J %*% jtji) * (e / (1 - h))) / outer(s_i, sqrt(diag(jtji)))
+  dfb[!is.finite(dfb)] <- NaN
+  coef_names <- unname(NL_NAMES[names(stats::coef(m))])
   # In the order a linear fit names them.
-  flag <- cbind(DFFITS = !tiny & is.finite(dffits) & df > 0 & abs(dffits) > 3 * sqrt(k / max(1, df)),
+  flag <- cbind(DFBETAS = !tiny & apply(abs(dfb) > 1, 1, function(v) any(v, na.rm = TRUE)),
+                DFFITS = !tiny & is.finite(dffits) & df > 0 & abs(dffits) > 3 * sqrt(k / max(1, df)),
+                "covariance ratio" = !tiny & is.finite(cov_ratio) & df > 0 & abs(1 - cov_ratio) > 3 * k / max(1, df),
                 "Cook's distance" = !tiny & is.finite(cooks) & df > 0 & cooks > stats::qf(0.5, k, max(1, df)),
                 leverage = h > 3 * k / n)
   point_flags <- lapply(seq_len(n), function(i) as.list(colnames(flag)[flag[i, ]]))
@@ -2034,7 +2096,8 @@ nl_diagnostics <- function(m, x, y, position) {
   keep <- if (n <= DIAGNOSTIC_POINTS) seq_len(n) else which(high)
   column <- function(v) lapply(unname(v)[keep], num)
   points <- list(position = as.list(as.integer(position[keep])), fitted = column(fit), residual = column(e), standardized = column(rs),
-                 studentized = column(ts), leverage = column(h), cooks = column(cooks), dffits = column(dffits),
+                 studentized = column(ts), leverage = column(h), cooks = column(cooks), dffits = column(dffits), covRatio = column(cov_ratio),
+                 dfbetas = lapply(seq_len(k), function(j) list(name = coef_names[j], values = column(dfb[, j]))),
                  normalQuantile = column(quantile), flags = point_flags[keep])
   outlier <- (function() {
     if (tiny) return(no_scatter)
@@ -2053,7 +2116,7 @@ nl_diagnostics <- function(m, x, y, position) {
     eo <- e[ord]
     list(statistic = num(sum(diff(eo)^2) / sum(eo^2)), p = num(w$value$p.value), alternative = "two-sided")
   })()
-  common <- residual_tests(e, y, df, x, ord, tiny, no_scatter)
+  common <- residual_tests(e, y, df, x, ord, tiny, no_scatter, w)
   checks <- list(fit = "nls", order = "x", influential = sum(high), allPoints = n <= DIAGNOSTIC_POINTS, points = points,
                  normality = common$normality$result, variance = variance, durbinWatson = dw, runs = common$runs, lackOfFit = common$lack, outlier = outlier)
   checks$scatter <- !tiny
@@ -2065,8 +2128,9 @@ nl_diagnostics <- function(m, x, y, position) {
     "Checks of the fit (residuals):",
     checks_lines(checks, "Breusch-Pagan (Koenker, on the fitted value)", "Durbin-Watson (in the order of x)", "two-sided, on the tangent plane"),
     test_line("Largest studentised residual (tangent plane)", outlier, sprintf("t = %s on %s df at position %s, p = %s, Bonferroni p = %s", shown(outlier$studentized), outlier$df, outlier$position, shown(outlier$p), shown(outlier$bonferroni))),
-    sprintf("Influential points (tangent plane: leverage above 3k/n, Cook's distance above the median of F(k, n - k), |DFFITS| above 3 sqrt(k / (n - k))): %d of %d", sum(high), n),
-    if (any(high)) paste(utils::capture.output(print(data.frame(position = position[high], x = x[high], y = y[high], leverage = round(h[high], 4), cook.d = round(cooks[high], 4), dffit = round(dffits[high], 4)), row.names = FALSE)), collapse = "\n")
+    sprintf("Influential points (tangent plane, the rules of influence.measures: |DFBETAS| above 1, |DFFITS| above 3 sqrt(k / (n - k)), |1 - covariance ratio| above 3k/(n - k), Cook's distance above the median of F(k, n - k), leverage above 3k/n): %d of %d", sum(high), n),
+    if (any(high)) paste(utils::capture.output(print(data.frame(position = position[high], x = x[high], y = y[high], stats::setNames(as.data.frame(round(dfb[high, , drop = FALSE], 4)), paste0("dfb.", names(stats::coef(m)))),
+                                                                 dffit = round(dffits[high], 4), cov.r = round(cov_ratio[high], 4), cook.d = round(cooks[high], 4), hat = round(h[high], 4), check.names = FALSE), row.names = FALSE)), collapse = "\n")
   ), collapse = "\n")
   list(diagnostics = checks, output = output)
 }
@@ -2074,6 +2138,14 @@ nl_diagnostics <- function(m, x, y, position) {
 # ---- Linear regression of y on x (stats::lm), for one series: the coefficients with their t tests and intervals, the analysis of
 # variance table, R squared and the residual standard error, and the fitted line with the confidence and prediction limits on a grid
 # of x that runs over the data and half of its range beyond each end (the graph draws what it needs of it).
+# The prediction limits of an lm fit: predict.lm for an unweighted fit; for a weighted one (contract 45) fit +- t sqrt(se_fit^2 + sigma^2 / w(x)), NA where the weight is not defined.
+weighted_prediction <- function(m, nd, conf, wt, x, level) {
+  if (is.null(wt)) return(suppressWarnings(stats::predict(m, nd, interval = "prediction", level = level)))
+  se <- stats::predict(m, nd, se.fit = TRUE)$se.fit
+  half <- stats::qt(1 - (1 - level) / 2, m$df.residual) * sqrt(se^2 + summary(m)$sigma^2 / weights_at(wt, x, conf[, "fit"]))
+  cbind(fit = conf[, "fit"], lwr = conf[, "fit"] - half, upr = conf[, "fit"] + half)
+}
+
 # A power of Y (contract 40, options.power): log Y at 0, otherwise Y^power; and back from it. Every Y must be above 0.
 POWERS <- c(-2, -1, -0.5, 0, 0.5, 2)
 power_label <- function(power) if (power == 0) "log(y)" else sprintf("y^%s", format(power))
@@ -2097,7 +2169,7 @@ curve_back <- function(curve, power) {
     predLower = back(if (swap) curve$predUpper else curve$predLower), predUpper = back(if (swap) curve$predLower else curve$predUpper)))
 }
 
-lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, with_box_cox = TRUE) {
+lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, with_box_cox = TRUE, weighting = NULL) {
   if (power != 1) {
     if (!all(y > 0)) return(list(id = id, n = length(x), unavailable = "a power of Y needs every Y above 0", unavailableCode = "nonpositive_y"))
     out <- lm_series(id, x, power_of(y, power), level, origin, degree, with_box_cox = FALSE)
@@ -2105,7 +2177,7 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, w
     if (!is.null(out$output)) out$output <- paste(sprintf("Fitted to %s in place of y (every y above 0); the curve and its bands are taken back to the scale of y.", power_label(power)), out$output, sep = "\n\n")
     return(out)
   }
-  if (degree > 1L) return(lm_poly(id, x, y, level, degree, origin, with_box_cox))
+  if (degree > 1L) return(lm_poly(id, x, y, level, degree, origin, with_box_cox, weighting))
   n <- length(x)
   base <- list(id = id, n = n)
   if (origin) {
@@ -2116,7 +2188,10 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, w
     if (all(x == x[1])) return(c(base, list(unavailable = "every x value is the same", unavailableCode = "constant_x")))
   }
   data <- data.frame(x = x, y = y)
-  fit <- catching(if (origin) lm(y ~ 0 + x, data = data) else lm(y ~ x, data = data))
+  wt <- weights_of(weighting, x, y)
+  if (!is.null(wt$error)) return(c(base, list(unavailable = wt$error, unavailableCode = "nonpositive_weight")))
+  if (!is.null(wt)) data$w <- wt$w
+  fit <- catching(if (origin) lm_w(y ~ 0 + x, data) else lm_w(y ~ x, data))
   if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
   m <- fit$value
   s <- summary(m)
@@ -2133,9 +2208,9 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, w
   grid <- seq(from - span / 2, to + span / 2, length.out = LM_GRID)
   nd <- data.frame(x = grid)
   conf <- stats::predict(m, nd, interval = "confidence", level = level)
-  pred <- suppressWarnings(stats::predict(m, nd, interval = "prediction", level = level))
+  pred <- weighted_prediction(m, nd, conf, wt, grid, level)
   column <- function(v) lapply(unname(v), num)
-  checks <- lm_diagnostics(m, seq_along(x) - 1L, x, x, cbind(x = x), if (origin) "Slope" else c("Intercept", "Slope"), level = level, with_box_cox = with_box_cox && !origin)
+  checks <- lm_diagnostics(m, seq_along(x) - 1L, x, x, cbind(x = x), if (origin) "Slope" else c("Intercept", "Slope"), level = level, with_box_cox = with_box_cox && !origin && is.null(wt), w = wt$w)
   out <- list(
     df = as.integer(m$df.residual),
     coefficients = if (origin) list(coefficient(1L, "Slope")) else list(coefficient(1L, "Intercept"), coefficient(2L, "Slope")),
@@ -2145,7 +2220,7 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, w
                  predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(from), to = num(to)),
     diagnostics = checks$diagnostics,
     warnings = fit$warnings,
-    output = paste(c(paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n"), checks$output), collapse = "\n\n")
+    output = paste(c(weighted_line(wt), paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n"), checks$output), collapse = "\n\n")
   )
   c(base, out)
 }
@@ -2155,7 +2230,7 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, w
 # so the covariance of beta is T V T'. R squared, sigma and the analysis of variance do not change with the centring.
 # Through the origin (contract 40) x is scaled but not centred, z = x / sqrt(mean(x^2)), so that the curve still passes through 0: lm(y ~ 0 + poly(z, degree, raw = TRUE)),
 # the coefficients x, x^2, ... with no intercept, n - degree residual df, R squared about 0, and the curve drawn from the range of the data together with 0.
-lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE) {
+lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE, weighting = NULL) {
   n <- length(x)
   base <- list(id = id, n = n)
   k <- degree + if (origin) 0L else 1L
@@ -2165,7 +2240,10 @@ lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE
   c0 <- if (origin) 0 else mean(x)
   s0 <- if (origin) sqrt(mean(x^2)) else stats::sd(x)
   data <- data.frame(y = y, z = (x - c0) / s0)
-  fit <- catching(if (origin) stats::lm(y ~ 0 + stats::poly(z, degree, raw = TRUE), data = data) else stats::lm(y ~ stats::poly(z, degree, raw = TRUE), data = data))
+  wt <- weights_of(weighting, x, y)
+  if (!is.null(wt$error)) return(c(base, list(unavailable = wt$error, unavailableCode = "nonpositive_weight")))
+  if (!is.null(wt)) data$w <- wt$w
+  fit <- catching(if (origin) lm_w(y ~ 0 + stats::poly(z, degree, raw = TRUE), data) else lm_w(y ~ stats::poly(z, degree, raw = TRUE), data))
   if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
   m <- fit$value
   g <- stats::coef(m)
@@ -2194,12 +2272,13 @@ lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE
   grid <- seq(from - span / 2, to + span / 2, length.out = LM_GRID)
   nd <- data.frame(z = (grid - c0) / s0)
   conf <- stats::predict(m, nd, interval = "confidence", level = level)
-  pred <- suppressWarnings(stats::predict(m, nd, interval = "prediction", level = level))
+  pred <- weighted_prediction(m, nd, conf, wt, grid, level)
   column <- function(v) lapply(unname(v), num)
   table <- cbind(Estimate = beta, `Std. Error` = se, `t value` = tval, `Pr(>|t|)` = p)
   rownames(table) <- if (origin) names else c("(Intercept)", names[-1])
   f <- s$fstatistic
   output <- paste(c(
+    weighted_line(wt),
     if (origin) sprintf("Polynomial of degree %d in x through the origin, fitted as lm(y ~ 0 + poly(z, %d, raw = TRUE)) with z = x / %s (x scaled by the root of its mean square, not centred); the coefficients are those of the powers of x; R squared is about 0.",
             degree, degree, format(s0, digits = 15))
     else sprintf("Polynomial of degree %d in x, fitted as lm(y ~ poly(z, %d, raw = TRUE)) with z = (x - %s) / %s (x centred on its mean and scaled by its SD); the coefficients are those of the powers of x.",
@@ -2209,7 +2288,7 @@ lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE
             format(s$sigma, digits = 6), df, format(s$r.squared, digits = 6), format(s$adj.r.squared, digits = 6), format(f[1], digits = 6), as.integer(f[2]), as.integer(f[3]),
             format.pval(stats::pf(f[1], f[2], f[3], lower.tail = FALSE))),
     paste(utils::capture.output(print(av)), collapse = "\n")), collapse = "\n\n")
-  checks <- lm_diagnostics(m, seq_along(x) - 1L, x, x, if (origin) stats::model.matrix(m) else stats::model.matrix(m)[, -1L, drop = FALSE], names, tm, level = level, with_box_cox = with_box_cox && !origin)
+  checks <- lm_diagnostics(m, seq_along(x) - 1L, x, x, if (origin) stats::model.matrix(m) else stats::model.matrix(m)[, -1L, drop = FALSE], names, tm, level = level, with_box_cox = with_box_cox && !origin && is.null(wt), w = wt$w)
   output <- paste(c(output, checks$output), collapse = "\n\n")
   c(base, list(
     df = df,
@@ -2224,11 +2303,99 @@ lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE
   ))
 }
 
+# ---- Two models of the same data compared (contract 41; plan items 2.3 and 3.1). Each model is a least-squares fit of the same n points (the same Y, or the same power
+# of Y): `label`, `p` parameters fitted, `df` residual degrees of freedom, `rss` the residual sum of squares. The information criteria are those of stats::logLik for lm and nls
+# (normal errors, sigma estimated by maximum likelihood, so K = p + 1 parameters): logLik = -n/2 (log(2 pi) + log(rss/n) + 1), AIC = -2 logLik + 2K,
+# AICc = AIC + 2K(K + 1)/(n - K - 1) (Hurvich and Tsai 1989), BIC = -2 logLik + K log n. The Akaike weights are from AICc (from AIC when n - K - 1 is not above 0 for a model):
+# w = exp(-delta/2) / sum exp(-delta/2), delta the difference from the smaller criterion; the evidence ratio is the weight of the better model over the other.
+# When one model is a special case of the other (`simpler`, 1 or 2: which model is nested) the extra sum-of-squares F test, F = ((rss_s - rss_c) / (df_s - df_c)) / (rss_c / df_c),
+# decides at 5%: the larger model is preferred when P is at or below 0.05. Otherwise the smaller AICc decides (a tie: the first model).
+COMPARE_ALPHA <- 0.05
+info_criteria <- function(n, p, rss) {
+  ll <- -n / 2 * (log(2 * pi) + log(rss / n) + 1)
+  K <- p + 1
+  aic <- -2 * ll + 2 * K
+  list(logLik = ll, aic = aic, aicc = if (n - K - 1 > 0) aic + 2 * K * (K + 1) / (n - K - 1) else NA_real_, bic = -2 * ll + K * log(n))
+}
+
+model_comparison <- function(models, simpler, n, scale) {
+  if (!all(vapply(models, function(m) is.numeric(m$rss) && is.finite(m$rss), logical(1)))) return(list(result = list(unavailable = "a model has no residual sum of squares"), output = NULL))
+  # A model through every point: its log-likelihood is infinite, and no criterion can compare it.
+  if (any(vapply(models, function(m) !(sqrt(m$rss / max(1, m$df)) > 1e-12 * scale), logical(1))))
+    return(list(result = list(unavailable = "a model goes through every point (no scatter), so the criteria cannot compare the models"), output = NULL))
+  ic <- lapply(models, function(m) info_criteria(n, m$p, m$rss))
+  criterion <- if (all(vapply(ic, function(i) is.finite(i$aicc), logical(1)))) "AICc" else "AIC"
+  score <- vapply(ic, function(i) if (criterion == "AICc") i$aicc else i$aic, numeric(1))
+  rel <- exp(-(score - min(score)) / 2)
+  w <- rel / sum(rel)
+  best <- if (score[2] < score[1]) 2L else 1L
+  ftest <- NULL
+  if (!is.null(simpler)) {
+    s <- models[[simpler]]; cx <- models[[3L - simpler]]
+    d1 <- s$df - cx$df; d2 <- cx$df
+    ftest <- if (!(d1 > 0) || !(d2 > 0)) list(unavailable = "no degrees of freedom to test with")
+      else if (cx$rss > s$rss * (1 + 1e-9) + 1e-300) list(unavailable = sprintf("%s fits worse than %s, which is a special case of it, so its fit did not reach its least sum of squares", cx$label, s$label))
+      else {
+        f <- (max(0, s$rss - cx$rss) / d1) / (cx$rss / d2)
+        list(df1 = as.integer(d1), df2 = as.integer(d2), statistic = num(f), p = num(stats::pf(f, d1, d2, lower.tail = FALSE)))
+      }
+  }
+  by_f <- !is.null(ftest) && is.null(ftest$unavailable)
+  preferred <- if (by_f) (if (ftest$p <= COMPARE_ALPHA) 3L - simpler else simpler) else best
+  result <- list(
+    models = lapply(seq_along(models), function(i) list(label = models[[i]]$label, parameters = as.integer(models[[i]]$p), df = as.integer(models[[i]]$df), sumSq = num(models[[i]]$rss),
+                                                         logLik = num(ic[[i]]$logLik), aic = num(ic[[i]]$aic), aicc = num(ic[[i]]$aicc, "n - K - 1 is not above 0"), bic = num(ic[[i]]$bic), weight = num(w[i]))),
+    criterion = criterion, evidenceRatio = num(w[best] / w[3L - best]), better = best - 1L,
+    preferred = preferred - 1L, by = if (by_f) "F test" else criterion, alpha = COMPARE_ALPHA)
+  if (!is.null(simpler)) { result$simpler <- simpler - 1L; result$fTest <- ftest }
+  table <- data.frame(model = vapply(models, function(m) m$label, character(1)), parameters = vapply(models, function(m) m$p, numeric(1)), df = vapply(models, function(m) m$df, numeric(1)),
+                      SS = vapply(models, function(m) m$rss, numeric(1)), AIC = vapply(ic, function(i) i$aic, numeric(1)), AICc = vapply(ic, function(i) i$aicc, numeric(1)),
+                      BIC = vapply(ic, function(i) i$bic, numeric(1)), weight = w)
+  output <- paste(c(
+    sprintf("Comparison of models (n = %d; K = parameters + 1, sigma counted; Akaike weights from %s):", n, criterion),
+    paste(utils::capture.output(print(format(table, digits = 7), row.names = FALSE)), collapse = "\n"),
+    if (!is.null(ftest)) test_line(sprintf("Extra sum-of-squares F test (%s within %s)", models[[simpler]]$label, models[[3L - simpler]]$label), ftest,
+                                   sprintf("F = %s on %s and %s df, p = %s", shown(ftest$statistic), ftest$df1, ftest$df2, shown(ftest$p))),
+    sprintf("Preferred: %s (%s); evidence ratio by %s %s", models[[preferred]]$label, if (by_f) sprintf("F test at %s", format(COMPARE_ALPHA)) else paste("smaller", criterion), criterion, format(w[best] / w[3L - best], digits = 6))
+  ), collapse = "\n")
+  list(result = result, output = output)
+}
+
+# The label of a linear model in words.
+lm_label <- function(origin, degree) paste0(if (degree == 1L) "a straight line" else sprintf("a polynomial of degree %d", degree), if (origin) " through the origin" else "")
+# A fitted linear result as a model of the comparison.
+lm_model_of <- function(g, label) list(label = label, p = length(g$coefficients), df = g$df, rss = suppressWarnings(as.numeric(g$anova[[length(g$anova)]]$sumSq)))
+
+# The linear model of the request compared with the one of options.compareWith, on the same points and the same power of Y. One is a special case of the other
+# when its degree is not higher and it goes through the origin whenever the other does.
+lm_compared <- function(g, x, y, r) {
+  cw <- r$compare
+  main_label <- lm_label(r$origin, r$degree); other_label <- lm_label(cw$origin, cw$degree)
+  o <- lm_series(g$id, x, y, r$level, cw$origin, cw$degree, r$power, with_box_cox = FALSE, weighting = r$weighting)
+  if (!is.null(o$unavailable)) return(list(result = list(unavailable = sprintf("%s could not be fitted (%s)", other_label, o$unavailable)), output = NULL))
+  within <- function(a_origin, a_degree, b_origin, b_degree) a_degree <= b_degree && (a_origin || !b_origin)
+  simpler <- if (within(r$origin, r$degree, cw$origin, cw$degree)) 1L else if (within(cw$origin, cw$degree, r$origin, r$degree)) 2L else NULL
+  model_comparison(list(lm_model_of(g, main_label), lm_model_of(o, other_label)), simpler, g$n, max(abs(power_of(y, r$power))))
+}
+
+with_comparison <- function(g, cmp) {
+  g$modelComparison <- cmp$result
+  if (!is.null(cmp$output)) g$output <- paste(g$output, cmp$output, sep = "\n\n")
+  else g$output <- paste(g$output, sprintf("Comparison of models: not made (%s).", cmp$result$unavailable), sep = "\n\n")
+  g
+}
+
 run_lm <- function(r, started) {
-  results <- lapply(r$ids, function(id) lm_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$origin, r$degree, r$power))
+  results <- lapply(r$ids, function(id) {
+    p <- r$pairs[[id]]
+    g <- lm_series(id, p$x, p$y, r$level, r$origin, r$degree, r$power, weighting = r$weighting)
+    if (!is.null(r$compare) && is.null(g$unavailable)) g <- with_comparison(g, lm_compared(g, p$x, p$y, r))
+    g
+  })
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
   reply(status_of(done), "lm",
-        c(list(level = r$level), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree), if (r$power != 1) list(power = r$power)),
+        c(list(level = r$level), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree), if (r$power != 1) list(power = r$power), if (!is.null(r$weighting)) list(weighting = r$weighting),
+          if (!is.null(r$compare)) list(compareWith = list(origin = r$compare$origin, degree = r$compare$degree))),
         results, started)
 }
 
@@ -2290,20 +2457,48 @@ nl_control <- function(y, warn_only = FALSE) {
   stats::nls.control(maxiter = 500, warnOnly = warn_only, scaleOffset = if (is.finite(offset)) offset else 0)
 }
 
-nl_fit <- function(rhs, data, start) {
+# `first`: a start tried before the others (the estimates of a curve this one contains, contract 41). The exponential decay is also tried, last, from the line of log y
+# (Plateau 0), the start of a curve that rises ever faster (K below 0).
+# `bounds` (contract 42): list(lower, upper), named numerics over the parameters, when the user bounded any: every try is then by the port algorithm inside them.
+nl_fit <- function(rhs, data, start, first = NULL, bounds = NULL) {
   formula <- stats::as.formula(paste("y ~", rhs))
-  variants <- list(start)
+  variants <- c(if (!is.null(first)) list(first), list(start))
   if (!is.null(start$hill)) variants <- c(variants, list(modifyList(start, list(hill = start$hill * 3)), modifyList(start, list(hill = start$hill / 3)), modifyList(start, list(hill = -start$hill))))
   if (!is.null(start$k)) variants <- c(variants, list(modifyList(start, list(k = start$k / 5)), modifyList(start, list(k = start$k * 5))))
+  if (all(c("y0", "plateau", "k") %in% names(start)) && sum(data$y > 0) >= 2L) {
+    ok <- data$y > 0
+    cf <- stats::coef(stats::lm(log(data$y[ok]) ~ data$x[ok]))
+    if (all(is.finite(cf))) variants <- c(variants, list(list(y0 = exp(cf[[1]]), plateau = 0, k = -cf[[2]])))
+  }
   warn <- character(); last <- "the fit did not converge"
   for (v in variants) {
-    r <- catching(stats::nls(formula, data = data, start = v, control = nl_control(data$y)))
+    if (!is.null(bounds)) {
+      for (q in names(v)) v[[q]] <- min(max(v[[q]], bounds$lower[[q]]), bounds$upper[[q]])
+      r <- catching(nls_w(formula, data, start = v, algorithm = "port", lower = bounds$lower[names(v)], upper = bounds$upper[names(v)], control = nl_control(data$y)))
+      if (!is.null(r$value)) return(list(fit = r$value, warnings = r$warnings))
+      last <- r$error
+      next
+    }
+    r <- catching(nls_w(formula, data, start = v, control = nl_control(data$y)))
     if (!is.null(r$value)) return(list(fit = r$value, warnings = r$warnings))
     last <- r$error
     lower <- vapply(names(v), function(n) if (n %in% c("ec50", "kd")) 1e-300 else -Inf, numeric(1))
-    r <- catching(stats::nls(formula, data = data, start = v, algorithm = "port", lower = lower, control = nl_control(data$y)))
+    r <- catching(nls_w(formula, data, start = v, algorithm = "port", lower = lower, control = nl_control(data$y)))
     if (!is.null(r$value)) return(list(fit = r$value, warnings = c(r$warnings, "the port algorithm with bounds was needed")))
     last <- r$error
+  }
+  # Last resort (contract 44): data given to few digits cannot meet nls's convergence tolerance (1e-5) at the minimum, and the iteration stops there with "step factor reduced below
+  # minFactor" (NIST Lanczos2 and Lanczos3 from start 2). The last iterate of warnOnly is taken when its convergence criterion is within 100 times the tolerance, and the reply says so.
+  if (is.null(bounds)) {
+    for (v in variants) {
+      r <- catching(nls_w(formula, data, start = v, control = nl_control(data$y, warn_only = TRUE)))
+      m <- r$value
+      if (is.null(m) || isTRUE(m$convInfo$isConv)) next
+      tol <- m$convInfo$finTol
+      if (is.finite(tol) && tol <= 1e-3 && all(is.finite(stats::coef(m))) && is.finite(tryCatch(sum(stats::vcov(m)), error = function(e) NA_real_))) {
+        return(list(fit = m, warnings = c(r$warnings, sprintf("the iteration stopped before meeting the convergence tolerance of nls (1e-5): its criterion is %s, so the estimates are at the minimum to about that accuracy", format(tol, digits = 2)))))
+      }
+    }
   }
   list(fit = NULL, error = last)
 }
@@ -2320,7 +2515,56 @@ nl_delta <- function(g, est, vc, df, level) {
   list(value = value, se = se, lo = value - tq * se, hi = value + tq * se)
 }
 
-nl_series <- function(id, x, y, level, model, xscale, ecx) {
+# Fixed and bounded parameters (contract 42). `constraints` is a named list of list(fixed), or list(lower, upper), by the key of the parameter; the keys the curve has are used, the others
+# ignored. Returns the parameters fixed (key -> value), the free ones, `given` (the bounds the user gave, by key) and `bounds` (lower and upper over the free parameters, or NULL when none is
+# given): ec50 and kd, which must be above 0, get a lower bound of 1e-300 when any bound is in use (as the fallback of nl_fit does).
+nl_constraints <- function(constraints, params) {
+  cs <- constraints[intersect(names(constraints), params)]
+  fixed <- list()
+  for (q in names(cs)) if (!is.null(cs[[q]]$fixed)) fixed[[q]] <- cs[[q]]$fixed
+  free <- setdiff(params, names(fixed))
+  lower <- stats::setNames(rep(-Inf, length(free)), free); upper <- stats::setNames(rep(Inf, length(free)), free)
+  given <- list()
+  for (q in intersect(names(cs), free)) {
+    g <- cs[[q]][c("lower", "upper")]; g <- g[!vapply(g, is.null, logical(1))]
+    if (length(g) == 0L) next
+    given[[q]] <- g
+    if (!is.null(g$lower)) lower[[q]] <- g$lower
+    if (!is.null(g$upper)) upper[[q]] <- g$upper
+  }
+  if (length(given) > 0L) for (q in intersect(c("ec50", "kd"), free)) lower[[q]] <- max(lower[[q]], 1e-300)
+  list(fixed = fixed, free = free, given = given, bounds = if (length(given) > 0L) list(lower = lower, upper = upper) else NULL)
+}
+# A parameter fixed at a value is written into the formula, in brackets.
+nl_fix_rhs <- function(rhs, fixed) {
+  for (q in names(fixed)) rhs <- gsub(sprintf("\\b%s\\b", q), sprintf("(%s)", format(fixed[[q]], digits = 17)), rhs)
+  rhs
+}
+
+# The profile-likelihood intervals (contract 43): stats::confint of the nls fit (profile.nls), at `level`. An end the profile did not reach is NA: it is the bound of a bounded
+# parameter when the fit was bounded there (`cut`), otherwise it has no limit in the range profiled.
+nl_profile <- function(m, level, cs, xscale) {
+  got <- catching(suppressMessages(stats::confint(m, level = level)))
+  ci <- got$value
+  if (!is.null(got$error) || !is.matrix(ci)) return(list(method = "profile", unavailable = paste0("the profile could not be made (", if (is.null(got$error)) "no result" else got$error, ")")))
+  est <- stats::coef(m)
+  rows <- lapply(names(est), function(q) {
+    lo <- unname(ci[q, 1]); hi <- unname(ci[q, 2]); cut <- character()
+    b <- cs$given[[q]]
+    if (is.na(lo) && !is.null(b$lower)) { lo <- b$lower; cut <- c(cut, "lower") }
+    if (is.na(hi) && !is.null(b$upper)) { hi <- b$upper; cut <- c(cut, "upper") }
+    c(list(name = unname(NL_NAMES[q]), key = q, interval = list(num(lo, "the profile did not reach this limit"), num(hi, "the profile did not reach this limit"))),
+      if (length(cut) > 0L) list(cut = as.list(cut)))
+  })
+  out <- list(method = "profile", coefficients = rows, warnings = as.list(got$warnings))
+  if (xscale == "log10" && "logec50" %in% names(est)) {
+    lo <- unname(ci["logec50", 1]); hi <- unname(ci["logec50", 2])
+    out$ec50 <- list(value = num(10^est[["logec50"]]), interval = list(num(10^lo, "the profile did not reach this limit"), num(10^hi, "the profile did not reach this limit")))
+  }
+  out
+}
+
+nl_series <- function(id, x, y, level, model, xscale, ecx, first = NULL, constraints = NULL, profile = FALSE, weighting = NULL) {
   base <- list(id = id, n = length(x))
   fail <- function(reason, code) c(base, list(unavailable = reason, unavailableCode = code))
   dropped <- 0L
@@ -2329,16 +2573,21 @@ nl_series <- function(id, x, y, level, model, xscale, ecx) {
   if (model %in% c("hyperbola") ) { keep <- x >= 0; dropped <- dropped + sum(!keep); x <- x[keep]; y <- y[keep]; position <- position[keep] }
   base$n <- length(x); base$dropped <- dropped
   params <- nl_params(model, xscale)
-  if (length(x) <= length(params)) return(fail(sprintf("the curve has %d parameters and needs more than that many points (%d)", length(params), length(x)), "too_few_points"))
+  cs <- nl_constraints(constraints, params)
+  if (length(x) <= length(cs$free)) return(fail(sprintf("the curve has %d %sparameters and needs more than that many points (%d)", length(cs$free), if (length(cs$fixed) > 0L) "free " else "", length(x)), "too_few_points"))
   if (all(x == x[1])) return(fail("every x value is the same", "constant_x"))
   if (all(y == y[1])) return(fail("every y value is the same", "constant_y"))
   start <- nl_start(model, xscale, x, y)
+  if (!is.null(start)) start <- start[names(start) %in% cs$free]
   if (is.null(start)) return(fail("an exponential growth curve needs at least 2 values of y above 0 to start from", "error"))
   up <- length(x) > 1L && suppressWarnings(stats::cor(if (xscale == "log10") x else log(pmax(x, 1e-300)), y)) >= 0
   fixed_hill <- if (model == "dr3") (if (isTRUE(up)) 1 else -1) else NULL
-  rhs <- nl_rhs(model, xscale, fixed_hill)
+  rhs <- nl_fix_rhs(nl_rhs(model, xscale, fixed_hill), cs$fixed)
   data <- data.frame(x = x, y = y)
-  ft <- nl_fit(rhs, data, start)
+  wt <- weights_of(weighting, x, y)
+  if (!is.null(wt$error)) return(fail(wt$error, "nonpositive_weight"))
+  if (!is.null(wt)) data$w <- wt$w
+  ft <- nl_fit(rhs, data, start, first, cs$bounds)
   if (is.null(ft$fit)) return(c(base, list(unavailable = paste0("the fit did not converge (", ft$error, ")"), unavailableCode = "no_convergence")))
   m <- ft$fit
   s <- summary(m)
@@ -2348,27 +2597,41 @@ nl_series <- function(id, x, y, level, model, xscale, ecx) {
   est <- stats::coef(m); vc <- stats::vcov(m)
   coefficients <- lapply(seq_along(est), function(i) list(name = unname(NL_NAMES[names(est)[i]]), key = names(est)[i], estimate = num(est[[i]]), se = num(co[i, 2]), statistic = num(co[i, 3]), p = num(co[i, 4]),
                                                             interval = interval(c(est[[i]] - tq * co[i, 2], est[[i]] + tq * co[i, 2]))))
-  ssr <- sum(stats::resid(m)^2); sst <- sum((y - mean(y))^2)
-  # The quantities derived from the coefficients.
+  # The weighted residuals of a weighted fit (residuals(m) is not weighted); the total sum of squares about the weighted mean.
+  ssr <- sum(as.numeric(m$m$resid())^2)
+  sst <- if (is.null(wt)) sum((y - mean(y))^2) else sum(wt$w * (y - sum(wt$w * y) / sum(wt$w))^2)
+  # Which bounds the fit reached: its standard errors then assume the parameter was free.
+  bounds <- list(); warnings <- ft$warnings
+  for (q in names(cs$given)) {
+    g <- cs$given[[q]]; at <- NULL
+    if (!is.null(g$lower) && abs(est[[q]] - g$lower) <= 1e-6 * max(1, abs(g$lower))) at <- "lower"
+    if (!is.null(g$upper) && abs(est[[q]] - g$upper) <= 1e-6 * max(1, abs(g$upper))) at <- "upper"
+    bounds[[length(bounds) + 1L]] <- c(list(name = unname(NL_NAMES[q]), key = q), if (!is.null(g$lower)) list(lower = num(g$lower)), if (!is.null(g$upper)) list(upper = num(g$upper)), if (!is.null(at)) list(reached = at))
+    if (!is.null(at)) warnings <- c(warnings, sprintf("%s reached its %s bound (%s): its standard error and interval assume it was free, so they are approximate", unname(NL_NAMES[q]), at, format(g[[at]], digits = 10)))
+  }
+  # The quantities derived from the coefficients: the free parameters with the fixed ones (pall) in one list.
   derived <- list()
+  pall <- function(p) c(as.list(p), cs$fixed)
+  names_all <- c(names(est), names(cs$fixed))
   add <- function(name, d, how) derived[[length(derived) + 1L]] <<- list(name = name, value = num(d$value), interval = interval(c(d$lo, d$hi)), method = how)
   idx <- function(n) match(n, names(est))
   if (xscale == "log10" && "logec50" %in% names(est)) {
     i <- idx("logec50"); ci <- c(est[[i]] - tq * co[i, 2], est[[i]] + tq * co[i, 2])
     add("EC50", list(value = 10^est[[i]], lo = 10^ci[1], hi = 10^ci[2]), "10 to the power of LogEC50 and of the ends of its interval")
   }
-  if (all(c("top", "bottom") %in% names(est))) add("Span (Top - Bottom)", nl_delta(function(p) p[["top"]] - p[["bottom"]], est, vc, df, level), "delta method")
-  if (!is.null(ecx) && model %in% c("dr4", "dr3")) {
+  if (all(c("top", "bottom") %in% names_all) && any(c("top", "bottom") %in% names(est))) add("Span (Top - Bottom)", nl_delta(function(p) { a <- pall(p); a[["top"]] - a[["bottom"]] }, est, vc, df, level), "delta method")
+  if (!is.null(ecx) && model %in% c("dr4", "dr3") && any(c("hill", "ec50", "logec50") %in% names(est))) {
     h <- if (is.null(fixed_hill)) NULL else fixed_hill
     logf <- function(p) {
-      hh <- if (is.null(h)) p[["hill"]] else h
+      a <- pall(p)
+      hh <- if (is.null(h)) a[["hill"]] else h
       lg <- log10(ecx / (100 - ecx)) / hh
-      if (xscale == "log10") p[["logec50"]] + lg else log10(p[["ec50"]]) + lg
+      if (xscale == "log10") a[["logec50"]] + lg else log10(a[["ec50"]]) + lg
     }
     d <- nl_delta(logf, est, vc, df, level)
     add(sprintf("EC%s", format(ecx)), list(value = 10^d$value, lo = 10^d$lo, hi = 10^d$hi), "delta method on the log scale, then 10 to the power")
   }
-  if (model %in% c("expDecay", "expGrowth")) {
+  if (model %in% c("expDecay", "expGrowth") && "k" %in% names(est)) {
     i <- idx("k"); lo <- est[[i]] - tq * co[i, 2]; hi <- est[[i]] + tq * co[i, 2]
     nm <- if (model == "expDecay") "Half-life (ln 2 / K)" else "Doubling time (ln 2 / K)"
     if (est[[i]] > 0 && lo > 0) add(nm, list(value = log(2) / est[[i]], lo = log(2) / hi, hi = log(2) / lo), "ln 2 divided by K and by the ends of its interval")
@@ -2383,32 +2646,38 @@ nl_series <- function(id, x, y, level, model, xscale, ecx) {
   se_fit <- vapply(seq_along(grid), function(j) { r <- nl_delta(function(p) curve_at(p, grid[[j]]), est, vc, df, level); r$se }, numeric(1))
   sigma <- s$sigma
   column <- function(v) lapply(unname(v), num)
-  checked <- nl_diagnostics(m, x, y, position)
+  checked <- nl_diagnostics(m, x, y, position, wt$w)
+  pvar <- if (is.null(wt)) sigma^2 else sigma^2 / weights_at(wt, grid, fit_v)   # the variance of a new observation: sigma^2, or sigma^2 / w(x) of a weighted fit
   c(base, list(
     df = as.integer(df), model = model, formula = paste("y ~", rhs),
-    fixed = if (is.null(fixed_hill)) list() else list(list(name = "HillSlope", value = num(fixed_hill), reason = "fixed by the three-parameter curve, with the sign of the trend of the data")),
+    fixed = c(if (is.null(fixed_hill)) list() else list(list(name = "HillSlope", value = num(fixed_hill), reason = "fixed by the three-parameter curve, with the sign of the trend of the data")),
+              lapply(names(cs$fixed), function(q) list(name = unname(NL_NAMES[q]), key = q, value = num(cs$fixed[[q]]), reason = "fixed in the Options", byUser = TRUE))),
     coefficients = coefficients, derived = derived,
     sumSq = num(ssr), rSquared = num(1 - ssr / sst), adjustedRSquared = num(1 - (ssr / df) / (sst / (length(x) - 1L))), sigma = num(sigma),
     curve = list(x = column(grid), fit = column(fit_v), confLower = column(fit_v - tq * se_fit), confUpper = column(fit_v + tq * se_fit),
-                 predLower = column(fit_v - tq * sqrt(se_fit^2 + sigma^2)), predUpper = column(fit_v + tq * sqrt(se_fit^2 + sigma^2)), from = num(min(x)), to = num(max(x))),
-    warnings = ft$warnings,
+                 predLower = column(fit_v - tq * sqrt(se_fit^2 + pvar)), predUpper = column(fit_v + tq * sqrt(se_fit^2 + pvar)), from = num(min(x)), to = num(max(x))),
+    warnings = warnings,
     diagnostics = checked$diagnostics,
-    output = paste(c(paste(utils::capture.output(print(s)), collapse = "\n"), checked$output), collapse = "\n\n"),
-    .fit = list(x = x, y = y, ssr = ssr, df = df, est = est, rhs = rhs, start = as.list(est), hill = fixed_hill)
-  ))
+    output = paste(c(weighted_line(wt), if (length(cs$fixed) > 0L) paste("Fixed:", paste(sprintf("%s = %s", names(cs$fixed), format(unlist(cs$fixed), digits = 10)), collapse = ", ")),
+                     paste(utils::capture.output(print(s)), collapse = "\n"), checked$output), collapse = "\n\n"),
+    .fit = list(x = x, y = y, ssr = ssr, df = df, est = est, rhs = rhs, start = as.list(est), hill = fixed_hill, position = position, free = cs$free, fixed = cs$fixed, bounds = cs$bounds, w = wt$w, weighting = weighting)
+  ), if (length(bounds) > 0L) list(bounds = bounds), if (isTRUE(profile)) list(profile = nl_profile(m, level, cs, xscale)))
 }
 
 # The extra sum-of-squares F test: the series fitted with a parameter shared (the others separate) against each on its own; and with every parameter shared.
 nl_compare <- function(done, model, xscale) {
   k <- length(done)
-  params <- nl_params(model, xscale)
+  params <- done[[1]]$.fit$free   # the parameters not fixed by the user (contract 42)
+  fixed <- done[[1]]$.fit$fixed
+  bnd <- done[[1]]$.fit$bounds
   hill_fixed <- model == "dr3"
   # The three-parameter curve fixes the Hill slope of each series at 1 or -1 by that series' own trend: the shared fits keep each series' sign
   # (the column hillsign of the data), not the sign of the first series, which would turn a falling curve into a rising one.
-  rhs0 <- if (hill_fixed) gsub("\\bhill\\b", "hillsign", nl_rhs(model, xscale)) else done[[1]]$.fit$rhs
+  rhs0 <- if (hill_fixed) nl_fix_rhs(gsub("\\bhill\\b", "hillsign", nl_rhs(model, xscale)), fixed) else done[[1]]$.fit$rhs
   d <- do.call(rbind, lapply(seq_len(k), function(i) data.frame(x = done[[i]]$.fit$x, y = done[[i]]$.fit$y, g = i,
     hillsign = if (hill_fixed) done[[i]]$.fit$hill else 1)))
   d$g <- as.integer(d$g)
+  if (!is.null(done[[1]]$.fit$w)) d$w <- unlist(lapply(done, function(g) g$.fit$w))   # the weights of the separate fits (contract 45)
   est <- lapply(done, function(g) as.list(g$.fit$est))
   ss_sep <- sum(vapply(done, function(g) g$.fit$ssr, numeric(1))); df_sep <- sum(vapply(done, function(g) as.numeric(g$.fit$df), numeric(1)))
   shared_fit <- function(share) {
@@ -2418,9 +2687,12 @@ nl_compare <- function(done, model, xscale) {
       vals <- vapply(est, function(e) e[[p]], numeric(1))
       if (p %in% share) start[[p]] <- mean(vals) else { text <- gsub(sprintf("\\b%s\\b", p), sprintf("%s[g]", p), text); start[[p]] <- vals }
     }
-    r <- catching(stats::nls(stats::as.formula(paste("y ~", text)), data = d, start = start, control = nl_control(d$y, warn_only = FALSE)))
+    # With bounds the shared fits keep them (port), one value of the bound for each value of the parameter.
+    spread <- function(b) unlist(lapply(names(start), function(q) rep(b[[q]], length(start[[q]]))))
+    r <- catching(if (is.null(bnd)) nls_w(stats::as.formula(paste("y ~", text)), d, start = start, control = nl_control(d$y, warn_only = FALSE))
+                  else nls_w(stats::as.formula(paste("y ~", text)), d, start = start, algorithm = "port", lower = spread(bnd$lower), upper = spread(bnd$upper), control = nl_control(d$y, warn_only = FALSE)))
     if (is.null(r$value)) return(list(error = r$error))
-    list(ss = sum(stats::resid(r$value)^2), df = nrow(d) - sum(lengths(start)))
+    list(ss = sum(as.numeric(r$value$m$resid())^2), df = nrow(d) - sum(lengths(start)))
   }
   test <- function(share, label) {
     r <- shared_fit(share)
@@ -2435,13 +2707,54 @@ nl_compare <- function(done, model, xscale) {
   list(rows = rows)
 }
 
+# The curves in words, for the comparison of two of them.
+NL_LABELS <- c(dr4 = "the four-parameter dose-response curve", dr3 = "the three-parameter dose-response curve", hyperbola = "the hyperbola",
+               expDecay = "the exponential decay", expGrowth = "the exponential growth")
+
+# Whether curve a is a special case of curve b (contract 41): the three-parameter dose-response curve of the four (the Hill slope fixed); the hyperbola of a
+# dose-response curve on the concentration scale (Bottom 0 and the Hill slope 1; of the three-parameter curve only when its slope is fixed at 1, a rising curve);
+# exponential growth of the decay (Plateau 0, K of the opposite sign).
+nl_within <- function(a, b, xscale, hill_b) {
+  (a == "dr3" && b == "dr4") ||
+    (a == "hyperbola" && xscale == "conc" && (b == "dr4" || (b == "dr3" && identical(hill_b, 1)))) ||
+    (a == "expGrowth" && b == "expDecay")
+}
+
+# The curve of the request compared with options.compareWith on the same points.
+# The start of curve `to` at the estimates of curve `from` when `to` contains it: the larger curve then starts where the smaller one ended, which is at
+# least as good a fit (NULL otherwise).
+nl_nested_start <- function(from, to, xscale, est, hill) {
+  e <- as.list(est)
+  if (from == "dr3" && to == "dr4") return(c(e, list(hill = hill)))
+  if (from == "hyperbola" && to %in% c("dr4", "dr3") && xscale == "conc") return(c(list(bottom = 0, top = e$bmax, ec50 = e$kd), if (to == "dr4") list(hill = 1)))
+  if (from == "expGrowth" && to == "expDecay") return(list(y0 = e$y0, plateau = 0, k = -e$k))
+  NULL
+}
+
+nl_compared <- function(g, x, y, r) {
+  other <- r$compare$model
+  # With fixed or bounded parameters (contract 42) the curves are not taken as nested, and the other curve is fitted with the same constraints on the parameters it has: AICc decides.
+  constrained <- length(r$constraints) > 0L
+  o <- nl_series(g$id, x, y, r$level, other, r$xscale, NULL, if (constrained) NULL else nl_nested_start(r$model, other, r$xscale, g$.fit$est, g$.fit$hill), r$constraints, FALSE, r$weighting)
+  if (!is.null(o$unavailable)) return(list(result = list(unavailable = sprintf("%s could not be fitted (%s)", NL_LABELS[[other]], o$unavailable)), output = NULL))
+  if (!identical(as.integer(g$.fit$position), as.integer(o$.fit$position)))
+    return(list(result = list(unavailable = sprintf("%s is fitted to %d points and %s to %d (a curve leaves out an X it cannot take), so they are not fitted to the same data", NL_LABELS[[r$model]], length(g$.fit$position), NL_LABELS[[other]], length(o$.fit$position))), output = NULL))
+  model_of <- function(f, label) list(label = label, p = length(f$est), df = f$df, rss = f$ssr)
+  simpler <- if (constrained) NULL else if (nl_within(r$model, other, r$xscale, o$.fit$hill)) 1L else if (nl_within(other, r$model, r$xscale, g$.fit$hill)) 2L else NULL
+  model_comparison(list(model_of(g$.fit, NL_LABELS[[r$model]]), model_of(o$.fit, NL_LABELS[[other]])), simpler, length(g$.fit$x), max(abs(g$.fit$y)))
+}
+
 run_nonlinear <- function(r, started) {
-  results <- lapply(r$ids, function(id) nl_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$model, r$xscale, r$ecx))
+  results <- lapply(r$ids, function(id) {
+    g <- nl_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$model, r$xscale, r$ecx, NULL, r$constraints, r$profile, r$weighting)
+    if (!is.null(r$compare) && is.null(g$unavailable)) g <- with_comparison(g, nl_compared(g, r$pairs[[id]]$x, r$pairs[[id]]$y, r))
+    g
+  })
   done <- Filter(function(g) is.null(g$unavailable), results)
   comparison <- if (length(done) >= 2L) nl_compare(done, r$model, r$xscale) else NULL
   results <- lapply(results, function(g) { g$.fit <- NULL; g })
   out <- reply(if (length(done) == length(results)) "ok" else if (length(done) > 0L) "partial" else "failed", "nonlinear",
-        list(level = r$level, model = r$model, xScale = r$xscale, ecx = if (is.null(r$ecx)) NULL else r$ecx),
+        c(list(level = r$level, model = r$model, xScale = r$xscale, ecx = if (is.null(r$ecx)) NULL else r$ecx), if (!is.null(r$compare)) list(compareWith = list(model = r$compare$model)), if (length(r$constraints) > 0L) list(constraints = r$constraints), if (isTRUE(r$profile)) list(profile = TRUE), if (!is.null(r$weighting)) list(weighting = r$weighting)),
         results, started)
   if (!is.null(comparison)) out$comparison <- comparison
   out
@@ -2637,6 +2950,172 @@ run_auc <- function(r, started) {
   reply(status_of(done), "auc",
         list(level = r$level, baseline = r$baseline),
         results, started)
+}
+
+# ---- ROC curve and AUC of a score against a yes/no outcome (contract 46; plan items 6.2 and 6.3). Procedure roc, input.design "xy" as lm: X is the score, each Y series is the outcome of its
+# points, 1 (the event, the "positive") or 0. options.direction "higher" (the default: a higher score goes with the event) or "lower" (a lower score does: the score is negated); options.cutoff, a
+# number, also gives the classification at that cutoff (a score at or beyond it, in the direction, is called positive). The AUC is the Mann-Whitney statistic U / (m n0) (m positives, n0 negatives; ties
+# count half). Its standard error and interval are DeLong's (DeLong, DeLong and Clarke-Pearson 1988): the structural components V10 of each positive (the share of negatives it beats) and V01 of each
+# negative (the share of positives that beat it), found from mid-ranks, Var(AUC) = var(V10) / m + var(V01) / n0; the interval is AUC +- z SE cut to [0, 1], and the z test of AUC = 0.5 uses that SE
+# (so it needs 2 or more of each kind; with none of them left the standard error is NA with the reason). The curve has a point for each distinct score (the stricter the cutoff the closer to the
+# origin), from (0, 0) to (1, 1). At a cutoff: sensitivity TP / m, specificity TN / n0, the positive predictive value TP / (TP + FP), the negative predictive value TN / (TN + FN) and the accuracy,
+# each with a Clopper-Pearson interval (stats::binom.test) at the level, and the likelihood ratios sens / (1 - spec) and (1 - sens) / spec. The predictive values depend on the share of positives
+# in the data, which is the study's, not the population's. `youden`: the observed score that maximises Youden's J = sensitivity + specificity - 1 (the first of equal ones, the stricter), with
+# the same measures; `atCutoff` the same at the cutoff asked for.
+ROC_DIRECTIONS <- c("higher", "lower")
+
+roc_proportion <- function(x, n, level, empty) {
+  if (n == 0L) return(list(x = as.integer(x), n = as.integer(n), value = num(NA, empty), interval = interval(NULL, empty)))
+  ci <- as.numeric(stats::binom.test(x, n, conf.level = level)$conf.int)
+  list(x = as.integer(x), n = as.integer(n), value = num(x / n), interval = interval(ci))
+}
+
+# The measures of a score `s` (higher = positive after the direction is applied) against the outcome `y` at the cutoff `cut` (s >= cut is positive).
+roc_measures <- function(s, y, cut, level) {
+  pos <- s >= cut
+  tp <- sum(pos & y == 1); fp <- sum(pos & y == 0); fn <- sum(!pos & y == 1); tn <- sum(!pos & y == 0)
+  m <- tp + fn; n0 <- fp + tn
+  sens <- tp / m; spec <- tn / n0
+  ratio <- function(a, b) if (is.finite(a / b)) num(a / b) else num(NA, "the denominator is 0")
+  list(tp = as.integer(tp), fp = as.integer(fp), tn = as.integer(tn), fn = as.integer(fn),
+       sensitivity = roc_proportion(tp, m, level, "no positive"), specificity = roc_proportion(tn, n0, level, "no negative"),
+       ppv = roc_proportion(tp, tp + fp, level, "no subject is called positive at this cutoff"), npv = roc_proportion(tn, tn + fn, level, "every subject is called positive at this cutoff"),
+       accuracy = roc_proportion(tp + tn, tp + fp + tn + fn, level, "no subject"),
+       positiveLikelihoodRatio = ratio(sens, 1 - spec), negativeLikelihoodRatio = ratio(1 - sens, spec), youdenJ = num(sens + spec - 1))
+}
+
+roc_measures_text <- function(label, cutoff, direction, g) {
+  f <- function(p) sprintf("%s (%s to %s; %d/%d)", format(p$value, digits = 6), format(p$interval[[1]], digits = 6), format(p$interval[[2]], digits = 6), p$x, p$n)
+  g_num <- function(v) if (is.list(v)) "NA" else format(v, digits = 6)
+  p <- function(v) if (is.list(v$value)) "NA" else f(list(value = v$value, interval = list(g_num(v$interval[[1]]), g_num(v$interval[[2]])), x = v$x, n = v$n))
+  c(sprintf("%s: cutoff %s (%s scores are positive); TP %d, FP %d, TN %d, FN %d", label, format(cutoff, digits = 10), if (direction == "higher") "at or above" else "at or below", g$tp, g$fp, g$tn, g$fn),
+    sprintf("  sensitivity %s", p(g$sensitivity)), sprintf("  specificity %s", p(g$specificity)), sprintf("  PPV %s", p(g$ppv)), sprintf("  NPV %s", p(g$npv)), sprintf("  accuracy %s", p(g$accuracy)),
+    sprintf("  likelihood ratios: positive %s, negative %s; Youden J %s", g_num(g$positiveLikelihoodRatio), g_num(g$negativeLikelihoodRatio), g_num(g$youdenJ)))
+}
+
+roc_series <- function(id, x, y, level, direction, cutoff) {
+  n <- length(x)
+  base <- list(id = id, n = n)
+  if (n == 0L) return(c(base, list(unavailable = "the series has no pair of score and outcome", unavailableCode = "too_few_points")))
+  if (any(y != 0 & y != 1)) return(c(base, list(unavailable = "every Y must be 0 (no event) or 1 (an event)", unavailableCode = "not_binary")))
+  m <- sum(y == 1); n0 <- n - m
+  base <- c(base, list(positives = m, negatives = n0))
+  if (m == 0L || n0 == 0L) return(c(base, list(unavailable = if (m == 0L) "every Y is 0: there is no event to detect" else "every Y is 1: there is no non-event to tell apart", unavailableCode = "constant_y")))
+  s <- if (direction == "higher") x else -x
+  # AUC and its DeLong components from mid-ranks.
+  rk <- rank(s)
+  pos <- s[y == 1]; neg <- s[y == 0]
+  v10 <- (rk[y == 1] - rank(pos)) / n0
+  v01 <- 1 - (rk[y == 0] - rank(neg)) / m
+  auc <- mean(v10)
+  u <- auc * m * n0
+  warnings <- character()
+  error <- if (m >= 2L && n0 >= 2L) {
+    se <- sqrt(stats::var(v10) / m + stats::var(v01) / n0)
+    z <- stats::qnorm(1 - (1 - level) / 2)
+    ci <- pmin(1, pmax(0, auc + c(-1, 1) * z * se))
+    list(se = num(se), interval = interval(ci), z = if (se > 0) num((auc - 0.5) / se) else num(NA, "the AUC has no spread (the scores separate the outcomes completely)"),
+         p = if (se > 0) num(2 * stats::pnorm(-abs((auc - 0.5) / se))) else num(NA, "the AUC has no spread (the scores separate the outcomes completely)"))
+  } else {
+    reason <- "DeLong's standard error needs 2 or more events and 2 or more non-events"
+    list(se = num(NA, reason), interval = interval(NULL, reason), z = num(NA, reason), p = num(NA, reason))
+  }
+  if (auc < 0.5) warnings <- c(warnings, sprintf("the AUC is below 0.5: the score is %s in the events, so the direction \"%s\" would give %s", if (direction == "higher") "lower" else "higher", if (direction == "higher") "lower" else "higher", format(1 - auc, digits = 6)))
+  # The curve: a point for each distinct score, from the strictest cutoff to the loosest.
+  cuts <- sort(unique(s), decreasing = TRUE)
+  tpr <- vapply(cuts, function(k) sum(s >= k & y == 1) / m, numeric(1))
+  fpr <- vapply(cuts, function(k) sum(s >= k & y == 0) / n0, numeric(1))
+  back <- function(v) if (direction == "higher") v else -v
+  youden <- which.max(tpr - fpr)
+  best <- roc_measures(s, y, cuts[youden], level)
+  at_cut <- if (is.null(cutoff)) NULL else roc_measures(s, y, if (direction == "higher") cutoff else -cutoff, level)
+  curve <- list(fpr = lapply(c(0, fpr), num), tpr = lapply(c(0, tpr), num), threshold = lapply(c(Inf, back(cuts)), num, reason = "no score is called positive"))
+  table <- data.frame(cutoff = back(cuts), sensitivity = tpr, specificity = 1 - fpr, youdenJ = tpr - fpr)
+  out <- c(base, list(
+    direction = direction, auc = num(auc), u = num(u), se = error$se, interval = error$interval, z = error$z, p = error$p, curve = curve,
+    youden = c(list(cutoff = num(back(cuts[youden]))), best),
+    warnings = warnings,
+    output = paste(c(sprintf("ROC curve of the score: %d events, %d non-events; a %s score goes with the event.", m, n0, direction),
+                     sprintf("AUC = %s (Mann-Whitney U = %s); DeLong SE %s, %s%% CI %s to %s; z test of AUC = 0.5: z %s, p %s", format(auc, digits = 8), format(u, digits = 8), format(error$se, digits = 6), format(100 * level),
+                             format(error$interval[[1]], digits = 6), format(error$interval[[2]], digits = 6), format(error$z, digits = 6), format(error$p, digits = 6)),
+                     paste(utils::capture.output(print(format(table, digits = 6), row.names = FALSE)), collapse = "\n"),
+                     paste(roc_measures_text("Best cutoff by Youden's J", back(cuts[youden]), direction, best), collapse = "\n"),
+                     if (!is.null(at_cut)) paste(roc_measures_text("At the cutoff asked for", cutoff, direction, at_cut), collapse = "\n")), collapse = "\n\n")
+  ))
+  if (!is.null(at_cut)) out$atCutoff <- c(list(cutoff = num(cutoff)), at_cut)
+  out
+}
+
+run_roc <- function(r, started) {
+  results <- lapply(r$ids, function(id) roc_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$direction, r$cutoff))
+  done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
+  reply(status_of(done), "roc", c(list(level = r$level, direction = r$direction), if (!is.null(r$cutoff)) list(cutoff = r$cutoff)), results, started)
+}
+
+# ---- Bland-Altman agreement of two methods (contract 47; plan item 5.9). Procedure bland, input.design "xy" as lm: X is the first method (A), each Y series a second method (B) measuring the same samples,
+# the pairs in rows. options.scale "difference" (the default: d = B - A, the mean of the pair (A + B) / 2) or "ratio" (every value above 0: the analysis is of the logarithms, d = log B - log A and the
+# mean of the logs, and the bias and the limits are given back as ratios B / A by exp). The bias is mean(d), with the interval mean +- t(n - 1) SD / sqrt(n) and the t test of 0 (stats::t.test); the
+# limits of agreement are bias +- 1.96 SD, each with the interval limit +- t(n - 1) SE and SE = SD sqrt(1 / n + 1.96^2 / (2 (n - 1))) (Bland and Altman 1999, the approximate method). A proportional bias,
+# the difference growing with the size of the measurement, is `lm(d ~ mean)`: its slope with the t interval and P. Normality of d by Shapiro-Wilk (3 to 5000 pairs). Fewer than 3 pairs: unavailable.
+# `points` gives the mean and the difference of each pair on the scale analysed (the logarithms for the ratio) for the plot; SD and the SEs are on that scale too.
+BLAND_SCALES <- c("difference", "ratio")
+
+bland_series <- function(id, x, y, level, scale) {
+  n <- length(x)
+  base <- list(id = id, n = n)
+  if (n < 3L) return(c(base, list(unavailable = "agreement needs 3 or more pairs of values", unavailableCode = "too_few_points")))
+  ratio <- scale == "ratio"
+  if (ratio && (any(x <= 0) || any(y <= 0))) return(c(base, list(unavailable = "a ratio needs every value above 0", unavailableCode = "nonpositive")))
+  d <- if (ratio) log(y) - log(x) else y - x
+  m <- if (ratio) (log(x) + log(y)) / 2 else (x + y) / 2
+  back <- function(v) if (ratio) exp(v) else v
+  tq <- stats::qt(1 - (1 - level) / 2, n - 1)
+  bias <- mean(d); s <- stats::sd(d); se_b <- s / sqrt(n)
+  k <- stats::qnorm(0.975)                                   # 1.96, written out: the limits are the central 95% of the differences whatever the level
+  se_l <- s * sqrt(1 / n + k^2 / (2 * (n - 1)))
+  lower <- bias - k * s; upper <- bias + k * s
+  warnings <- character()
+  test <- if (s > 0) {
+    tt <- bias / se_b
+    list(t = num(tt), p = num(2 * stats::pt(-abs(tt), n - 1)))
+  } else {
+    why <- "every difference is the same, so the test has no spread"
+    list(t = num(NA, why), p = num(NA, why))
+  }
+  prop <- if (s > 0 && stats::var(m) > 0) {
+    fit <- stats::lm(d ~ m); cf <- summary(fit)$coefficients
+    ci <- stats::confint(fit, level = level)["m", ]
+    list(slope = num(cf["m", 1]), slopeSe = num(cf["m", 2]), slopeInterval = interval(ci), slopeP = num(cf["m", 4]), intercept = num(cf["(Intercept)", 1]))
+  } else {
+    why <- if (s > 0) "every pair has the same mean" else "every difference is the same"
+    list(slope = num(NA, why), slopeSe = num(NA, why), slopeInterval = interval(NULL, why), slopeP = num(NA, why), intercept = num(NA, why))
+  }
+  sw <- if (s > 0) shapiro_of(d, "Shapiro-Wilk") else NULL
+  normality <- if (!is.null(sw)) sw$result else list(test = "Shapiro-Wilk", unavailable = "every difference is the same")
+  if (!is.null(normality$p) && is.numeric(normality$p) && normality$p < 0.05) warnings <- c(warnings, "the differences are not normal (Shapiro-Wilk P below 0.05): the limits of agreement assume they are")
+  if (is.numeric(prop$slopeP) && prop$slopeP < 0.05) warnings <- c(warnings, "the difference changes with the size of the measurement (proportional bias): one bias and one pair of limits do not describe the agreement everywhere")
+  ci_b <- bias + c(-1, 1) * tq * se_b
+  ci_lo <- lower + c(-1, 1) * tq * se_l
+  ci_up <- upper + c(-1, 1) * tq * se_l
+  f <- function(v) format(v, digits = 6)
+  lines <- c(
+    sprintf("Bland-Altman agreement of B against A: %d pairs; %s.", n, if (ratio) "ratio B / A (the analysis is of the logarithms)" else "difference B - A"),
+    sprintf("%s: %s, %s%% CI %s to %s; SD of the differences %s%s; t test of 0: t %s, df %d, p %s", if (ratio) "Bias (ratio)" else "Bias", f(back(bias)), format(100 * level), f(back(ci_b[1])), f(back(ci_b[2])), f(s), if (ratio) " (log scale)" else "", f(test$t), n - 1L, f(test$p)),
+    sprintf("Limits of agreement (bias +- %s SD): %s (%s%% CI %s to %s) to %s (%s%% CI %s to %s)", f(k), f(back(lower)), format(100 * level), f(back(ci_lo[1])), f(back(ci_lo[2])), f(back(upper)), format(100 * level), f(back(ci_up[1])), f(back(ci_up[2]))),
+    sprintf("Proportional bias, lm(difference ~ mean): slope %s (SE %s, %s%% CI %s to %s), p %s", f(prop$slope), f(prop$slopeSe), format(100 * level), f(prop$slopeInterval[[1]]), f(prop$slopeInterval[[2]]), f(prop$slopeP)),
+    if (!is.null(sw) && nzchar(sw$output)) sw$output)
+  c(base, list(
+    scale = scale, bias = num(back(bias)), biasSe = num(se_b), biasInterval = interval(back(ci_b)), t = test$t, df = n - 1L, p = test$p, sd = num(s),
+    lower = num(back(lower)), lowerInterval = interval(back(ci_lo)), upper = num(back(upper)), upperInterval = interval(back(ci_up)), limitSe = num(se_l), multiplier = num(k),
+    slope = prop$slope, slopeSe = prop$slopeSe, slopeInterval = prop$slopeInterval, slopeP = prop$slopeP, intercept = prop$intercept,
+    normality = normality, points = list(mean = lapply(m, num), difference = lapply(d, num)),
+    warnings = warnings, output = paste(lines, collapse = "\n")))
+}
+
+run_bland <- function(r, started) {
+  results <- lapply(r$ids, function(id) bland_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$scale))
+  done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
+  reply(status_of(done), "bland", list(level = r$level, scale = r$scale), results, started)
 }
 
 # ---- Descriptive statistics of each column, in base R (stats only). Percentiles are of type 6 (the (n + 1) p kind);
@@ -3062,7 +3541,23 @@ read_request <- function(b) {
     power <- o$power %||% 1
     if (!is.numeric(power) || length(power) != 1L || !(power %in% c(POWERS, 1))) return(problem("options.power", "power must be one of -2, -1, -0.5, 0 (log), 0.5, 1 or 2"))
     if (origin && power != 1) return(problem("options.power", "a power of Y is not offered through the origin"))
-    return(list(procedure = "lm", level = as.numeric(level), origin = origin, degree = as.integer(degree), power = as.numeric(power), ids = got$ids, pairs = got$pairs))
+    weighting <- o$weighting
+    if (!is.null(weighting) && !(is.character(weighting) && length(weighting) == 1L && weighting %in% WEIGHTINGS)) return(problem("options.weighting", paste("weighting must be one of:", paste(WEIGHTINGS, collapse = ", "))))
+    if (!is.null(weighting) && power != 1) return(problem("options.weighting", "weights are not offered with a power of Y"))
+    # The model to compare with (contract 41): its origin and degree; the power of Y is that of the fit.
+    compare <- NULL
+    if (!is.null(o$compareWith)) {
+      cw <- o$compareWith
+      if (!is.list(cw)) return(problem("options.compareWith", "compareWith must be an object with origin and degree"))
+      c_origin <- cw$origin %||% FALSE
+      if (!is.logical(c_origin) || length(c_origin) != 1L || is.na(c_origin)) return(problem("options.compareWith.origin", "origin must be true or false"))
+      c_degree <- cw$degree %||% 1
+      if (!is.numeric(c_degree) || length(c_degree) != 1L || is.na(c_degree) || c_degree != round(c_degree) || c_degree < 1 || c_degree > 10) return(problem("options.compareWith.degree", "degree must be a whole number from 1 to 10"))
+      if (c_origin && power != 1) return(problem("options.compareWith.origin", "a power of Y is not offered through the origin"))
+      if (c_origin == origin && c_degree == degree) return(problem("options.compareWith", "the model to compare with is the model fitted"))
+      compare <- list(origin = c_origin, degree = as.integer(c_degree))
+    }
+    return(list(procedure = "lm", level = as.numeric(level), origin = origin, degree = as.integer(degree), power = as.numeric(power), weighting = weighting, compare = compare, ids = got$ids, pairs = got$pairs))
   }
   if (identical(b$procedure, "nonlinear")) {
     model <- o$model
@@ -3071,10 +3566,50 @@ read_request <- function(b) {
     if (!is.character(xscale) || length(xscale) != 1L || !(xscale %in% c("conc", "log10"))) return(problem("options.xScale", "xScale must be conc or log10"))
     ecx <- o$ecx
     if (!is.null(ecx) && !(is.numeric(ecx) && length(ecx) == 1L && is.finite(ecx) && ecx > 0 && ecx < 100)) return(problem("options.ecx", "ecx must be a percent above 0 and below 100"))
+    weighting <- o$weighting
+    if (!is.null(weighting) && !(is.character(weighting) && length(weighting) == 1L && weighting %in% WEIGHTINGS)) return(problem("options.weighting", paste("weighting must be one of:", paste(WEIGHTINGS, collapse = ", "))))
+    # Fixed and bounded parameters (contract 42): by the key of the parameter, each a fixed value or a lower and an upper bound (either may be left out); at least one parameter stays free.
+    constraints <- NULL
+    if (!is.null(o$constraints)) {
+      cs <- o$constraints
+      if (!is.list(cs) || (length(cs) > 0L && is.null(names(cs)))) return(problem("options.constraints", "constraints must be an object keyed by the parameters of the curve"))
+      keys <- nl_params(model, xscale)
+      parsed <- list()
+      for (key in names(cs)) {
+        at <- paste0("options.constraints.", key)
+        if (!(key %in% keys)) return(problem(at, paste("the curve has no such parameter; its parameters are:", paste(keys, collapse = ", "))))
+        v <- cs[[key]]
+        if (!is.list(v) || length(v) == 0L || !all(names(v) %in% c("fixed", "lower", "upper"))) return(problem(at, "a constraint has fixed, or lower and upper"))
+        one <- function(f) if (is.null(v[[f]])) NULL else if (is.numeric(v[[f]]) && length(v[[f]]) == 1L && is.finite(v[[f]])) as.numeric(v[[f]]) else NA
+        fx <- one("fixed"); lo <- one("lower"); hi <- one("upper")
+        if (anyNA(c(fx, lo, hi))) return(problem(at, "fixed, lower and upper must be finite numbers"))
+        if (!is.null(fx) && (!is.null(lo) || !is.null(hi))) return(problem(at, "a parameter is fixed or bounded, not both"))
+        if (!is.null(lo) && !is.null(hi) && !(lo < hi)) return(problem(at, "the lower bound must be below the upper bound"))
+        if (key %in% c("ec50", "kd")) {
+          if (!is.null(fx) && !(fx > 0)) return(problem(at, "a concentration must be fixed above 0"))
+          if (!is.null(hi) && !(hi > 0)) return(problem(at, "the upper bound of a concentration must be above 0"))
+        }
+        parsed[[key]] <- c(if (!is.null(fx)) list(fixed = fx), if (!is.null(lo)) list(lower = lo), if (!is.null(hi)) list(upper = hi))
+      }
+      if (length(setdiff(keys, names(Filter(function(v) !is.null(v$fixed), parsed)))) < 1L) return(problem("options.constraints", "at least one parameter must be left free"))
+      if (length(parsed) > 0L) constraints <- parsed
+    }
+    compare <- NULL
+    if (!is.null(o$compareWith)) {
+      cm <- if (is.list(o$compareWith)) o$compareWith$model else NULL
+      if (!is.character(cm) || length(cm) != 1L || !(cm %in% names(NL_PARAMS))) return(problem("options.compareWith.model", paste("model must be one of:", paste(names(NL_PARAMS), collapse = ", "))))
+      if (cm == model) return(problem("options.compareWith.model", "the curve to compare with is the curve fitted"))
+      compare <- list(model = cm)
+    }
+    profile <- FALSE
+    if (!is.null(o$profile)) {
+      if (!is.logical(o$profile) || length(o$profile) != 1L || is.na(o$profile)) return(problem("options.profile", "profile must be true or false"))
+      profile <- o$profile
+    }
     if (!is.list(input) || !identical(input$design, "xy")) return(problem("input.design", "the design must be xy"))
     got <- read_series(input$series)
     if (!is.null(got$errors)) return(got)
-    return(list(procedure = "nonlinear", level = as.numeric(level), model = model, xscale = xscale, ecx = if (is.null(ecx)) NULL else as.numeric(ecx), ids = got$ids, pairs = got$pairs))
+    return(list(procedure = "nonlinear", level = as.numeric(level), model = model, xscale = xscale, ecx = if (is.null(ecx)) NULL else as.numeric(ecx), compare = compare, constraints = constraints, profile = profile, weighting = weighting, ids = got$ids, pairs = got$pairs))
   }
   if (b$procedure %in% c("logistic", "auc")) {
     xat <- NULL
@@ -3090,6 +3625,24 @@ read_request <- function(b) {
     got <- read_series(input$series)
     if (!is.null(got$errors)) return(got)
     return(list(procedure = b$procedure, level = as.numeric(level), xat = if (is.null(xat)) NULL else as.numeric(xat), baseline = as.numeric(baseline), ids = got$ids, pairs = got$pairs))
+  }
+  if (identical(b$procedure, "roc")) {
+    direction <- o$direction %||% "higher"
+    if (!is.character(direction) || length(direction) != 1L || !(direction %in% ROC_DIRECTIONS)) return(problem("options.direction", "direction must be higher or lower"))
+    cutoff <- o$cutoff
+    if (!is.null(cutoff) && !(is.numeric(cutoff) && length(cutoff) == 1L && is.finite(cutoff))) return(problem("options.cutoff", "cutoff must be a finite number"))
+    if (!is.list(input) || !identical(input$design, "xy")) return(problem("input.design", "the design must be xy"))
+    got <- read_series(input$series)
+    if (!is.null(got$errors)) return(got)
+    return(list(procedure = "roc", level = as.numeric(level), direction = direction, cutoff = if (is.null(cutoff)) NULL else as.numeric(cutoff), ids = got$ids, pairs = got$pairs))
+  }
+  if (identical(b$procedure, "bland")) {
+    scale <- o$scale %||% "difference"
+    if (!is.character(scale) || length(scale) != 1L || !(scale %in% BLAND_SCALES)) return(problem("options.scale", "scale must be difference or ratio"))
+    if (!is.list(input) || !identical(input$design, "xy")) return(problem("input.design", "the design must be xy"))
+    got <- read_series(input$series)
+    if (!is.null(got$errors)) return(got)
+    return(list(procedure = "bland", level = as.numeric(level), scale = scale, ids = got$ids, pairs = got$pairs))
   }
   if (identical(b$procedure, "multiple_lm")) {
     if (!is.list(input) || !identical(input$design, "variables")) return(problem("input.design", "the design must be variables"))
@@ -3256,6 +3809,8 @@ run_request <- function(r) {
   if (identical(r$procedure, "logistic")) return(run_logistic(r, started))
   if (identical(r$procedure, "multiple_lm")) return(run_multiple_lm(r, started))
   if (identical(r$procedure, "auc")) return(run_auc(r, started))
+  if (identical(r$procedure, "roc")) return(run_roc(r, started))
+  if (identical(r$procedure, "bland")) return(run_bland(r, started))
   if (r$procedure %in% c("rm_anova", "friedman")) return(run_repeated(r, started))
   if (identical(r$procedure, "rm_mixed")) return(run_rm_mixed(r, started))
   if (identical(r$procedure, "outliers")) return(run_outliers(r, started))
@@ -3418,7 +3973,7 @@ function(request, response) {
   if (is.null(body)) return(failed(400L, list(list(code = "bad_json", message = "the body is not JSON"))))
   r <- read_request(body)
   if (!is.null(r$errors)) return(failed(if (r$errors[[1]]$code == "protocol") 409L else 400L, r$errors))
-  if (!has_rstatix && !(r$procedure %in% c("descriptive", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "lm", "nonlinear", "logistic", "multiple_lm", "auc", "outliers"))) return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
+  if (!has_rstatix && !(r$procedure %in% c("descriptive", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "lm", "nonlinear", "logistic", "multiple_lm", "auc", "roc", "bland", "outliers"))) return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
   done <- catching(run_request(r))
   if (is.null(done$value)) return(failed(500L, list(list(code = "r_error", message = done$error))))
   done$value

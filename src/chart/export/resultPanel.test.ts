@@ -221,6 +221,27 @@ describe('drawResult: the estimation plot', () => {
   });
 });
 
+describe('drawResult: the ROC curve and the Bland-Altman plot', () => {
+  const roc: ResultTexts = { ...TEXTS, rocPlots: [{ label: 'Marker', fpr: [0, 0, 0.5, 1], tpr: [0, 0.5, 1, 1], threshold: [Infinity, 3, 2, 1], auc: 0.875 }] };
+  const interval: [number, number] = [0.5, 1.5];
+  const bland: ResultTexts = { ...TEXTS, blandPlots: [{ label: 'B', mean: [1, 2, 3], difference: [0.8, 1, 1.3], bias: 1, biasInterval: interval, lower: -0.5, lowerInterval: [-1, 0], upper: 2.5, upperInterval: [2, 3], ratio: false }] };
+
+  it('draws each scaled into the panel, under the title, clipped to it', () => {
+    const r = drawResult(result({ part: 'rocPlots', title: 'ROC' }), roc, 'Analysis', BOX, 0, 'r');
+    expect(textsOf(r.svg)[0]).toBe('ROC');
+    expect(r.svg).toContain('AUC 0.875');
+    expect(r.svg).toContain('clip-path="url(#r-clip)"');
+    const b = drawResult(result({ part: 'blandPlots', title: 'Agreement' }), bland, 'Analysis', BOX, 0, 'r');
+    expect(textsOf(b.svg)[0]).toBe('Agreement');
+    expect(b.svg).toContain('Difference B');
+  });
+
+  it('says so when the analysis has none', () => {
+    expect(textsOf(drawResult(result({ part: 'rocPlots' }), TEXTS, 'Analysis', BOX, 0, 'r').svg).join(' ')).toMatch(/no ROC curve/);
+    expect(textsOf(drawResult(result({ part: 'blandPlots' }), { ...TEXTS, blandPlots: [] }, 'Analysis', BOX, 0, 'r').svg).join(' ')).toMatch(/no Bland-Altman plot/);
+  });
+});
+
 describe('drawResult: the plots of the residuals', () => {
   const points = [-1.2, 0.4, 1.1, -0.3, 2.6].map((residual, i) => ({ along: i + 1, residual, quantile: [-1.18, 0, 0.5, -0.5, 1.18][i], influential: i === 4, name: `point ${i + 1}` }));
   const withPlots: ResultTexts = { ...TEXTS, residualPlots: [{ label: 'Signal', along: 'x', flag: 'influential', points }] };

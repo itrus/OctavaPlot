@@ -110,9 +110,9 @@ export function pointsSheets(fits: readonly PointsOf[], kind: 'xy' | 'rows', pre
 /** The points of fits in one sheet: a row for each point (a heading row for each fit when there are several), its residuals and the measures of its influence. `yLabel`: what was fitted (log Y, ...). */
 function pointsSheet(fits: readonly PointsOf[], kind: 'xy' | 'rows', precision = PRECISION_DEFAULT, yLabel = 'Y'): Sheet {
   const coefficientNames = fits[0]?.d.points.dfbetas.map((c) => c.name) ?? [];
-  // A nonlinear fit has no covariance ratio or DFBETAS; one from before contract 40 has no influence measures but its leverage, and flags a point by its leverage only.
+  // A nonlinear fit had no covariance ratio or DFBETAS before contract 41; one from before contract 40 has no influence measures but its leverage, and flags a point by its leverage only.
   const legacy = leverageOnly(fits[0]?.d);
-  const lm = fits[0]?.d.fit !== 'nls';
+  const lm = fits[0]?.d.fit !== 'nls' || fits[0]?.d.points.covRatio !== undefined;
   const influence = legacy ? [] : [{ id: 'cooks', label: "Cook's distance" }, { id: 'dffits', label: 'DFFITS' }, ...(lm ? [{ id: 'covRatio', label: 'Cov. ratio' }] : [])];
   const columns = [
     ...(kind === 'xy' ? [{ id: 'x', label: 'X' }] : []),
@@ -196,11 +196,13 @@ export function checksSentence(name: string, d: FitDiagnostics, shape: string, p
  * The methods of the checks, one sentence each: those of a linear fit (in the order of X or of the rows), or of a nonlinear one. `boxCoxLevel`: the level of the
  * Box-Cox interval, when a result has it.
  */
-export function checksMethods(order: 'x' | 'rows', fit: FitDiagnostics['fit'] = 'lm', boxCoxLevel?: number, nlsInfluence = false): Rich[] {
+export function checksMethods(order: 'x' | 'rows', fit: FitDiagnostics['fit'] = 'lm', boxCoxLevel?: number, nlsInfluence = false, nlsFull = false): Rich[] {
   if (fit === 'nls') {
     return [
       r`The ${b('residuals')} of each curve were standardised by the leverage of the tangent plane (the hat matrix of the gradient of the curve at the estimates, as nls computes it). They were checked for normality by the ${b('Shapiro-Wilk test')}, for a spread that changes with the fitted value by the studentised ${b('Breusch-Pagan test')} of Koenker (the squared residuals regressed on the fitted value), and, in the order of X, for correlation of successive residuals by the ${b('Durbin-Watson test')} (two-sided; the P value from lmtest on the tangent plane, an approximation) and for long stretches of one sign by the ${b('runs test')} (the exact probability of so few runs), the sign of a curve that misses the data systematically. When some points share their X, the ${b('lack-of-fit F test')} compared the scatter around the curve with the scatter among those replicates.`,
-      nlsInfluence
+      nlsFull
+        ? r`The ${b('influence')} of each point was measured on the tangent plane, by the formulas of R's influence.measures with the gradient J of the curve at the estimates in place of the model matrix (approximations): the ${b('studentised residual')} t = r √((n − k − 1)/(n − k − r²)) (r the standardised residual), ${b("Cook's distance")} r²h/(k(1 − h)), ${b('DFFITS')} t √(h/(1 − h)) (h the leverage), the ${b('covariance ratio')} (s₍ᵢ₎/s)^(2k)/(1 − h) and the ${b('DFBETAS')} of each parameter, (J′J)⁻¹J′ᵢ eᵢ/(1 − hᵢ) scaled by s₍ᵢ₎ √diag((J′J)⁻¹), with s₍ᵢ₎ the scatter without the point. A point was called ${b('influential')} by the rules of influence.measures: |DFBETAS| above 1, |DFFITS| above 3√(k/(n − k)), a covariance ratio further than 3k/(n − k) from 1, Cook's distance above the median of F(k, n − k), or leverage above 3k/n (k parameters fitted, n points). The largest studentised residual was tested as an outlier with ${b("Bonferroni's correction")} for the number of points. The tests of a nonlinear fit are approximate; they flag patterns to look at, do not by themselves make a fit wrong, and have little power with few points.`
+        : nlsInfluence
         ? r`The ${b('influence')} of each point was measured on the tangent plane, by the formulas of a linear fit with the leverage of the tangent plane (approximations): the ${b('studentised residual')} t = r √((n − k − 1)/(n − k − r²)) (r the standardised residual), ${b("Cook's distance")} r²h/(k(1 − h)) and ${b('DFFITS')} t √(h/(1 − h)) (h the leverage). A point was called ${b('influential')} by the rules of R's influence.measures for these three: |DFFITS| above 3√(k/(n − k)), Cook's distance above the median of F(k, n − k), or leverage above 3k/n (k parameters fitted, n points). The largest studentised residual was tested as an outlier with ${b("Bonferroni's correction")} for the number of points. The tests of a nonlinear fit are approximate; they flag patterns to look at, do not by themselves make a fit wrong, and have little power with few points.`
         : r`A point had a ${b('high leverage')} when its leverage was above 3k/n (k parameters fitted, n points). The tests of a nonlinear fit are approximate; they flag patterns to look at, do not by themselves make a fit wrong, and have little power with few points.`,
     ];

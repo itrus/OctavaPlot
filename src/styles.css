@@ -905,3 +905,12 @@ button.browser-badge:hover:not(:disabled) { background: color-mix(in srgb, curre
 .choice-sub .choice-card { padding-top: 6px; padding-bottom: 6px; }
 .choice-sub .choice-card.with-icon { grid-template-columns: 26px minmax(0, 1fr); }
 .choice-sub .choice-card.with-icon .choice-icon svg { width: 26px; height: 26px; }
+
+/* A list of choices with groups that open to the left (the panel of a page): the table name is a bold heading, the tests under it are in the normal font. */
+.cascade-button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; text-align: left; }
+.cascade-current { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cascade-pop { min-width: 200px; }
+.cascade-sub { min-width: 220px; max-width: 360px; }
+.cascade-heading { font-weight: 700; padding: 6px 8px 2px; }
+.cascade-section + .cascade-section { border-top: 1px solid var(--border); margin-top: 4px; }
+.cascade-test { font-weight: 400; padding-left: 20px; }

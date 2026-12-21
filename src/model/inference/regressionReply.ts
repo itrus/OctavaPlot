@@ -1,6 +1,9 @@
 import { isObj, type Obj } from '../../util/isObj';
 import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from './rReply';
 import { readDiagnostics, type FitDiagnostics } from './diagnostics/diagnosticsReply';
+import { readModelComparison, type ModelComparisonResult } from './models/modelComparisonReply';
+import { isWeighting } from './models/weighting';
+import type { FitWeighting } from '../types';
 
 /** Reading the reply of R to a linear regression (protocol 1, procedure "lm", scripts/plumber2.R), on the readers of rReply.ts. */
 
@@ -50,6 +53,8 @@ export interface LmResult {
   curve?: LmCurve;
   /** The checks of the fit (contract 36); absent in a result kept from before. */
   diagnostics?: FitDiagnostics;
+  /** The comparison with the second model of the analysis (contract 41; absent when none was asked for). */
+  modelComparison?: ModelComparisonResult;
   unavailable?: string;
   unavailableCode?: 'too_few_points' | 'constant_x' | 'error';
   warnings: string[];
@@ -109,6 +114,8 @@ function readResult(g: unknown, i: number): LmResult {
   if (isObj(g.curve)) out.curve = readCurve(g.curve, `${at}.curve`);
   const diagnostics = readDiagnostics(g.diagnostics, `${at}.diagnostics`);
   if (diagnostics) out.diagnostics = diagnostics;
+  const compared = readModelComparison(g.modelComparison, `${at}.modelComparison`);
+  if (compared) out.modelComparison = compared;
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   const code = (['too_few_points', 'constant_x', 'error'] as const).find((c) => c === g.unavailableCode);
   if (code) out.unavailableCode = code;
@@ -117,5 +124,12 @@ function readResult(g: unknown, i: number): LmResult {
 
 /** The reply as typed values, or what about its shape this version cannot read. */
 export const readRegressionReply = (reply: unknown) =>
-  readTestReply(reply, ['lm'] as const, (o): { level: number; origin?: true; degree?: number; power?: number } => ({ level: need(num(o.level), 'options.level'), ...(o.origin === true ? { origin: true as const } : {}), ...(typeof o.degree === 'number' && o.degree > 1 ? { degree: o.degree } : {}), ...(typeof o.power === 'number' && o.power !== 1 ? { power: o.power } : {}) }), readResult);
+  readTestReply(reply, ['lm'] as const, (o): { level: number; origin?: true; degree?: number; power?: number; weighting?: FitWeighting; compareWith?: { origin: boolean; degree: number } } => ({
+    level: need(num(o.level), 'options.level'),
+    ...(o.origin === true ? { origin: true as const } : {}),
+    ...(typeof o.degree === 'number' && o.degree > 1 ? { degree: o.degree } : {}),
+    ...(typeof o.power === 'number' && o.power !== 1 ? { power: o.power } : {}),
+    ...(isWeighting(o.weighting) ? { weighting: o.weighting } : {}),
+    ...(isObj(o.compareWith) ? { compareWith: { origin: o.compareWith.origin === true, degree: num(o.compareWith.degree) ?? 1 } } : {}),
+  }), readResult);
 export type RegressionReply = Extract<ReturnType<typeof readRegressionReply>, { ok: true }>['reply'];

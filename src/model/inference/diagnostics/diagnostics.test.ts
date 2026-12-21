@@ -161,7 +161,10 @@ describe('the checks in the sheet, the Residuals tab, the notes and the Interpre
     expect(text).toContain('the spread of the residuals changed with the fitted value (Breusch-Pagan χ²(1) = 6.827, p = .009)');
     expect(text).toContain('the replicates gave no evidence that a straight line misses the shape of the data (lack of fit F(5, 5) = 1.72, p = .283)');
     expect(text).toContain('2 points were influential (the point at X = 6, Y = 12.9; the point at X = 7, Y = 13.1)');
-    expect(text).toMatch(/the lmtest package version [\d.-]+ \[2\]/);
+    expect(text).toMatch(/the lmtest package version [\d.-]+ \[\d+\]/);
+    // The methods cite what they name (the Shapiro-Wilk, Breusch-Pagan and Durbin-Watson tests, Cook's distance, ...) before the software.
+    expect(text).toMatch(/Shapiro-Wilk test \[1\]/);
+    expect(text).toMatch(/Durbin-Watson test \[\d+\]/);
     expect(text).toContain('Zeileis A, Hothorn T. Diagnostic checking in regression relationships. R News. 2002;2(3):7-10.');
     expect(regressionNotes(g, labels, input)).toEqual([]);
   });

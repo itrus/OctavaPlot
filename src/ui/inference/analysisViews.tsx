@@ -31,6 +31,8 @@ export const ANALYSIS_VIEWS: Record<AnalysisKind, AnalysisViewComponent> = {
   nonlinear: view(() => import('./NonlinearView').then((m) => m.NonlinearView)),
   logistic: view(() => import('./LogisticView').then((m) => m.LogisticView)),
   multiple: view(() => import('./MultipleView').then((m) => m.MultipleView)),
+  bland: view(() => import('./bland/BlandView').then((m) => m.BlandView)),
+  roc: view(() => import('./roc/RocView').then((m) => m.RocView)),
   auc: view(() => import('./AucView').then((m) => m.AucView)),
   outliers: view(() => import('./OutliersView').then((m) => m.OutliersView)),
 };

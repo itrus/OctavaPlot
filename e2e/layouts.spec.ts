@@ -57,10 +57,10 @@ const openLayout = async (page: Page, name: string) => {
 /** The settings of the page of the inspector in view (the right panel), and a page of its rail. */
 const settings = (page: Page) => page.getByRole('tabpanel');
 const tab = (page: Page, name: 'Page' | 'Panels' | 'Graphs' | 'Legend' | 'Export') => page.getByRole('navigation', { name: 'Layout settings pages' }).getByRole('tab', { name }).click();
-/** The graph chosen in each panel, by the select of "Graphs in the panels". */
+/** The graph chosen in each panel, by the list of "Graphs in the panels". */
 const panelGraphs = async (page: Page) => {
   await tab(page, 'Graphs');
-  return settings(page).getByLabel(/^Panel [A-Za-z0-9]+$/).evaluateAll((els) => els.map((e) => (e as HTMLSelectElement).selectedOptions[0]?.text));
+  return settings(page).getByRole('button', { name: /^Panel [A-Za-z0-9]+$/ }).evaluateAll((els) => els.map((e) => e.querySelector('.cascade-current')?.textContent));
 };
 /** The page's markup: it changes when anything drawn on the page changes. */
 const pageMarkup = (page: Page) => page.locator('.layout-page > svg').evaluate((svg) => svg.innerHTML);
@@ -141,7 +141,8 @@ test.describe('the graphs in the panels', () => {
     const before = await pageMarkup(page);
 
     // Panel B takes the graph that panel A has: the two change places, and nothing is lost.
-    await settings(page).getByLabel('Panel B').selectOption({ label: 'Alpha XY' });
+    await settings(page).getByRole('button', { name: 'Panel B', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Alpha XY', exact: true }).click();
     expect(await panelGraphs(page)).toEqual(['Beta Column', 'Alpha XY']);
     expect(await pageMarkup(page)).not.toBe(before);
 
@@ -155,7 +156,8 @@ test.describe('the graphs in the panels', () => {
     await openLayout(page, 'Empty page');
     await expect(page.getByRole('img', { name: 'Empty page, 2 graphs' })).toBeVisible();
     await tab(page, 'Graphs');
-    await settings(page).getByLabel('Panel B').selectOption({ label: '(empty)' });
+    await settings(page).getByRole('button', { name: 'Panel B', exact: true }).click();
+    await page.getByRole('menuitem', { name: '(empty)', exact: true }).click();
     await expect(page.getByRole('img', { name: 'Empty page, 1 graphs' })).toBeVisible();
   });
 });

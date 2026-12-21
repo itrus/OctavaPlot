@@ -356,6 +356,8 @@ describe.skipIf(!SERVER)('NIST StRD', () => {
       });
     }
     expect(wrong).toEqual([]);
+    // Lanczos2 and Lanczos3 from start 2 stop at their minimum without meeting the tolerance of nls (data of 5 digits): the server takes the last iterate (contract 44).
+    for (const id of ['Lanczos2', 'Lanczos3']) expect(nlFits.find((f) => f.dataset === id && f.start === 'start 2')?.converged, `${id} start 2`).toBe(true);
   }, 300000);
 
   it('nonlinear regression through the app: Misra1d is the hyperbola of the app (Bmax = b1, Kd = 1 / b2), from the starting values of the app', async () => {

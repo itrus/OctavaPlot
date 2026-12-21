@@ -87,10 +87,10 @@ describe('interpretation', () => {
     const { methods } = interpretation(read(T_REPLY), LABELS);
     const text = plain(methods);
     expect(text).toMatch(/^The mean of each column was compared with the test value of 0 using a two-sided one-sample t test, with 95% confidence intervals\./);
-    expect(text).toContain("Cohen's d was calculated as the difference between the mean and the test value divided by the standard deviation.");
-    expect(text).toContain("adjusted for the 2 columns tested by Holm's method, which controls the family-wise error rate");
-    expect(text).toContain('The Shapiro-Wilk test was used as a normality diagnostic, on the values.');
-    expect(text).toMatch(/Analyses were performed through OctavaPlot using R version 4\.6\.0 \[1\] and the rstatix package version 1\.1\.0 \[2\]\.$/);
+    expect(text).toContain("Cohen's d [1] was calculated as the difference between the mean and the test value divided by the standard deviation.");
+    expect(text).toContain("adjusted for the 2 columns tested by Holm's method [2], which controls the family-wise error rate");
+    expect(text).toContain('The Shapiro-Wilk test [3] was used as a normality diagnostic, on the values.');
+    expect(text).toMatch(/Analyses were performed through OctavaPlot using R version 4\.6\.0 \[4\] and the rstatix package version 1\.1\.0 \[5\]\.$/);
     // The values of Options are bold: the test value, the sides, the confidence level, the adjustment.
     expect(methods.filter((s) => typeof s !== 'string')).toEqual([{ bold: '0' }, { bold: 'two-sided' }, { bold: '95%' }, { bold: "Holm's method" }]);
     // Dropped: the assumption of the t test, and the remark that the diagnostic is for information only.
@@ -101,6 +101,9 @@ describe('interpretation', () => {
   it('lists the references in Vancouver style, numbered in the order of the citations, with the date of the answer as the date cited', () => {
     const { references } = interpretation(read(T_REPLY), LABELS);
     expect(references).toEqual([
+      'Cohen J. Statistical power analysis for the behavioral sciences. 2nd ed. Hillsdale (NJ): Lawrence Erlbaum Associates; 1988.',
+      'Holm S. A simple sequentially rejective multiple test procedure. Scand J Stat. 1979;6(2):65-70.',
+      'Shapiro SS, Wilk MB. An analysis of variance test for normality (complete samples). Biometrika. 1965;52(3-4):591-611. doi:10.1093/biomet/52.3-4.591',
       'R Core Team. R: a language and environment for statistical computing [Internet]. Version 4.6.0. Vienna (Austria): R Foundation for Statistical Computing; 2026 [cited 2026 Nov 28]. doi:10.32614/R.manuals. Available from: https://www.R-project.org/',
       'Kassambara A. rstatix: pipe-friendly framework for basic statistical tests [Internet]. R package version 1.1.0. 2026 [cited 2026 Nov 28]. doi:10.32614/CRAN.package.rstatix. Available from: https://rpkgs.datanovia.com/rstatix/',
     ]);
@@ -111,7 +114,7 @@ describe('interpretation', () => {
     expect(plain(less.methods)).toMatch(/^The mean of the column was compared with the test value of 1 using a one-sided \(alternative: the mean is below 1\) one-sample t test, with 90% confidence intervals\./);
     expect(plain(less.results[0].items[0])).toContain('the mean was not statistically significantly less than the test value of 1 (M = 0.75, SD = 1.789, 90% CI [-∞, 1.532])');
     const w = interpretation(read(W_REPLY), LABELS);
-    expect(plain(w.methods)).toMatch(/^The location of each column was compared with the test value of 0 using a one-sided \(alternative: the location is above 0\) Wilcoxon signed-rank test, with the pseudo-median \(the Hodges-Lehmann estimator\) and its 95% confidence interval;/);
+    expect(plain(w.methods)).toMatch(/^The location of each column was compared with the test value of 0 using a one-sided \(alternative: the location is above 0\) Wilcoxon signed-rank test \[1\], with the pseudo-median \(the Hodges-Lehmann estimator\) and its 95% confidence interval;/);
     expect(w.results[0].items.map(plain)).toEqual([
       'Drug 1 (n = 10; 1 value equal to 0, ranked with the others, adding nothing to V (Pratt)): the location was not statistically significantly greater than the test value of 0 (pseudo-median = 0.7, 95% CI [-0.25, ∞]), V = 36, p = .201 (exact, conditional on the ranks), r = 0.333. Shapiro-Wilk test: normality W = 0.926, p = .408.',
       'Drug 2 (n = 10): the location was greater than the test value of 0 (pseudo-median = 2.25, 95% CI [0.95, ∞]), V = 53.5, p = .003 (exact, conditional on the ranks), r = 0.945. Shapiro-Wilk test: normality W = 0.919, p = .351.',
@@ -127,7 +130,7 @@ describe('interpretationText', () => {
     expect(text.split('\n').filter((l) => ['Results', 'Methods', 'References'].includes(l))).toEqual(['Results', 'Methods', 'References']);
     expect(text).toContain('Results\nOne-sample t test\n- Drug 1 (n = 10): the mean was');
     expect(text).toContain('\n\nMethods\nThe mean of each column was compared');
-    expect(text).toMatch(/\n1\. R Core Team\..*\n2\. Kassambara A\./);
+    expect(text).toMatch(/\n4\. R Core Team\..*\n5\. Kassambara A\./);
     const one = { results: [{ heading: ['Heading'], items: [['only item']] }], methods: ['m'], references: [] };
     expect(interpretationText(one)).toBe('Results\nHeading\nonly item\n\nMethods\nm');
   });

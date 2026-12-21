@@ -6,6 +6,8 @@ import { powerName, type RegressionInput } from './regression';
 import type { LmResult, RegressionReply } from './regressionReply';
 import { checkSheetRows, checksMethods, checksNotes, checksSentence, pointsSheets, xyPointName, type PointsTable } from './diagnostics/diagnosticsText';
 import { residualPlotFits } from './diagnostics/residualPlotData';
+import { comparisonMethods, comparisonNotes, comparisonSentence, comparisonSheetRows } from './models/modelComparisonText';
+import { weightingMethods, weightingName } from './models/weighting';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from './report';
 
 /** The results of a linear regression as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
@@ -67,8 +69,11 @@ export function regressionSheet(reply: RegressionReply, labels: Labels, conventi
   });
   const checks = checkSheetRows(items, (g) => (g.unavailable === undefined ? g.diagnostics : undefined), precision);
   if (checks.length > 0) rows.push(gap('g-checks'), ...checks);
+  const compared = comparisonSheetRows(items, (g) => (g.unavailable === undefined ? g.modelComparison : undefined), precision);
+  if (compared.length > 0) rows.push(gap('g-models'), ...compared);
   const of = reply.options.power === undefined ? '' : ` of ${fittedY(reply)}`;
-  return { corner: degree ? `Polynomial of degree ${degree}${of} (lm)` : `Linear regression${of} (lm)`, columns: items.map((g) => ({ id: g.id, label: labels[g.id] ?? g.id })), rows };
+  const weighted = reply.options.weighting === undefined ? '' : `, weighted ${weightingName(reply.options.weighting)}`;
+  return { corner: degree ? `Polynomial of degree ${degree}${of}${weighted} (lm)` : `Linear regression${of}${weighted} (lm)`, columns: items.map((g) => ({ id: g.id, label: labels[g.id] ?? g.id })), rows };
 }
 
 /** What R said besides its numbers, and what the browser left out or assumed, one line each. */
@@ -79,6 +84,7 @@ export function regressionNotes(g: LmResult, labels: Labels, input: Pick<Regress
   for (const w of g.warnings) out.push({ id: g.id, label, text: `R: ${w.replace(/\s+/g, ' ')}.` });
   if (g.unavailable === undefined && input.xLabel === '') out.push({ id: g.id, label, text: 'The X column has no name.' });
   out.push(...checksNotes(g.id, label, g.diagnostics, g.unavailable === undefined));
+  if (g.unavailable === undefined) out.push(...comparisonNotes(g.id, label, g.modelComparison));
   return out;
 }
 
@@ -121,6 +127,7 @@ export function regressionInterpretation(reply: RegressionReply, labels: Labels,
     r`The tests assume that the points are independent, that the residuals are roughly normal with the same spread along the line, and that a straight line describes the relation.`,
   ];
   if (reply.options.power !== undefined) methods.splice(1, 0, powerMethods(reply.options.power));
+  if (reply.options.weighting !== undefined) methods.splice(1, 0, weightingMethods(reply.options.weighting));
   // The checks of each fit: a block after the results, and their methods, when R sent them (contract 36).
   const shape = reply.options.degree !== undefined ? 'the polynomial' : origin ? 'a line through the origin' : 'a straight line';
   const checks = reply.results.flatMap((g) => {
@@ -130,7 +137,11 @@ export function regressionInterpretation(reply: RegressionReply, labels: Labels,
   });
   const boxCoxLevel = reply.results.find((g) => g.unavailable === undefined && g.diagnostics?.boxCox?.level !== undefined)?.diagnostics?.boxCox?.level;
   if (checks.length > 0) methods.push(...checksMethods('x', 'lm', boxCoxLevel));
-  return buildInterpretation({ heading, items, after: checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [], tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
+  // The comparison with the second model, when the analysis asked for one (contract 41).
+  const compared = reply.results.flatMap((g) => (g.unavailable === undefined && g.modelComparison ? [comparisonSentence(labels[g.id] ?? g.id, g.modelComparison, precision)] : []));
+  if (compared.length > 0) methods.push(comparisonMethods());
+  const after = [...(compared.length > 0 ? [{ heading: 'Comparison of models', items: compared }] : []), ...(checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [])];
+  return buildInterpretation({ heading, items, after, tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
 }
 
 /**
