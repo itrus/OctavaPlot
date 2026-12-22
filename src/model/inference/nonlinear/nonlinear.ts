@@ -2,6 +2,9 @@ import type { Analysis, DataTable, NonlinearModel, NonlinearTest, ParameterConst
 import { regressionInput, type RegressionInput } from '../regression';
 import { STATS_PROTOCOL } from '../rReply';
 import { normalWeighting } from '../models/weighting';
+import { normalUnknowns } from '../unknowns/unknowns';
+import { potencyFor } from '../potency/potency';
+import { normalArea } from '../area/area';
 
 /**
  * The input of a nonlinear regression of an XY table, and the request sent to R (protocol 1, procedure "nonlinear"): the pairs are those of
@@ -44,6 +47,36 @@ export const NONLINEAR_INFO: Record<NonlinearModel, { label: string; about: stri
     equation: 'Y = Y0 * exp(K * X)',
     doseResponse: false,
   },
+  logistic: {
+    label: 'Logistic growth (sigmoid)',
+    about: 'An S-shaped rise (or fall, with a negative scale) to an asymptote, Xmid being the X at half of it: growth curves, with no baseline',
+    equation: 'Y = Asymptote / (1 + exp((Xmid - X) / Scale))',
+    doseResponse: false,
+  },
+  gompertz: {
+    label: 'Gompertz growth',
+    about: 'An asymmetric S-shaped rise to an asymptote, the fastest growth at the X of the inflection (Xi), at 1/e of the asymptote',
+    equation: 'Y = Asymptote * exp(-exp(-K * (X - Xi)))',
+    doseResponse: false,
+  },
+  gaussian: {
+    label: 'Gaussian peak',
+    about: 'A bell-shaped peak with its height (amplitude), position (mean) and width (SD), and the full width at half maximum; no baseline, so subtract one first',
+    equation: 'Y = Amplitude * exp(-(X - Mean)^2 / (2 * SD^2))',
+    doseResponse: false,
+  },
+  substrate: {
+    label: 'Substrate inhibition',
+    about: 'A hyperbola that falls again at high X: Vmax, Km, the inhibition constant Ki and the X of the highest Y; X from 0 up',
+    equation: 'Y = Vmax * X / (Km + X * (1 + X / Ki))',
+    doseResponse: false,
+  },
+  weibull: {
+    label: 'Weibull growth',
+    about: 'A rise from Asymptote - Drop at X = 0 to the asymptote, steeper or flatter than an exponential by the power; X from 0 up',
+    equation: 'Y = Asymptote - Drop * exp(-exp(Lrc) * X^Pwr)',
+    doseResponse: false,
+  },
 };
 
 /** The settings of a nonlinear regression, with the defaults where it has none (an analysis of another kind has none). */
@@ -67,6 +100,11 @@ export function nonlinearParameters(model: NonlinearModel, xScale: NonlinearTest
     case 'hyperbola': return [{ key: 'bmax', name: 'Bmax (Vmax)' }, { key: 'kd', name: 'Kd (Km)' }];
     case 'expDecay': return [{ key: 'y0', name: 'Y0' }, { key: 'plateau', name: 'Plateau' }, { key: 'k', name: 'K' }];
     case 'expGrowth': return [{ key: 'y0', name: 'Y0' }, { key: 'k', name: 'K' }];
+    case 'logistic': return [{ key: 'asym', name: 'Asymptote' }, { key: 'xmid', name: 'Xmid' }, { key: 'scal', name: 'Scale' }];
+    case 'gompertz': return [{ key: 'asym', name: 'Asymptote' }, { key: 'k', name: 'K' }, { key: 'xi', name: 'Xi (inflection X)' }];
+    case 'gaussian': return [{ key: 'amp', name: 'Amplitude' }, { key: 'mu', name: 'Mean' }, { key: 'sdev', name: 'SD' }];
+    case 'substrate': return [{ key: 'vmax', name: 'Vmax' }, { key: 'km', name: 'Km' }, { key: 'ki', name: 'Ki (inhibition)' }];
+    case 'weibull': return [{ key: 'asym', name: 'Asymptote' }, { key: 'drop', name: 'Drop' }, { key: 'lrc', name: 'Lrc (log rate)' }, { key: 'pwr', name: 'Pwr' }];
   }
 }
 
@@ -97,7 +135,7 @@ export function constraintsProblem(test: Pick<NonlinearTest, 'model' | 'xScale' 
     const v = c[key];
     if (!v) continue;
     if (v.lower !== undefined && v.upper !== undefined && !(v.lower < v.upper)) return `The lower bound of ${name} must be below its upper bound.`;
-    if (key === 'ec50' || key === 'kd') {
+    if (key === 'ec50' || key === 'kd' || key === 'km' || key === 'ki') {
       if (v.fixed !== undefined && !(v.fixed > 0)) return `${name} is a concentration: it must be fixed above 0.`;
       if (v.upper !== undefined && !(v.upper > 0)) return `The upper bound of ${name} must be above 0.`;
     }
@@ -117,10 +155,11 @@ export function nonlinearRequest(test: NonlinearTest, level: number, input: Nonl
   const other = comparedCurve(test);
   const scaled = dose || (other !== undefined && NONLINEAR_INFO[other].doseResponse);
   const constraints = normalConstraints({ ...test, xScale: dose ? test.xScale : 'conc' });
+  const potency = dose && !constraints && !normalWeighting(test.weighting) ? potencyFor(test.potency, input.series.map((s) => s.id)) : undefined;
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'nonlinear' as const,
-    options: { level, model: test.model, xScale: scaled ? test.xScale : ('conc' as const), ...(dose && test.ecx !== undefined ? { ecx: test.ecx } : {}), ...(other ? { compareWith: { model: other } } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}) },
+    options: { level, model: test.model, xScale: scaled ? test.xScale : ('conc' as const), ...(dose && test.ecx !== undefined ? { ecx: test.ecx } : {}), ...(other ? { compareWith: { model: other } } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(!normalWeighting(test.weighting) && normalUnknowns(test.unknowns) ? { unknowns: normalUnknowns(test.unknowns) } : {}), ...(potency ? { potency } : {}), ...(normalArea(test.area) ? { area: normalArea(test.area) } : {}), ...(normalUnknowns(test.predict) ? { predict: normalUnknowns(test.predict) } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

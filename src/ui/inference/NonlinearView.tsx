@@ -4,6 +4,10 @@ import { useMemo } from 'react';
 import { nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../../model/inference/nonlinear/nonlinear';
 import { readNonlinearReply } from '../../model/inference/nonlinear/nonlinearReply';
 import { nonlinearInterpretation, nonlinearNotes, nonlinearPlotFits, nonlinearPointsSheets, nonlinearSheet } from '../../model/inference/nonlinear/nonlinearText';
+import { predictTables } from '../../model/inference/predict/predictText';
+import { areaNotes, areaTables } from '../../model/inference/area/areaText';
+import { potencyNotes, potencyTables } from '../../model/inference/potency/potencyText';
+import { unknownsNotes, unknownsTables } from '../../model/inference/unknowns/unknownsText';
 import { nonlinearRScript } from '../../model/inference/rScript';
 import { addChart, composeCommands, patchAnalysis, patchLook, setNonlinearTest } from '../../state/commands';
 import { newId } from '../../model/ids';
@@ -31,7 +35,7 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
   const request = useMemo(
     // The options are compared by value: nonlinearTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? nonlinearRequest(test, analysis.level, input) : null),
-    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, analysis?.level, input],
+    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, JSON.stringify(test?.unknowns), test?.potency?.reference, test?.area?.from, test?.area?.to, JSON.stringify(test?.predict), analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readNonlinearReply(r.shown)), [r.shown]);
@@ -50,6 +54,7 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
         ? 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised) and by the standard error without the point (studentised), its leverage, and how much the curve changes without it (Cook\'s distance, DFFITS, the covariance ratio, DFBETAS), all on the tangent plane of the curve: approximations. "Influential by" names the measures past the rules of R\'s influence.measures.'
         : 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised, with the leverage of the tangent plane) and its leverage: how much the curve at the point depends on its own Y. "High leverage" marks a leverage above 3k/n (k parameters, n points).',
       residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
+      tables: [...predictTables(reply.results, labels, reply.options.level, reply.options.weighting !== undefined, precision), ...areaTables(reply.results, labels, reply.options.level, precision), ...potencyTables(reply.potency, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, false, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not fit a curve to any series. The notes below say why.' : undefined,
@@ -57,6 +62,9 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => nonlinearNotes(g, labels, reply)),
         ...plots.notes,
+        ...unknownsNotes(reply.results, labels),
+        ...potencyNotes(reply.potency, labels),
+        ...areaNotes(reply.results, labels),
       ],
     };
   }, [read, labels, precision, request, table, input]);
@@ -96,6 +104,7 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
             level={analysis.level}
             display={{ normality: false, lognormality: false, stars: convention, precision }}
             tableName={table.name}
+            series={input.series.map((s) => ({ id: s.id, label: s.label }))}
             onApply={(next, level, display) => {
               run('Analysis options', composeCommands(setNonlinearTest(analysis.id, next, level), patchAnalysis(analysis.id, displayPatch(display, analysis.kind, settings))));
               setOptionsOpen(false);

@@ -33,6 +33,7 @@ const VIF_HIGH = 10;
 export function multipleSheet(reply: MultipleReply, labels: Labels, convention: StarsConvention = 'four', precision = PRECISION_DEFAULT): Sheet {
   const g = reply.results[0];
   const level = pct(reply.options.level);
+  const standardised = g?.coefficients.some((c) => c.beta !== undefined) === true;
   const columns = [
     { id: 'value', label: 'Value' },
     { id: 'se', label: 'Std. error' },
@@ -41,6 +42,7 @@ export function multipleSheet(reply: MultipleReply, labels: Labels, convention: 
     { id: 'p', label: 'P value' },
     ...(convention !== 'none' ? [{ id: 'stars', label: 'Summary' }] : []),
     { id: 'vif', label: 'VIF' },
+    ...(standardised ? [{ id: 'beta', label: 'Std. beta' }, { id: 'partial', label: 'Partial r' }, { id: 'semipartial', label: 'Semipartial r' }] : []),
   ];
   const blank = columns.map(() => '');
   // A row of the fit: its value in the first column and, for the F test, the P value in its own.
@@ -71,8 +73,8 @@ export function multipleSheet(reply: MultipleReply, labels: Labels, convention: 
     if (g.fTest) rows.push(line('f', `F test of the model (df ${g.fTest.df1}, ${g.fTest.df2})`, n(g.fTest.statistic, precision), exact(g.fTest.statistic), g.fTest.p));
     rows.push(gap('g-coefficients'));
     g.coefficients.forEach((c, i) => {
-      const cells = [n(c.estimate, precision), n(c.se, precision), span(c.interval, precision), n(c.statistic, precision), pCell(c.p.value), ...(convention !== 'none' ? [stars(c.p.value, convention)] : []), c.vif ? n(c.vif, precision) : ''];
-      const exactCells = [exact(c.estimate), exact(c.se), spanExact(c.interval), exact(c.statistic), exact(c.p), ...(convention !== 'none' ? [''] : []), c.vif ? exact(c.vif) : ''];
+      const cells = [n(c.estimate, precision), n(c.se, precision), span(c.interval, precision), n(c.statistic, precision), pCell(c.p.value), ...(convention !== 'none' ? [stars(c.p.value, convention)] : []), c.vif ? n(c.vif, precision) : '', ...(standardised ? [n(c.beta, precision), n(c.partial, precision), n(c.semipartial, precision)] : [])];
+      const exactCells = [exact(c.estimate), exact(c.se), spanExact(c.interval), exact(c.statistic), exact(c.p), ...(convention !== 'none' ? [''] : []), c.vif ? exact(c.vif) : '', ...(standardised ? [exact(c.beta), exact(c.partial), exact(c.semipartial)] : [])];
       rows.push({ key: `c${i}`, label: termName(c, labels), cells, exact: exactCells });
     });
     // The checks of the fit (contract 36): each test with its statistic in the first column and its P value in its own.
@@ -121,13 +123,18 @@ export function multipleInterpretation(reply: MultipleReply, labels: Labels, hea
       const significant = c.p.value <= ALPHA;
       items.push(r`${b(name)}: ${significant ? 'statistically significant' : 'not statistically significant'} with the other predictors held fixed (B = ${F(c.estimate.value)}, ${level} CI [${F(c.interval[0].value)}, ${F(c.interval[1].value)}], t(${g.df}) = ${F(c.statistic.value)}, ${pText(c.p.value)}${c.vif ? `; VIF = ${F(c.vif.value)}` : ''}).`);
     }
+    // Which predictor matters most: the largest standardised coefficient (a fit with an intercept and more than one predictor).
+    const ranked = predictorTerms(g.coefficients).filter((c) => c.beta !== undefined && Number.isFinite(c.beta.value)).sort((x, y) => Math.abs(y.beta!.value) - Math.abs(x.beta!.value));
+    if (ranked.length > 1) items.push(r`In standard deviations, ${b(termName(ranked[0], labels))} has the largest effect on ${b(dependent)} (standardised coefficient ${F(ranked[0].beta!.value)}), then ${ranked.slice(1).map((c) => `${termName(c, labels)} (${F(c.beta!.value)})`).join(', ')}.`);
   }
   const predictors = reply.options.predictors.map((id) => labels[id] ?? id);
+  const standardised = g?.coefficients.some((c) => c.beta !== undefined) === true;
   const methods: Rich[] = [
     r`A ${b('multiple linear regression')} of ${dependent} on ${predictors.join(', ')}${origin ? ', through the origin (no intercept),' : ''} was fitted by least squares with ${b('lm')}, on the rows where every one of these variables had a value${input.averaged ? ' (the replicates of a series were averaged, for one value in each row)' : ''}.`,
     r`The ${b('coefficients')} are given with their standard errors, ${level} confidence intervals and t tests against 0; each is the change of ${dependent} for one unit of its predictor with the other predictors held fixed. The ${b('F test')} compares the model with the one with no predictor. The ${b('variance inflation factor')} of a predictor is 1 / (1 - R²) of it regressed on the other predictors.`,
     ...(power !== undefined ? [r`Each value of ${named} was replaced by ${b(dependent)} before the fit (every value must be above 0): the coefficients, R², the tests and the checks of the fit are those of ${dependent}.`] : []),
     ...(origin ? [r`Without an intercept the residual degrees of freedom are n − p (p predictors), and ${b('R²')} and the adjusted R² are measured about 0, as R does for a model without an intercept, not about the mean: they are larger than for a model with an intercept and are not comparable with it. The ${b('F test')} then compares the model with ${dependent} = 0.`] : []),
+    ...(standardised ? [r`The ${b('standardised coefficient')} (Std. beta) is the coefficient times the SD of its predictor over the SD of ${dependent}: the change of ${dependent} in its own SDs for one SD of the predictor, the other predictors held fixed, so predictors measured in different units can be compared. The ${b('partial correlation')} is the correlation of the predictor with ${dependent} once the other predictors are taken out of both (t / √(t² + df)); the ${b('semipartial correlation')} takes them out of the predictor only (t √((1 − R²) / df)), and its square is the part of the variance of ${dependent} that this predictor alone explains. A standardised coefficient is not a measure of importance when the predictors are correlated (see the VIF).`] : []),
     r`The tests assume that the rows are independent, that ${dependent} depends linearly on the predictors, and that the residuals are roughly normal with the same spread throughout.`,
   ];
   // The checks of the fit (contract 36), when R sent them.

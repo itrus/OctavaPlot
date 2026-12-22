@@ -15,8 +15,19 @@ import type { ResidualPlotFit } from '../../model/inference/diagnostics/residual
 import type { PointsTable } from '../../model/inference/diagnostics/diagnosticsText';
 import { rocPlot } from '../../chart/export/rocPlot';
 import { blandPlot } from '../../chart/export/blandPlot';
+import { comparisonPlot } from '../../chart/export/comparisonPlot';
+import { quantilePlot } from '../../chart/export/quantilePlot';
+import { smoothPlot } from '../../chart/export/smoothPlot';
+import { segmentedPlot } from '../../chart/export/segmentedPlot';
+import { calibrationPlot } from '../../chart/export/calibrationPlot';
+import { dosePlot } from '../../chart/export/dosePlot';
+import type { DosePlotFit } from '../../model/inference/logistic/doseText';
+import type { CalibrationPlotFit } from '../../model/inference/multiple/multipleLogisticText';
+import type { SegmentedPlotFit } from '../../model/inference/segmented/segmentedText';
+import type { SmoothPlotFit } from '../../model/inference/smooth/smoothText';
+import type { QuantilePlotFit } from '../../model/inference/quantile/quantileText';
 import type { RocPlotFit } from '../../model/inference/roc/rocReply';
-import type { BlandPlotFit } from '../../model/inference/bland/blandReply';
+import type { BlandPlotFit, ComparisonPlotFit } from '../../model/inference/bland/blandReply';
 import { PlotFigure } from '../components/PlotFigure';
 import { InterpretationPanel, ResultTabBar, resultTabId, RText, type ResultTab } from './ResultTabs';
 import type { RRunState } from './useRRun';
@@ -55,6 +66,18 @@ export interface RContent {
   rocPlots?: RocPlotFit[];
   /** The Bland-Altman plot of each series of an agreement analysis: a tab for each series after the ROC curve tabs. */
   blandPlots?: BlandPlotFit[];
+  /** The comparison plot (B against A with the lines asked for) of each series of an agreement analysis: a tab for each series after the Bland-Altman plot tabs. */
+  comparisonPlots?: ComparisonPlotFit[];
+  /** The plot of a quantile regression (the points and a line at each percentile) of each series: a tab for each series after the comparison plot tabs. */
+  quantilePlots?: QuantilePlotFit[];
+  /** The plot of a smooth trend (the points, the curve and its confidence band) of each series: a tab for each series after the quantile plot tabs. */
+  smoothPlots?: SmoothPlotFit[];
+  /** The plot of a segmented regression (the points, the two lines and the breakpoint with its interval) of each series: a tab for each series after the smooth trend plot tabs. */
+  segmentedPlots?: SegmentedPlotFit[];
+  /** The calibration plot of a logistic regression (the groups of rows against the diagonal): a tab after the segmented plot tabs. */
+  calibrationPlots?: CalibrationPlotFit[];
+  /** The dose-response curve of proportions (the groups, the fitted curve and band, the ED values): a tab after the calibration plot. */
+  dosePlots?: DosePlotFit[];
   /** What was analysed, the conclusion in plain words and the checks of the conditions, over the sheet of the Results tab. */
 }
 
@@ -113,17 +136,53 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
     return picture ? [{ label: fit.label, picture }] : [];
   }), [content?.blandPlots]);
   const hasBland = blandPictures.length > 0;
+  const comparisonPictures = useMemo(() => (content?.comparisonPlots ?? []).flatMap((fit) => {
+    const picture = comparisonPlot(fit);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.comparisonPlots]);
+  const hasComparison = comparisonPictures.length > 0;
+  const quantilePictures = useMemo(() => (content?.quantilePlots ?? []).flatMap((fit) => {
+    const picture = quantilePlot(fit);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.quantilePlots]);
+  const hasQuantile = quantilePictures.length > 0;
+  const smoothPictures = useMemo(() => (content?.smoothPlots ?? []).flatMap((fit) => {
+    const picture = smoothPlot(fit);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.smoothPlots]);
+  const hasSmooth = smoothPictures.length > 0;
+  const segmentedPictures = useMemo(() => (content?.segmentedPlots ?? []).flatMap((fit) => {
+    const picture = segmentedPlot(fit);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.segmentedPlots]);
+  const hasSegmented = segmentedPictures.length > 0;
+  const calibrationPictures = useMemo(() => (content?.calibrationPlots ?? []).flatMap((fit) => {
+    const picture = calibrationPlot(fit);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.calibrationPlots]);
+  const hasCalibration = calibrationPictures.length > 0;
+  const dosePictures = useMemo(() => (content?.dosePlots ?? []).flatMap((fit) => {
+    const picture = dosePlot(fit);
+    return picture ? [{ label: fit.label, picture }] : [];
+  }), [content?.dosePlots]);
+  const hasDose = dosePictures.length > 0;
   const hasResiduals = residualTables.length > 0;
   const hasResidualPlots = residualPictures.length > 0;
-  const tab: ResultTab = chosenTab === 'table' && extraTables.length === 0 ? 'results' : chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab === 'risk' && !hasRisk ? 'results' : chosenTab === 'residuals' && !hasResiduals ? 'results' : chosenTab === 'residualPlots' && !hasResidualPlots ? 'results' : chosenTab === 'rocPlots' && !hasRoc ? 'results' : chosenTab === 'blandPlots' && !hasBland ? 'results' : chosenTab;
+  const tab: ResultTab = chosenTab === 'table' && extraTables.length === 0 ? 'results' : chosenTab === 'plot' && !hasPlot ? 'results' : chosenTab === 'risk' && !hasRisk ? 'results' : chosenTab === 'residuals' && !hasResiduals ? 'results' : chosenTab === 'residualPlots' && !hasResidualPlots ? 'results' : chosenTab === 'rocPlots' && !hasRoc ? 'results' : chosenTab === 'blandPlots' && !hasBland ? 'results' : chosenTab === 'comparisonPlots' && !hasComparison ? 'results' : chosenTab === 'quantilePlots' && !hasQuantile ? 'results' : chosenTab === 'smoothPlots' && !hasSmooth ? 'results' : chosenTab === 'segmentedPlots' && !hasSegmented ? 'results' : chosenTab === 'calibrationPlots' && !hasCalibration ? 'results' : chosenTab === 'dosePlots' && !hasDose ? 'results' : chosenTab;
   // The data set of a Residuals or Residual plots tab; the first when there are fewer data sets than before.
-  const count = tab === 'table' ? extraTables.length : tab === 'residuals' ? residualTables.length : tab === 'residualPlots' ? residualPictures.length : tab === 'rocPlots' ? rocPictures.length : tab === 'blandPlots' ? blandPictures.length : 1;
+  const count = tab === 'table' ? extraTables.length : tab === 'residuals' ? residualTables.length : tab === 'residualPlots' ? residualPictures.length : tab === 'rocPlots' ? rocPictures.length : tab === 'blandPlots' ? blandPictures.length : tab === 'comparisonPlots' ? comparisonPictures.length : tab === 'quantilePlots' ? quantilePictures.length : tab === 'smoothPlots' ? smoothPictures.length : tab === 'segmentedPlots' ? segmentedPictures.length : tab === 'calibrationPlots' ? calibrationPictures.length : tab === 'dosePlots' ? dosePictures.length : 1;
   const part = chosen.part < count ? chosen.part : 0;
   const extraTable = extraTables[part];
   const residualTable = residualTables[part];
   const residualPicture = residualPictures[part];
   const rocPicture = rocPictures[part];
   const blandPicture = blandPictures[part];
+  const comparisonPicture = comparisonPictures[part];
+  const quantilePicture = quantilePictures[part];
+  const smoothPicture = smoothPictures[part];
+  const segmentedPicture = segmentedPictures[part];
+  const calibrationPicture = calibrationPictures[part];
+  const dosePicture = dosePictures[part];
   // The tabs that show a sheet: its cells can be selected and copied.
   const sheetTab = tab === 'results' || tab === 'table' || tab === 'risk' || tab === 'residuals';
   const shown = tab === 'table' ? extraTable?.sheet : tab === 'risk' ? content?.risk : tab === 'residuals' ? residualTable?.sheet : content?.sheet;
@@ -147,6 +206,12 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
       : tab === 'residualPlots' ? [residualPicture?.picture.svg ?? '', 'The plots were copied to the clipboard as SVG text.']
       : tab === 'rocPlots' ? [rocPicture?.picture.svg ?? '', 'The ROC curve was copied to the clipboard as SVG text.']
       : tab === 'blandPlots' ? [blandPicture?.picture.svg ?? '', 'The Bland-Altman plot was copied to the clipboard as SVG text.']
+      : tab === 'comparisonPlots' ? [comparisonPicture?.picture.svg ?? '', 'The comparison plot was copied to the clipboard as SVG text.']
+      : tab === 'quantilePlots' ? [quantilePicture?.picture.svg ?? '', 'The quantile plot was copied to the clipboard as SVG text.']
+      : tab === 'smoothPlots' ? [smoothPicture?.picture.svg ?? '', 'The smooth trend plot was copied to the clipboard as SVG text.']
+      : tab === 'segmentedPlots' ? [segmentedPicture?.picture.svg ?? '', 'The segmented regression plot was copied to the clipboard as SVG text.']
+      : tab === 'calibrationPlots' ? [calibrationPicture?.picture.svg ?? '', 'The calibration plot was copied to the clipboard as SVG text.']
+      : tab === 'dosePlots' ? [dosePicture?.picture.svg ?? '', 'The dose-response curve was copied to the clipboard as SVG text.']
       : tab === 'interpretation' ? [interpretationText(content.interpretation), 'The interpretation was copied to the clipboard.']
       : tab === 'input' ? [content.rInput, 'The R script was copied to the clipboard.']
       : tab === 'output' ? [content.rOutput, 'What R printed was copied to the clipboard.']
@@ -179,7 +244,7 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
 
   return (
     <div className="analysis-view" onKeyDown={onViewKey}>
-      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tables={extraTables.map((t) => t.label)} residuals={residualTables.map((r) => r.label)} residualPlots={residualPictures.map((r) => r.label)} rocPlots={rocPictures.map((r) => r.label)} blandPlots={blandPictures.map((r) => r.label)} tab={tab} part={part} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null && !pending} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
+      <ResultTabBar hasPlot={hasPlot} hasRisk={hasRisk} tables={extraTables.map((t) => t.label)} residuals={residualTables.map((r) => r.label)} residualPlots={residualPictures.map((r) => r.label)} rocPlots={rocPictures.map((r) => r.label)} blandPlots={blandPictures.map((r) => r.label)} comparisonPlots={comparisonPictures.map((r) => r.label)} quantilePlots={quantilePictures.map((r) => r.label)} smoothPlots={smoothPictures.map((r) => r.label)} segmentedPlots={segmentedPictures.map((r) => r.label)} calibrationPlots={calibrationPictures.map((r) => r.label)} dosePlots={dosePictures.map((r) => r.label)} tab={tab} part={part} onTab={setTab} onOptions={onOptions} onCopy={() => void copy()} canCopy={content !== null && !pending} onRecalculate={run.recalculate} onGraph={content ? onGraph : undefined} />
       <div className="results-scroller" id="result-tab-panel" role="tabpanel" aria-labelledby={resultTabId(tab, part)} tabIndex={0} onKeyDown={onScrollerKey} onCopy={sheetTab ? selection.onCopy : undefined} onMouseUp={selection.release} onMouseLeave={selection.release}>
         {blocked ? (
           blocked
@@ -241,6 +306,42 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
                   <>
                     <PlotFigure plot={blandPicture.picture} name={blandPictures.length > 1 ? `${name} ${blandPicture.label}` : name} />
                     <p className="muted small results-note">The difference of each pair against the mean of the pair. The solid line is the bias, the dashed lines the limits of agreement, each with the shaded band of its confidence interval; a dotted grey line shows a proportional bias when there is one. Point at a mark for its values.</p>
+                  </>
+                )}
+                {tab === 'comparisonPlots' && comparisonPicture && (
+                  <>
+                    <PlotFigure plot={comparisonPicture.picture} name={comparisonPictures.length > 1 ? `${name} ${comparisonPicture.label}` : name} />
+                    <p className="muted small results-note">Method B against method A for each pair, on axes of the same range. The thin dashed line is identity (B = A); the solid lines are the regressions asked for in Options. Agreement means a line on the diagonal: its slope near 1 and its intercept near 0, which the intervals in the Results tab say. Point at a mark for its values.</p>
+                  </>
+                )}
+                {tab === 'quantilePlots' && quantilePicture && (
+                  <>
+                    <PlotFigure plot={quantilePicture.picture} name={quantilePictures.length > 1 ? `${name} ${quantilePicture.label}` : name} />
+                    <p className="muted small results-note">The points and the line fitted at each percentile (quantile regression). The heavier line is the median; lines for the lower and upper percentiles that fan out show that the spread of Y grows with X.</p>
+                  </>
+                )}
+                {tab === 'smoothPlots' && smoothPicture && (
+                  <>
+                    <PlotFigure plot={smoothPicture.picture} name={smoothPictures.length > 1 ? `${name} ${smoothPicture.label}` : name} />
+                    <p className="muted small results-note">The points, the smooth trend (a penalised spline, with the amount of smoothing chosen from the data) and the shaded confidence band of the mean curve. A band that holds a flat line all along means no trend is shown.</p>
+                  </>
+                )}
+                {tab === 'segmentedPlots' && segmentedPicture && (
+                  <>
+                    <PlotFigure plot={segmentedPicture.picture} name={segmentedPictures.length > 1 ? `${name} ${segmentedPicture.label}` : name} />
+                    <p className="muted small results-note">The points, the line before and the line after the breakpoint, and the breakpoint (dashed) with its profile interval shaded. An interval that runs to an edge of the plot means the data do not pin the breakpoint on that side.</p>
+                  </>
+                )}
+                {tab === 'calibrationPlots' && calibrationPicture && (
+                  <>
+                    <PlotFigure plot={calibrationPicture.picture} name={name} />
+                    <p className="muted small results-note">The groups of rows by fitted probability: the mean fitted probability against the observed rate of events, with its exact interval. Points on the dashed diagonal are well calibrated; points below it are over-predicted (the model says more events than happen), points above under-predicted.</p>
+                  </>
+                )}
+                {tab === 'dosePlots' && dosePicture && (
+                  <>
+                    <PlotFigure plot={dosePicture.picture} name={dosePictures.length > 1 ? `${name} ${dosePicture.label}` : name} />
+                    <p className="muted small results-note">The observed proportion of responders at each dose with its exact interval (open circles), the fitted curve with its confidence band, and each ED (the dose at a response) with its Fieller interval as a bar on the dashed lines.</p>
                   </>
                 )}
                 {tab === 'interpretation' && <InterpretationPanel value={content.interpretation} />}

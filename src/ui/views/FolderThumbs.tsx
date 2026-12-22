@@ -97,7 +97,7 @@ function AnalysisThumb({ analysis, project }: { analysis: Analysis; project: Pro
       {analysis.kind === 'logistic' && <span className="muted">{analysis.logistic ? 'Simple logistic regression' : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'multiple' && <span className="muted">{analysis.multiple ? `${(analysis.multiple.predictors?.length ?? 'All the other')} predictor${analysis.multiple.predictors?.length === 1 ? '' : 's'}` : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'auc' && <span className="muted">{analysis.auc ? `Baseline Y = ${aucTestOf(analysis).baseline}` : 'Settings not chosen yet'}</span>}
-      {analysis.kind === 'bland' && <span className="muted">{analysis.bland ? (blandTestOf(analysis).scale === 'ratio' ? 'Ratio B / A' : 'Difference B − A') : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'bland' && <span className="muted">{analysis.bland ? `${blandTestOf(analysis).scale === 'ratio' ? 'Ratio B / A' : 'Difference B − A'}${analysis.bland.deming !== undefined ? ', Deming' : ''}${analysis.bland.passingBablok ? ', Passing-Bablok' : ''}` : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'roc' && <span className="muted">{analysis.roc ? `A ${rocTestOf(analysis).direction} score goes with the event` : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'outliers' && <span className="muted">{analysis.outliers ? OUTLIER_INFO[outliersTestOf(analysis).method].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'logrank' && <span className="muted">{analysis.logRank ? LOGRANK_INFO[logRankTestOf(analysis).weights].label : 'Settings not chosen yet'}</span>}

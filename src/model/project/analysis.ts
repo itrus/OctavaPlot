@@ -89,7 +89,7 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
   {
     kind: 'multiple',
     label: 'Multiple regression',
-    description: 'Explains one column of a column table (or of an XY table) by several others with lm in R, on the rows where all have a value: each coefficient with its error, t test, confidence interval and variance inflation factor, R squared, adjusted R squared and the F test of the model. Calculated by R.',
+    description: 'Explains one column of a column table (or of an XY table) by several others with lm in R, on the rows where all have a value: each coefficient with its error, t test, confidence interval and variance inflation factor, R squared, adjusted R squared and the F test of the model; or, when the variable explained is 0 or 1, a logistic regression with glm: the adjusted odds ratios with profile-likelihood intervals and a likelihood-ratio test of each predictor. Calculated by R.',
   },
   {
     kind: 'roc',
@@ -99,7 +99,7 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
   {
     kind: 'bland',
     label: 'Bland-Altman agreement',
-    description: 'How well two methods agree, from an XY table (X the first method, each Y series a second method measuring the same samples) with R: the bias (mean difference) with its confidence interval and t test, the 95% limits of agreement with their intervals, the proportional bias (the difference against the mean), a test of normality of the differences and the Bland-Altman plot; on the ratio scale for errors that grow with the size. Calculated by R.',
+    description: 'How well two methods agree, from an XY table (X the first method, each Y series a second method measuring the same samples) with R: the bias (mean difference) with its confidence interval and t test, the 95% limits of agreement with their intervals, the proportional bias (the difference against the mean), a test of normality of the differences and the Bland-Altman plot; on the ratio scale for errors that grow with the size. Options can add the Deming and Passing-Bablok regressions of B on A (slope and intercept with intervals, and a comparison plot). Calculated by R.',
   },
   {
     kind: 'auc',

@@ -1,5 +1,5 @@
 import { isObj } from '../../../util/isObj';
-import { need, num, readNum, readTestReply, ShapeError, str, strings, type RNum } from '../rReply';
+import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from '../rReply';
 import { readCoefficient, type Coefficient } from '../regressionReply';
 import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnosticsReply';
 
@@ -8,6 +8,12 @@ import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnostics
 /** A coefficient (its name is "Intercept" or the ID of the predictor) with the variance inflation factor of a predictor. */
 export interface MultipleCoefficient extends Coefficient {
   vif?: RNum;
+  /** Since contract 58, for a predictor of a fit with an intercept: the standardised coefficient (b sd(x) / sd(y)) with its standard error and interval, the partial correlation and the semipartial correlation. */
+  beta?: RNum;
+  betaSe?: RNum;
+  betaInterval?: RInterval;
+  partial?: RNum;
+  semipartial?: RNum;
 }
 
 export interface MultipleResult {
@@ -43,6 +49,14 @@ function readResult(g: unknown, i: number): MultipleResult {
     coefficients: list(g.coefficients).map((c, k): MultipleCoefficient => {
       const read: MultipleCoefficient = readCoefficient(c, `${at}.coefficients[${k}]`);
       if (isObj(c) && c.vif !== undefined) read.vif = readNum(c.vif, `${at}.coefficients[${k}].vif`);
+      if (isObj(c)) {
+        const where = `${at}.coefficients[${k}]`;
+        if (c.beta !== undefined) read.beta = readNum(c.beta, `${where}.beta`);
+        if (c.betaSe !== undefined) read.betaSe = readNum(c.betaSe, `${where}.betaSe`);
+        if (c.betaInterval !== undefined) read.betaInterval = readInterval(c.betaInterval, `${where}.betaInterval`);
+        if (c.partial !== undefined) read.partial = readNum(c.partial, `${where}.partial`);
+        if (c.semipartial !== undefined) read.semipartial = readNum(c.semipartial, `${where}.semipartial`);
+      }
       return read;
     }),
     aliased: strings(g.aliased),

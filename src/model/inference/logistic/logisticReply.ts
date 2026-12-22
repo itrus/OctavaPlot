@@ -27,6 +27,10 @@ export interface LogisticResult {
   xAt: XAt[];
   likelihoodRatio?: { statistic: RNum; df: number; p: RNum };
   tjur?: RNum;
+  /** Firth's fit (contract 67): the penalised log-likelihood, and whether the ordinary fit has no maximum because an X separates the 0s and 1s. Then the statistic of a coefficient is its penalised likelihood-ratio chi-squared, and there is no AIC or deviance. */
+  firth?: boolean;
+  separated?: boolean;
+  penalisedLogLik?: RNum;
   aic?: RNum;
   deviance?: RNum;
   nullDeviance?: RNum;
@@ -51,6 +55,9 @@ function readResult(g: unknown, i: number): LogisticResult {
     warnings: strings(g.warnings),
     output: str(g.output) ?? '',
   };
+  if (g.firth === true) out.firth = true;
+  if (typeof g.separated === 'boolean') out.separated = g.separated;
+  if (g.penalisedLogLik !== undefined) out.penalisedLogLik = readNum(g.penalisedLogLik, `${at}.penalisedLogLik`);
   if (typeof g.events === 'number') out.events = g.events;
   if (typeof g.nonEvents === 'number') out.nonEvents = g.nonEvents;
   if (typeof g.df === 'number') out.df = g.df;
@@ -66,5 +73,5 @@ function readResult(g: unknown, i: number): LogisticResult {
 
 /** The reply as typed values, or what about its shape this version cannot read. */
 export const readLogisticReply = (reply: unknown) =>
-  readTestReply(reply, ['logistic'] as const, (o): { level: number; xAt?: number } => ({ level: need(num(o.level), 'options.level'), ...(num(o.xAt) !== undefined ? { xAt: num(o.xAt) } : {}) }), readResult);
+  readTestReply(reply, ['logistic'] as const, (o): { level: number; xAt?: number; firth?: boolean } => ({ level: need(num(o.level), 'options.level'), ...(num(o.xAt) !== undefined ? { xAt: num(o.xAt) } : {}), ...(o.firth === true ? { firth: true } : {}) }), readResult);
 export type LogisticReply = Extract<ReturnType<typeof readLogisticReply>, { ok: true }>['reply'];

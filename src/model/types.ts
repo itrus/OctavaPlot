@@ -1078,8 +1078,8 @@ export interface RepeatedTest {
 /** How the p-values are adjusted for testing several columns, categories or pairs at once: not at all, or by one of the methods of R's p.adjust. */
 export type PAdjust = 'none' | 'holm' | 'bonferroni' | 'hochberg' | 'hommel' | 'bh';
 
-/** The curves of a nonlinear regression: the four-parameter dose-response curve, the same with the Hill slope fixed at 1 or -1 (the sign of the trend), the hyperbola (one-site binding, Michaelis-Menten), exponential decay and growth. */
-export type NonlinearModel = 'dr4' | 'dr3' | 'hyperbola' | 'expDecay' | 'expGrowth';
+/** The curves of a nonlinear regression: the four-parameter dose-response curve, the same with the Hill slope fixed at 1 or -1 (the sign of the trend), the hyperbola (one-site binding, Michaelis-Menten), exponential decay and growth, and (since 22 December 2026, contract 57) the logistic, Gompertz, Gaussian peak, substrate-inhibition and Weibull growth curves. */
+export type NonlinearModel = 'dr4' | 'dr3' | 'hyperbola' | 'expDecay' | 'expGrowth' | 'logistic' | 'gompertz' | 'gaussian' | 'substrate' | 'weibull';
 /** The X of a dose-response curve is the concentration, or its base 10 logarithm. */
 export type NonlinearXScale = 'conc' | 'log10';
 
@@ -1087,7 +1087,19 @@ export type NonlinearXScale = 'conc' | 'log10';
 export interface LogisticTest {
   /** Also give the X at this probability of an event, in percent (above 0, below 100); the X at 50% is always given. Absent = none. */
   xAt?: number;
+  /** Firth's penalised logistic regression (since 22 December 2026, contract 67): finite estimates when an X separates the 0s and 1s. Absent = the ordinary fit. Not with grouped data. */
+  firth?: boolean;
+  /**
+   * Grouped data (since 22 December 2026, contract 66): the Y series are not cases of 0 and 1 but counts, "responders out of n at each dose": the series of the responders and the
+   * series of the group sizes. Absent = cases (every Y 0 or 1). The X column is the dose.
+   */
+  grouped?: { responders: Id; total: Id };
+  /** The link of a grouped fit: logit (the default, absent), probit or complementary log-log. Only with `grouped`. */
+  link?: DoseLink;
 }
+
+/** The link of a dose-response fit of proportions. */
+export type DoseLink = 'logit' | 'probit' | 'cloglog';
 
 /** The settings of a multiple linear regression of a column table (or an XY table): one variable on one or more others. */
 export interface MultipleTest {
@@ -1099,6 +1111,22 @@ export interface MultipleTest {
   origin?: true;
   /** Since 21 December 2026: the variable explained is fitted as a power of it (-2, -1, -0.5, 0 = log, 0.5 or 2; absent = 1, as it is; never with the origin). */
   power?: number;
+  /** Since 22 December 2026 (contract 59): a logistic regression of the variable explained (every value 0 or 1) instead of least squares; absent = least squares. Never with the origin or a power. */
+  logistic?: true;
+  /** Since 22 December 2026 (contract 61): a Poisson regression of the variable explained (a count) instead of least squares; absent = least squares. Never with the origin, a power or logistic. */
+  poisson?: true;
+  /** With poisson: the variable of exposure (time, area, volume; every value above 0) whose log is the offset, so that the model compares rates; absent = none. It is not a predictor. */
+  offset?: Id;
+  /** Since 22 December 2026 (contract 62): with poisson, quasi-Poisson or the negative binomial for counts that vary more than Poisson allows; absent = Poisson. */
+  family?: 'quasipoisson' | 'negbin';
+  /** Since 22 December 2026 (contract 63): a Gamma regression (log link) of a positive, right-skewed variable instead of least squares; absent = least squares. Never with the origin, a power, logistic or poisson. */
+  gamma?: true;
+  /** Since 22 December 2026 (contract 64): a multinomial regression of a variable with 3 to 10 different values (categories coded by numbers) instead of least squares; absent = least squares. Never with the origin, a power, logistic, poisson or gamma. */
+  multinomial?: true;
+  /** With multinomial: the value of the variable explained that is the reference category; absent = the smallest. */
+  reference?: number;
+  /** Since 22 December 2026 (contract 65): an ordinal (proportional-odds) regression of a variable with 3 to 10 different values, ordered by value, instead of least squares; absent = least squares. Never with the origin, a power, logistic, poisson, gamma or multinomial. */
+  ordinal?: true;
 }
 
 /** Fixed weights of a least-squares fit (contract 45): each point weighted by 1/Y, 1/Y², 1/X or 1/X² of its own observed value (absent = every point counts the same). */
@@ -1117,6 +1145,16 @@ export interface RegressionTest {
   compareWith?: { origin: boolean; degree?: number };
   /** Since 21 December 2026 (contract 45): fixed weights; absent = unweighted. Never with a power of Y. */
   weighting?: FitWeighting;
+  /** Since 22 December 2026 (contract 49): measured Y values whose X is read off the line (unknowns of a standard curve); absent = none. Only for a straight line, with Y as it is and no weights. */
+  unknowns?: number[];
+  /** Since 22 December 2026 (contract 53): a robust refit of the straight line (M-estimation, MASS::rlm) beside the least-squares fit; absent = none. Only a straight line with Y as it is and no weights. */
+  robust?: 'huber' | 'bisquare';
+  /** Since 22 December 2026 (contract 54): the straight line fitted at these quantiles (1 to 9 numbers above 0 and below 1, ascending; quantreg::rq) beside the least-squares fit; absent = none. Only a straight line with Y as it is and no weights. */
+  quantiles?: number[];
+  /** Since 22 December 2026 (contract 55): a smooth trend with a confidence band (mgcv::gam, REML) beside the least-squares fit; absent = none. Not with weights. */
+  smooth?: true;
+  /** Since 22 December 2026 (contract 56): a segmented regression (two straight lines joined at a breakpoint, with the breakpoint and its profile interval) beside the least-squares fit; absent = none. Not with weights. */
+  segmented?: true;
 }
 
 /** The settings of the ROC curve of an XY table (X the score, Y 0 or 1): whether a higher or a lower score goes with the event, and optionally a cutoff to classify at. The confidence level is the analysis's `level`. */
@@ -1125,9 +1163,15 @@ export interface RocTest {
   cutoff?: number;
 }
 
-/** The settings of the Bland-Altman agreement of an XY table (X the first method, each Y series a second one): the scale of the differences, B - A or the ratio B / A (every value above 0; the logarithms are analysed). The confidence level is the analysis's `level`. */
+/**
+ * The settings of the Bland-Altman agreement of an XY table (X the first method, each Y series a second one): the scale of the differences, B - A or the ratio B / A (every value above 0; the logarithms are analysed),
+ * and the lines of the comparison of the two methods asked for beside it: the Deming regression (the error ratio, the variance of the error of B over that of A, above 0) and the Passing-Bablok regression.
+ * Both are absent until asked for. The confidence level is the analysis's `level`.
+ */
 export interface BlandTest {
   scale: 'difference' | 'ratio';
+  deming?: number;
+  passingBablok?: boolean;
 }
 
 /** The settings of the area under the curve of an XY table. */
@@ -1172,6 +1216,14 @@ export interface NonlinearTest {
   profile?: boolean;
   /** Since 21 December 2026 (contract 45): fixed weights (nls weights); absent = unweighted. */
   weighting?: FitWeighting;
+  /** Since 22 December 2026 (contract 49): measured Y values whose X is read off the curve (unknowns of a standard curve); absent = none. Not with weights. */
+  unknowns?: number[];
+  /** Since 22 December 2026 (contract 50): the series that is the reference of the relative potency of the other series (dose-response curves, no weights or constraints); absent = none. */
+  potency?: { reference: Id };
+  /** Since 22 December 2026 (contract 51): the area under the fitted curve between two values of X (the X of the fit); absent = none. */
+  area?: { from: number; to: number };
+  /** Since 22 December 2026 (contract 52): X values (the X of the fit) at which the fitted Y is read, with its intervals; absent = none. */
+  predict?: number[];
 }
 
 /**

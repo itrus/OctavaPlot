@@ -14,7 +14,7 @@ function xyProject(columns: number[][]): Project {
     ...base,
     rowCount,
     rows: Array.from({ length: rowCount }, (_, i) => ({ id: `r${i}`, title: '' })),
-    groups: columns.map((cells, gi) => ({ ...base.groups[Math.min(gi, base.groups.length - 1)], id: `xy-g${gi}`, name: ['X', 'Y'][gi], observations: cells.map((value, ri) => ({ id: `o${gi}-${ri}`, value })) })),
+    groups: columns.map((cells, gi) => ({ ...base.groups[Math.min(gi, base.groups.length - 1)], id: `xy-g${gi}`, name: ['X', 'Y'][gi] ?? `Y${gi}`, observations: cells.map((value, ri) => ({ id: `o${gi}-${ri}`, value })) })),
   };
   return { ...p, dataTables: p.dataTables.map((t) => (t.id === 'xy' ? table : t)) };
 }
@@ -59,4 +59,18 @@ export function pagedPlotJson(columns: number[][], kind: 'roc' | 'bland'): strin
   p = addLayout('pg', { arrangement: { kind: 'grid', cols: 1, rows: 1 } })(p);
   p = setLayoutResult('pg', 0, 'res', 'an', kind === 'roc' ? 'rocPlots' : 'blandPlots', kind === 'roc' ? 'ROC curve' : 'Bland-Altman plot')(p);
   return stringifyProject({ ...p, name: 'paged' });
+}
+
+/** The same with a multiple regression: the first Y series is explained by X and the other series (the first settings of the table). */
+export function multipleProjectJson(columns: number[][]): string {
+  let p = xyProject(columns);
+  p = addAnalysis('an', 'xy', 'multiple')(p);
+  return stringifyProject({ ...p, name: 'multiple' });
+}
+
+/** The same with a simple logistic regression (default settings: its window opens by itself on the first visit). */
+export function logisticProjectJson(columns: number[][]): string {
+  let p = xyProject(columns);
+  p = addAnalysis('an', 'xy', 'logistic')(p);
+  return stringifyProject({ ...p, name: 'dose' });
 }

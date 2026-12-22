@@ -14,7 +14,14 @@ export const DEFAULT_BLAND_TEST: BlandTest = { scale: 'difference' };
 export const blandTestOf = (analysis: Pick<Analysis, 'bland'>): BlandTest => ({ ...DEFAULT_BLAND_TEST, ...analysis.bland });
 
 /** The settings as they are kept. */
-export const normalBlandTest = (test: BlandTest): BlandTest => ({ scale: test.scale === 'ratio' ? 'ratio' : 'difference' });
+export const normalBlandTest = (test: BlandTest): BlandTest => ({
+  scale: test.scale === 'ratio' ? 'ratio' : 'difference',
+  ...(typeof test.deming === 'number' && Number.isFinite(test.deming) && test.deming > 0 ? { deming: test.deming } : {}),
+  ...(test.passingBablok === true ? { passingBablok: true } : {}),
+});
+
+/** Whether two settings are the same once normal. */
+export const sameBlandTest = (a: BlandTest, b: BlandTest): boolean => a.scale === b.scale && a.deming === b.deming && (a.passingBablok ?? false) === (b.passingBablok ?? false);
 
 export function blandInput(table: DataTable): RegressionInput {
   const input = regressionInput(table);
@@ -27,7 +34,7 @@ export function blandRequest(test: BlandTest, level: number, input: RegressionIn
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'bland' as const,
-    options: { level, scale: normalBlandTest(test).scale },
+    options: { level, ...normalBlandTest(test) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

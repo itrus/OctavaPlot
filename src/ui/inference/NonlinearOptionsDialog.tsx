@@ -2,11 +2,15 @@ import { useState } from 'react';
 import { comparedCurve, constraintsProblem, nonlinearParameters, NONLINEAR_INFO } from '../../model/inference/nonlinear/nonlinear';
 import { parsePercent } from '../../model/inference/logistic/logistic';
 import { normalWeighting, WEIGHTING_CHOICES, weightingAbout } from '../../model/inference/models/weighting';
+import { normalArea } from '../../model/inference/area/area';
+import { typedNumber } from '../../util/typedNumber';
+import { parseUnknownsText, unknownsToText } from '../../model/inference/unknowns/unknowns';
 import type { FitWeighting, NonlinearModel, NonlinearTest, NonlinearXScale } from '../../model/types';
 import { AnalysisOptionsDialog, CheckChoice, ChoiceSelect, TypedField } from './AnalysisOptions';
 import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
+import { UnknownsField } from './unknowns/UnknownsField';
 import { constraintsOf, ParameterConstraints, rowsOf, type ConstraintRows } from './nonlinear/ParameterConstraints';
 
 /**
@@ -14,10 +18,12 @@ import { constraintsOf, ParameterConstraints, rowsOf, type ConstraintRows } from
  * an ECx to report, and the confidence level of the intervals. Run applies them (Options… at the top opens this window again), and the analysis
  * runs in R with them.
  */
-export function NonlinearOptionsDialog({ test, level, display, tableName, onApply, onClose }: {
+export function NonlinearOptionsDialog({ test, level, display, tableName, series, onApply, onClose }: {
   test: NonlinearTest;
   level: number;
   tableName: string;
+  /** The series of the table: the reference of the relative potency is one of them. */
+  series: ReadonlyArray<{ id: string; label: string }>;
   display: DisplayChoice;
   onApply: (test: NonlinearTest, level: number, display: DisplayChoice) => void;
   onClose: () => void;
@@ -32,6 +38,11 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, onAppl
   const constraints = constraintsOf(rows, keys);
   const problem = constraints === null ? 'A fixed value or a bound is not a number.' : constraintsProblem({ model, xScale, constraints });
   const [profile, setProfile] = useState(test.profile === true);
+  const [unknownsText, setUnknownsText] = useState(unknownsToText(test.unknowns));
+  const [potencyRef, setPotencyRef] = useState<string>(test.potency && series.some((s) => s.id === test.potency?.reference) ? test.potency.reference : 'none');
+  const [areaFrom, setAreaFrom] = useState(test.area ? String(test.area.from) : '');
+  const [areaTo, setAreaTo] = useState(test.area ? String(test.area.to) : '');
+  const [predictText, setPredictText] = useState(unknownsToText(test.predict));
   const [weights, setWeights] = useState<'none' | FitWeighting>(normalWeighting(test.weighting) ?? 'none');
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
@@ -40,10 +51,23 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, onAppl
   // The scale of X is asked for when either curve is a dose-response curve.
   const scaled = dose || (other !== undefined && NONLINEAR_INFO[other].doseResponse);
   const ecx = dose ? parsePercent(ecxText) : undefined;
-  const apply = () => chosenLevel !== null && ecx !== null && problem === null && onApply({ model, xScale, ...(ecx === undefined ? {} : { ecx }), ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(profile ? { profile: true } : {}), ...(weights !== 'none' ? { weighting: weights } : {}) }, chosenLevel, shown);
+  const unknownsBlocked = weights !== 'none' ? 'Not read off a weighted fit: there is no prediction variance at an unmeasured X.' : undefined;
+  const typed = parseUnknownsText(unknownsText);
+  const unknownsOk = unknownsBlocked !== undefined || typed.error === undefined;
+  const unknowns = unknownsBlocked === undefined && typed.values && typed.values.length > 0 ? typed.values : undefined;
+  const potencyBlocked = !dose ? 'Relative potency is for the dose-response curves.' : series.length < 2 ? 'Relative potency needs two or more series.' : weights !== 'none' ? 'Not with weights.' : constraints && Object.keys(constraints).length > 0 ? 'Not with fixed or bounded parameters.' : undefined;
+  const potency = potencyBlocked === undefined && potencyRef !== 'none' ? { reference: potencyRef } : undefined;
+  const areaAsked = areaFrom.trim() !== '' || areaTo.trim() !== '';
+  const from = typedNumber(areaFrom), to = typedNumber(areaTo);
+  const areaError = !areaAsked ? null : from === null || to === null ? 'Both limits must be numbers.' : !(from < to) ? 'The first limit must be below the second.' : null;
+  const area = areaAsked && areaError === null ? normalArea({ from, to }) : undefined;
+  const typedPredict = parseUnknownsText(predictText);
+  const predictOk = typedPredict.error === undefined;
+  const predict = typedPredict.values && typedPredict.values.length > 0 ? typedPredict.values : undefined;
+  const apply = () => chosenLevel !== null && ecx !== null && problem === null && unknownsOk && predictOk && areaError === null && onApply({ model, xScale, ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(ecx === undefined ? {} : { ecx }), ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(profile ? { profile: true } : {}), ...(weights !== 'none' ? { weighting: weights } : {}) }, chosenLevel, shown);
   return (
     <AnalysisOptionsDialog
-      title="Nonlinear regression" onRun={apply} onClose={onClose} ready={chosenLevel !== null && ecx !== null && problem === null} display={shown} onDisplay={setShown}
+      title="Nonlinear regression" onRun={apply} onClose={onClose} ready={chosenLevel !== null && ecx !== null && problem === null && unknownsOk && predictOk && areaError === null} display={shown} onDisplay={setShown}
       about={`A curve is fitted by nonlinear least squares (nls in R) to each Y series of ${tableName} on its X column; every replicate is a point of its own, and rows with a missing X or Y are left out. With two or more series each parameter is tested for being the same in all of them.`}
     >
       <ProcedurePicker info={NONLINEAR_INFO} value={model} onChange={setModel} />
@@ -69,6 +93,16 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, onAppl
         )}
         <ChoiceSelect label="Weights" value={weights} onChange={setWeights} options={WEIGHTING_CHOICES} />
         {weights !== 'none' && <p className="muted small">{weightingAbout(weights)}</p>}
+        <ChoiceSelect
+          label="Relative potency: reference series" name="Reference series of the relative potency" value={potencyRef} onChange={setPotencyRef} disabled={potencyBlocked !== undefined}
+          options={[['none', 'None'], ...series.map((s): readonly [string, string] => [s.id, s.label])]}
+        />
+        <p className="muted small">{potencyBlocked ?? 'Each other series is fitted together with the reference, sharing Bottom, Top and the Hill slope, with its own EC50: the relative potency is EC50 of the reference over EC50 of the series, with an interval and the test of parallelism.'}</p>
+        <TypedField label="Area under the curve: from X (empty = none)" name="Area from X" text={areaFrom} onChange={setAreaFrom} error={areaError} />
+        <TypedField label="Area under the curve: to X" name="Area to X" text={areaTo} onChange={setAreaTo} error={null} />
+        <p className="muted small">The integral of the fitted curve between the two values of X (the X of the fit: the log10 of the concentration on a log scale), with a delta-method interval.</p>
+        <UnknownsField text={predictText} onChange={setPredictText} label="Fitted Y at chosen X (optional)" name="Fitted Y at X" help="The fitted Y at each X typed (the X of the fit: the log10 of the concentration on a log scale), with a confidence interval and the interval of a new measurement." />
+        <UnknownsField text={unknownsText} onChange={setUnknownsText} blocked={unknownsBlocked} />
         <CheckChoice checked={profile} onChange={setProfile}>Also give profile-likelihood intervals of the parameters (confint of the nls fit; asymmetric, they respect the curve)</CheckChoice>
         <LevelInput text={levelField.text} onChange={levelField.setText} />
       </div>

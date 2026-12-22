@@ -2,6 +2,9 @@ import type { Analysis, DataTable, Id, RegressionTest } from '../types';
 import { correlationInput } from './correlation';
 import { STATS_PROTOCOL } from './rReply';
 import { normalWeighting } from './models/weighting';
+import { normalUnknowns } from './unknowns/unknowns';
+import { normalRobust } from './robust/robust';
+import { normalQuantiles } from './quantile/quantile';
 
 /**
  * The input of a linear regression, and the request sent to R (protocol 1, procedure "lm"): the Y of each series of an XY table on its
@@ -81,11 +84,16 @@ export const normalRegressionTest = (test: RegressionTest): RegressionTest => {
   const power = yPower(test);
   const other = comparedModel(test);
   const weighting = power === 1 ? normalWeighting(test.weighting) : undefined;
-  return { origin: test.origin === true, ...(degree > 1 ? { degree } : {}), ...(power !== 1 ? { power } : {}), ...(weighting ? { weighting } : {}), ...(other ? { compareWith: { origin: other.origin, ...(other.degree > 1 ? { degree: other.degree } : {}) } } : {}) };
+  const unknowns = degree === 1 && power === 1 && !weighting ? normalUnknowns(test.unknowns) : undefined;
+  const robust = degree === 1 && power === 1 && !weighting ? normalRobust(test.robust) : undefined;
+  const smooth = test.smooth === true && !weighting;
+  const segmented = test.segmented === true && !weighting;
+  const quantiles = degree === 1 && power === 1 && !weighting ? normalQuantiles(test.quantiles) : undefined;
+  return { origin: test.origin === true, ...(unknowns ? { unknowns } : {}), ...(robust ? { robust } : {}), ...(quantiles ? { quantiles } : {}), ...(smooth ? { smooth: true as const } : {}), ...(segmented ? { segmented: true as const } : {}), ...(degree > 1 ? { degree } : {}), ...(power !== 1 ? { power } : {}), ...(weighting ? { weighting } : {}), ...(other ? { compareWith: { origin: other.origin, ...(other.degree > 1 ? { degree: other.degree } : {}) } } : {}) };
 };
 
 /** Whether the settings write anything: the usual line with no comparison has no settings. */
-export const regressionTestWritten = (test: RegressionTest): boolean => test.origin || test.degree !== undefined || test.power !== undefined || test.weighting !== undefined || test.compareWith !== undefined;
+export const regressionTestWritten = (test: RegressionTest): boolean => test.origin || test.degree !== undefined || test.power !== undefined || test.weighting !== undefined || test.compareWith !== undefined || test.unknowns !== undefined || test.robust !== undefined || test.quantiles !== undefined || test.smooth !== undefined || test.segmented !== undefined;
 
 export const regressionTestOf = (analysis: Pick<Analysis, 'regression'>): RegressionTest => ({ ...DEFAULT_REGRESSION_TEST, ...analysis.regression });
 
@@ -98,7 +106,7 @@ export function regressionRequest(level: number, input: RegressionInput, test: R
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'lm' as const,
-    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}), ...(yPower(test) === 1 && normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(comparedModel(test) ? { compareWith: comparedModel(test) } : {}) },
+    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}), ...(yPower(test) === 1 && normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(comparedModel(test) ? { compareWith: comparedModel(test) } : {}), ...(normalRegressionTest(test).unknowns ? { unknowns: normalRegressionTest(test).unknowns } : {}), ...(normalRegressionTest(test).robust ? { robust: normalRegressionTest(test).robust } : {}), ...(normalRegressionTest(test).quantiles ? { quantiles: normalRegressionTest(test).quantiles } : {}), ...(normalRegressionTest(test).smooth ? { smooth: true as const } : {}), ...(normalRegressionTest(test).segmented ? { segmented: true as const } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

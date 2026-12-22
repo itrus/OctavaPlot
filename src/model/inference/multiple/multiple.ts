@@ -42,23 +42,31 @@ export function defaultMultipleTest(input: MultipleInput, table: Pick<DataTable,
 /** The power of the variable explained: 1 (as it is) unless one of the powers is given and the fit is not through the origin. */
 export const multiplePower = (test: Pick<MultipleTest, 'origin' | 'power'> | null): number => (test && test.origin !== true && test.power !== undefined && Y_POWERS.includes(test.power) ? test.power : 1);
 
-/** The settings as they are kept: the predictors when some are chosen, the origin when it is set, a power other than 1 (never with the origin). */
+/** The settings as they are kept: the predictors when some are chosen, the origin when it is set, a power other than 1 (never with the origin), or a logistic regression (with neither). */
 export function normalMultipleTest(test: MultipleTest): MultipleTest {
   const power = multiplePower(test);
-  return { dependent: test.dependent, ...(test.predictors === undefined ? {} : { predictors: [...test.predictors] }), ...(test.origin === true ? { origin: true as const } : {}), ...(power !== 1 ? { power } : {}) };
+  const predictors = test.predictors === undefined ? {} : { predictors: [...test.predictors] };
+  if (test.logistic === true) return { dependent: test.dependent, ...predictors, logistic: true as const };
+  if (test.gamma === true) return { dependent: test.dependent, ...predictors, gamma: true as const };
+  if (test.ordinal === true) return { dependent: test.dependent, ...predictors, ordinal: true as const };
+  if (test.multinomial === true) return { dependent: test.dependent, ...predictors, multinomial: true as const, ...(test.reference !== undefined && Number.isFinite(test.reference) ? { reference: test.reference } : {}) };
+  if (test.poisson === true) return { dependent: test.dependent, ...predictors, poisson: true as const, ...(test.offset ? { offset: test.offset } : {}), ...(test.family ? { family: test.family } : {}) };
+  return { dependent: test.dependent, ...predictors, ...(test.origin === true ? { origin: true as const } : {}), ...(power !== 1 ? { power } : {}) };
 }
 
 /** The settings, or the first settings of the table when there are none. */
 export const multipleTestOf = (analysis: Pick<Analysis, 'multiple'>, input: MultipleInput, table: Pick<DataTable, 'kind'>): MultipleTest | null => analysis.multiple ?? defaultMultipleTest(input, table);
 
 /** The variables the settings choose, as they are in the table now, or why they cannot be used. */
-export function multipleChoice(test: MultipleTest | null, input: MultipleInput): { dependent: CorrelationVariable; predictors: CorrelationVariable[] } | { problem: string } {
+export function multipleChoice(test: MultipleTest | null, input: MultipleInput): { dependent: CorrelationVariable; predictors: CorrelationVariable[]; offset?: CorrelationVariable } | { problem: string } {
   const dependent = input.variables.find((v) => v.id === test?.dependent);
   if (!test || !dependent) return { problem: 'The variable to explain is not in the table any more, or has no values: choose one in Options.' };
-  const others = input.variables.filter((v) => v.id !== dependent.id);
+  // The exposure of a Poisson regression is not a predictor; one that is no longer in the table is left out (the rates are then not offset, and the notes say so).
+  const offset = test.poisson === true && test.offset ? input.variables.find((v) => v.id === test.offset && v.id !== dependent.id) : undefined;
+  const others = input.variables.filter((v) => v.id !== dependent.id && v.id !== offset?.id);
   const predictors = test.predictors === undefined ? others : others.filter((v) => test.predictors?.includes(v.id));
   if (predictors.length === 0) return { problem: 'No predictor with values is left: choose at least one in Options.' };
-  return { dependent, predictors };
+  return { dependent, predictors, ...(offset ? { offset } : {}) };
 }
 
 /** The request of protocol 1 (null when the table is refused or the settings choose nothing usable). */
@@ -66,12 +74,17 @@ export function multipleRequest(test: MultipleTest | null, level: number, input:
   if (input.refusal) return null;
   const chosen = multipleChoice(test, input);
   if ('problem' in chosen) return null;
-  const used = [chosen.dependent, ...chosen.predictors];
-  const power = multiplePower(test);
+  const used = [chosen.dependent, ...chosen.predictors, ...(chosen.offset ? [chosen.offset] : [])];
+  const logistic = test?.logistic === true;
+  const poisson = !logistic && test?.poisson === true;
+  const gamma = !logistic && !poisson && test?.gamma === true;
+  const multinomial = !logistic && !poisson && !gamma && test?.multinomial === true;
+  const ordinal = !logistic && !poisson && !gamma && !multinomial && test?.ordinal === true;
+  const power = logistic || poisson || gamma || multinomial || ordinal ? 1 : multiplePower(test);
   return {
     protocol: STATS_PROTOCOL,
-    procedure: 'multiple_lm' as const,
-    options: { level, dependent: chosen.dependent.id, predictors: chosen.predictors.map((v) => v.id), ...(test?.origin === true ? { origin: true } : {}), ...(power !== 1 ? { power } : {}) } as { level: number; dependent: Id; predictors: Id[]; origin?: boolean; power?: number },
+    procedure: (logistic ? 'multiple_logistic' : poisson ? 'multiple_poisson' : gamma ? 'multiple_gamma' : multinomial ? 'multiple_multinomial' : ordinal ? 'multiple_ordinal' : 'multiple_lm') as 'multiple_lm' | 'multiple_logistic' | 'multiple_poisson' | 'multiple_gamma' | 'multiple_multinomial' | 'multiple_ordinal',
+    options: { level, dependent: chosen.dependent.id, predictors: chosen.predictors.map((v) => v.id), ...(!logistic && !poisson && !gamma && !multinomial && !ordinal && test?.origin === true ? { origin: true } : {}), ...(power !== 1 ? { power } : {}), ...(poisson && chosen.offset ? { offset: chosen.offset.id } : {}), ...(poisson && test?.family ? { family: test.family } : {}), ...(multinomial && test?.reference !== undefined && Number.isFinite(test.reference) ? { reference: test.reference } : {}) } as { level: number; dependent: Id; predictors: Id[]; origin?: boolean; power?: number; offset?: Id; family?: 'quasipoisson' | 'negbin'; reference?: number },
     input: { design: 'variables' as const, variables: used.map((v) => ({ id: v.id, values: v.values })) },
   };
 }

@@ -26,7 +26,7 @@ export function logisticRequest(test: LogisticTest, level: number, input: Regres
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'logistic' as const,
-    options: { level, ...(test.xAt !== undefined ? { xAt: test.xAt } : {}) },
+    options: { level, ...(test.xAt !== undefined ? { xAt: test.xAt } : {}), ...(test.firth === true ? { firth: true } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

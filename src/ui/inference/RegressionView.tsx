@@ -4,6 +4,11 @@ import { regressionTestOf } from '../../model/inference/regression';
 import { readRegressionReply } from '../../model/inference/regressionReply';
 import { fitsCurve, regressionInterpretation, regressionNotes, regressionPlotFits, regressionPointsSheets, regressionSheet } from '../../model/inference/regressionText';
 import { regressionRScript } from '../../model/inference/rScript';
+import { segmentedNotes, segmentedPlotFits, segmentedTables } from '../../model/inference/segmented/segmentedText';
+import { smoothNotes, smoothPlotFits, smoothTables } from '../../model/inference/smooth/smoothText';
+import { quantileNotes, quantilePlotFits, quantileTables } from '../../model/inference/quantile/quantileText';
+import { robustNotes, robustTables } from '../../model/inference/robust/robustText';
+import { unknownsNotes, unknownsTables } from '../../model/inference/unknowns/unknownsText';
 import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
 import { useCommands, useHistory, useNavigation, usePreferences } from '../../state/AppContext';
 import { isFreshAnalysis, settleFreshAnalysis } from '../../state/freshAnalyses';
@@ -46,6 +51,10 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
       interpretation: regressionInterpretation(reply, labels, reply.options.degree !== undefined ? 'Polynomial regression' : 'Linear regression', input.xLabel, input.pooled, precision, input.series),
       residuals: regressionPointsSheets(reply, labels, input.series, precision),
       residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
+      quantilePlots: quantilePlotFits(reply.results, labels),
+      smoothPlots: smoothPlotFits(reply.results, labels, reply.options.level),
+      segmentedPlots: segmentedPlotFits(reply.results, labels, reply.options.level),
+      tables: [...segmentedTables(reply.results, labels, reply.options.level, precision), ...smoothTables(reply.results, labels, reply.options.level, precision), ...quantileTables(reply.results, labels, reply.options.level, precision), ...robustTables(reply.results, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, true, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? `R could not fit ${fitsCurve(reply) ? 'a curve' : 'a line'} to any series. The notes below say why.` : undefined,
@@ -53,6 +62,11 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => regressionNotes(g, labels, input, fitsCurve(reply))),
         ...plots.notes,
+        ...unknownsNotes(reply.results, labels),
+        ...robustNotes(reply.results, labels),
+        ...quantileNotes(reply.results, labels),
+        ...smoothNotes(reply.results, labels),
+        ...segmentedNotes(reply.results, labels),
       ],
     };
   }, [read, labels, convention, precision, request, table, input]);

@@ -4,6 +4,10 @@ import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strin
 import { readCoefficient, readCurve, type Coefficient, type LmCurve } from '../regressionReply';
 import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnosticsReply';
 import { readModelComparison, type ModelComparisonResult } from '../models/modelComparisonReply';
+import { readPredicted, type PredictedResult } from '../predict/predictReply';
+import { readArea, type AreaResult } from '../area/areaReply';
+import { readPotency } from '../potency/potencyReply';
+import { readUnknowns, type UnknownsResult } from '../unknowns/unknownsReply';
 import { isWeighting } from '../models/weighting';
 
 /** Reading the reply of R to a nonlinear regression (protocol 1, procedure "nonlinear", scripts/plumber2.R), on the readers of rReply.ts and regressionReply.ts. */
@@ -67,6 +71,12 @@ export interface NonlinearResult {
   diagnostics?: FitDiagnostics;
   /** The comparison with the second curve of the analysis (contract 41; absent when none was asked for). */
   modelComparison?: ModelComparisonResult;
+  /** The X of each measured Y read off the curve (contract 49), when unknowns were asked for. */
+  unknowns?: UnknownsResult;
+  /** The area under the fitted curve between two X (contract 51), when asked for. */
+  area?: AreaResult;
+  /** The fitted Y at the chosen X (contract 52), when asked for. */
+  predicted?: PredictedResult;
   unavailable?: string;
   unavailableCode?: 'too_few_points' | 'constant_x' | 'constant_y' | 'no_convergence' | 'error';
   warnings: string[];
@@ -128,7 +138,7 @@ function readResult(g: unknown, i: number): NonlinearResult {
     output: str(g.output) ?? '',
   };
   if (typeof g.df === 'number') out.df = g.df;
-  const model = (['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth'] as const).find((m) => m === g.model);
+  const model = (['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull'] as const).find((m) => m === g.model);
   if (model) out.model = model;
   if (typeof g.formula === 'string') out.formula = g.formula;
   for (const k of ['sumSq', 'rSquared', 'adjustedRSquared', 'sigma'] as const) if (g[k] !== undefined) out[k] = readNum(g[k], `${at}.${k}`);
@@ -138,6 +148,12 @@ function readResult(g: unknown, i: number): NonlinearResult {
   if (diagnostics) out.diagnostics = diagnostics;
   const compared = readModelComparison(g.modelComparison, `${at}.modelComparison`);
   if (compared) out.modelComparison = compared;
+  const unknowns = readUnknowns(g.unknowns, `${at}.unknowns`);
+  if (unknowns) out.unknowns = unknowns;
+  const area = readArea(g.area, `${at}.area`);
+  if (area) out.area = area;
+  const predicted = readPredicted(g.predicted, `${at}.predicted`);
+  if (predicted) out.predicted = predicted;
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   const code = (['too_few_points', 'constant_x', 'constant_y', 'no_convergence', 'error'] as const).find((c) => c === g.unavailableCode);
   if (code) out.unavailableCode = code;
@@ -165,7 +181,7 @@ function readConstraints(c: Record<string, unknown>): Record<string, ParameterCo
   return out;
 }
 
-const MODELS: readonly NonlinearModel[] = ['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth'];
+const MODELS: readonly NonlinearModel[] = ['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull'];
 const SCALES: readonly NonlinearXScale[] = ['conc', 'log10'];
 
 /** The reply as typed values, or what about its shape this version cannot read. */
@@ -186,6 +202,6 @@ export function readNonlinearReply(reply: unknown) {
     readResult,
   );
   if (!read.ok) return read;
-  return { ok: true as const, reply: { ...read.reply, comparison: isObj(reply) ? readComparison(reply.comparison) : [] } };
+  return { ok: true as const, reply: { ...read.reply, comparison: isObj(reply) ? readComparison(reply.comparison) : [], potency: isObj(reply) ? readPotency(reply.potency) : undefined } };
 }
 export type NonlinearReply = Extract<ReturnType<typeof readNonlinearReply>, { ok: true }>['reply'];

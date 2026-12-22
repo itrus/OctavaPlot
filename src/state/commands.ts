@@ -9,10 +9,13 @@ import { sanitizeOrder } from '../model/table/groupOrder';
 import { type ChartStart, createChart, createColumnTable, createContingencyTable, createGroupedTable, createSurvivalTable, createGroup, createXyTable, defaultSummaryFor, nextGroupName, PRESET_KEYS, TYPE_PRESETS } from '../model/defaults';
 import { kindChangeEffects } from '../model/table/tableKind';
 import { analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
-import { comparedCurve, DEFAULT_NONLINEAR_TEST, normalConstraints } from '../model/inference/nonlinear/nonlinear';
+import { comparedCurve, DEFAULT_NONLINEAR_TEST, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
 import { normalWeighting } from '../model/inference/models/weighting';
+import { normalUnknowns } from '../model/inference/unknowns/unknowns';
+import { normalPotency } from '../model/inference/potency/potency';
+import { normalArea } from '../model/inference/area/area';
 import { normalRocTest } from '../model/inference/roc/roc';
-import { normalBlandTest } from '../model/inference/bland/bland';
+import { normalBlandTest, sameBlandTest } from '../model/inference/bland/bland';
 import { normalRegressionTest, regressionTestOf, regressionTestWritten } from '../model/inference/regression';
 import { normalMultipleTest } from '../model/inference/multiple/multiple';
 import { inheritChart } from '../model/graph/chartLink';
@@ -832,24 +835,37 @@ export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Co
     if (a.kind !== 'nonlinear' || !(level > 0 && level < 1)) return a;
     const other = comparedCurve(test);
     const constraints = normalConstraints(test);
-    const same = a.nonlinear !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
+    const unknowns = normalWeighting(test.weighting) ? undefined : normalUnknowns(test.unknowns);
+    const potency = normalWeighting(test.weighting) || constraints || !NONLINEAR_INFO[test.model].doseResponse ? undefined : normalPotency(test.potency);
+    const area = normalArea(test.area);
+    const predict = normalUnknowns(test.predict);
+    const same = a.nonlinear !== undefined && a.level === level && JSON.stringify(a.nonlinear.predict) === JSON.stringify(predict) && a.nonlinear.area?.from === area?.from && a.nonlinear.area?.to === area?.to && JSON.stringify(a.nonlinear.unknowns) === JSON.stringify(unknowns) && a.nonlinear.potency?.reference === potency?.reference && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
       && JSON.stringify(a.nonlinear.constraints) === JSON.stringify(constraints) && (a.nonlinear.profile === true) === (test.profile === true) && normalWeighting(a.nonlinear.weighting) === normalWeighting(test.weighting);
-    const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, ...rest } = test;
-    return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}) }, level };
+    const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, unknowns: _u, potency: _po, area: _ar, predict: _pd, ...rest } = test;
+    return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(area ? { area } : {}), ...(predict ? { predict } : {}) }, level };
   });
 
 /** The settings of a logistic regression, from its settings window: the extra probability whose X is given and the confidence level in one step. The same settings again make no undo step, except the first time. */
 export const setLogisticTest = (id: Id, test: LogisticTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
-    if (a.kind !== 'logistic' || !(level > 0 && level < 1) || (test.xAt !== undefined && !(test.xAt > 0 && test.xAt < 100))) return a;
-    const same = a.logistic !== undefined && a.level === level && a.logistic.xAt === test.xAt;
-    return same ? a : { ...a, logistic: test.xAt === undefined ? {} : { xAt: test.xAt }, level };
+    if (a.kind !== 'logistic' || !(level > 0 && level < 1) || (test.xAt !== undefined && !(test.xAt > 0 && test.xAt < 100)) || (test.grouped !== undefined && (!test.grouped.responders || !test.grouped.total || test.grouped.responders === test.grouped.total)) || (test.link !== undefined && test.grouped === undefined) || (test.firth === true && test.grouped !== undefined)) return a;
+    const next = normalLogisticTest(test);
+    const same = a.logistic !== undefined && a.level === level && JSON.stringify(normalLogisticTest(a.logistic)) === JSON.stringify(next);
+    return same ? a : { ...a, logistic: next, level };
   });
+
+/** The settings as they are kept: the extra probability, and for grouped data the two series and a link other than logit. */
+const normalLogisticTest = (test: LogisticTest): LogisticTest => ({
+  ...(test.xAt !== undefined ? { xAt: test.xAt } : {}),
+  ...(test.firth === true && !test.grouped ? { firth: true as const } : {}),
+  ...(test.grouped ? { grouped: { responders: test.grouped.responders, total: test.grouped.total } } : {}),
+  ...(test.grouped && test.link && test.link !== 'logit' ? { link: test.link } : {}),
+});
 
 /** The settings of a multiple regression, from its settings window: the variable explained, the predictors, the origin, the power and the confidence level in one step. The same settings again make no undo step, except the first time. */
 export const setMultipleTest = (id: Id, test: MultipleTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
-    if (a.kind !== 'multiple' || !(level > 0 && level < 1) || test.dependent === '' || test.predictors?.includes(test.dependent)) return a;
+    if (a.kind !== 'multiple' || !(level > 0 && level < 1) || test.dependent === '' || test.predictors?.includes(test.dependent) || (test.offset !== undefined && (test.offset === test.dependent || test.predictors?.includes(test.offset))) || (test.offset !== undefined && test.poisson !== true) || (test.family !== undefined && test.poisson !== true) || (test.reference !== undefined && (test.multinomial !== true || !Number.isFinite(test.reference)))) return a;
     const next = normalMultipleTest(test);
     const same = a.multiple !== undefined && a.level === level && JSON.stringify(normalMultipleTest(a.multiple)) === JSON.stringify(next);
     return same ? a : { ...a, multiple: next, level };
@@ -888,12 +904,12 @@ export const setAucTest = (id: Id, test: AucTest, level: number): Command => (p)
     return same ? a : { ...a, auc: { baseline: test.baseline }, level };
   });
 
-/** The settings of a Bland-Altman analysis, from its settings window: the scale and the confidence level in one step. The same settings again make no undo step, except the first time. */
+/** The settings of a Bland-Altman analysis, from its settings window: the scale, the lines of the comparison and the confidence level in one step. The same settings again make no undo step, except the first time. */
 export const setBlandTest = (id: Id, test: BlandTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'bland' || !(level > 0 && level < 1)) return a;
     const next = normalBlandTest(test);
-    return a.bland !== undefined && a.level === level && a.bland.scale === next.scale ? a : { ...a, bland: next, level };
+    return a.bland !== undefined && a.level === level && sameBlandTest(a.bland, next) ? a : { ...a, bland: next, level };
   });
 
 /** The settings of a ROC curve, from its settings window: the direction, the cutoff (optional) and the confidence level in one step. The same settings again make no undo step, except the first time. */
