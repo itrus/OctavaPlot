@@ -3,9 +3,8 @@ import { createEmptyProject, createXyTable } from '../src/model/defaults';
 import type { DataTable, Project, RegressionTest } from '../src/model/types';
 import { addAnalysis, addChart, addDataTable, patchLook, renameItem, setRegressionTest } from '../src/state/commands';
 import { stringifyProject } from '../src/state/serialize';
-import { POLY_REPLY, POLY_X, POLY_Y } from '../src/model/inference/__tests__/polynomialReply';
+import { POLY_REPLY, POLY_X, POLY_Y, GROW, LINE, LOG_GROW, POLY_ORIGIN } from '../src/model/inference/__tests__/fitGapsReplies';
 import { LM_ORIGIN_REPLY } from '../src/model/inference/__tests__/rReplies';
-import { GROW, LINE, LOG_GROW, POLY_ORIGIN } from '../src/model/inference/__tests__/contract40Replies';
 import { openApp, openProject } from './helpers';
 
 /**

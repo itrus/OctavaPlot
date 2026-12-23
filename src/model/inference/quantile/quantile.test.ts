@@ -3,7 +3,7 @@ import { addAnalysis, addDataTable, setRegressionTest } from '../../../state/com
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { quantilePlot } from '../../../chart/export/quantilePlot';
 import { createExampleProject } from '../../defaults';
-import { QUANTILE54, QUANTILE_BAD54, QUANTILE_ORIGIN54, QUANTILE_POLY54, QUANTILE_WEIGHTED54, SPREAD54 } from '../__tests__/contract54Replies';
+import { QUANTILE54, QUANTILE_BAD54, QUANTILE_ORIGIN54, QUANTILE_POLY54, QUANTILE_WEIGHTED54, SPREAD54 } from '../__tests__/robustQuantileReplies';
 import { normalRegressionTest, regressionRequest } from '../regression';
 import { readRegressionReply } from '../regressionReply';
 import { regressionRScript } from '../rScript';

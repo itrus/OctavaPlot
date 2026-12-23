@@ -2,10 +2,8 @@ import { expect, test } from '@playwright/test';
 import { createEmptyProject, createXyTable } from '../src/model/defaults';
 import type { DataTable, Project } from '../src/model/types';
 import { addAnalysis, addDataTable, addLayout, setLayoutResult } from '../src/state/commands';
-import { GROW_PROFILE } from '../src/model/inference/__tests__/contract40Replies';
+import { GROW_PROFILE, BOXCOX_REPLY, BOXCOX_SERIES, LM_CHECKS_REPLY, LM_CHECKS_X, LM_CHECKS_Y } from '../src/model/inference/__tests__/fitGapsReplies';
 import { stringifyProject } from '../src/state/serialize';
-import { BOXCOX_REPLY, BOXCOX_SERIES } from '../src/model/inference/__tests__/boxCoxReply';
-import { LM_CHECKS_REPLY, LM_CHECKS_X, LM_CHECKS_Y } from '../src/model/inference/__tests__/checksReplies';
 import { openApp, openProject } from './helpers';
 
 /**

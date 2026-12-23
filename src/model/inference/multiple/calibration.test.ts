@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calibrationPlot } from '../../../chart/export/calibrationPlot';
-import { VARIABLES59 } from '../__tests__/contract59Replies';
-import { CAL60, CAL_FEW60, CAL_TIES60 } from '../__tests__/contract60Replies';
+import { VARIABLES59, CAL60, CAL_FEW60, CAL_TIES60 } from '../__tests__/multipleLogisticReplies';
 import { interpretationText } from '../methods';
 import { multipleRequest } from './multiple';
 import { multipleRScript } from '../rScript';

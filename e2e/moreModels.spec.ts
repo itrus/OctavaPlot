@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { GAUSSIAN57, POINTS57 } from '../src/model/inference/__tests__/contract57Replies';
+import { GAUSSIAN57, POINTS57 } from '../src/model/inference/__tests__/curveFitReplies';
 import { openApp, openProject } from './helpers';
 import { projectJson } from './nonlinearProject';
 

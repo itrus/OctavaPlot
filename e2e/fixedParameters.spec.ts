@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BOUNDED, BOUNDS_FREE, DR42, FIXED_ENDS } from '../src/model/inference/__tests__/contract42Replies';
+import { BOUNDED, BOUNDS_FREE, DR42, FIXED_ENDS } from '../src/model/inference/__tests__/curveFitReplies';
 import { openApp, openProject } from './helpers';
 import { projectJson } from './nonlinearProject';
 

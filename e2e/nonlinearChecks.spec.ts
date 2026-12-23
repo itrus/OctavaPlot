@@ -3,7 +3,7 @@ import { createEmptyProject, createXyTable } from '../src/model/defaults';
 import type { DataTable, Project } from '../src/model/types';
 import { addAnalysis, addDataTable, setNonlinearTest } from '../src/state/commands';
 import { stringifyProject } from '../src/state/serialize';
-import { NL_CHECKS_REPLY, NL_CHECKS_X, NL_CHECKS_Y } from '../src/model/inference/__tests__/nonlinearChecksReply';
+import { NL_CHECKS_REPLY, NL_CHECKS_X, NL_CHECKS_Y } from '../src/model/inference/__tests__/fitGapsReplies';
 import { openApp, openProject } from './helpers';
 
 /**

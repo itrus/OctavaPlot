@@ -30,7 +30,7 @@ export function LogRankView({ analysisId, onContent }: { analysisId: string; onC
   const request = useMemo(
     // The options are compared by value: logRankTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? logRankRequest(test, analysis.level, input) : null),
-    [configured, test?.weights, test?.rmstTau, test?.reference, analysis?.level, input],
+    [configured, test?.weights, test?.rmstTau, test?.reference, test?.parametric, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readLogRankReply(r.shown)), [r.shown]);

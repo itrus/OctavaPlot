@@ -7,6 +7,7 @@ import { REPEATED_HEADING, repeatedInput, repeatedRequest, repeatedTestOf } from
 import { readRepeatedReply } from '../../model/inference/repeated/repeatedReply';
 import { repeatedInterpretation, repeatedNotes, repeatedSheet } from '../../model/inference/repeated/repeatedText';
 import { repeatedRScript } from '../../model/inference/rScript';
+import { mixedComparisonTables } from '../../model/inference/repeated/mixedComparison';
 import { composeCommands, patchAnalysis, setRepeatedTest } from '../../state/commands';
 import { displayPatch } from '../../model/inference/display';
 import { RepeatedOptionsDialog } from './RepeatedOptionsDialog';
@@ -29,7 +30,7 @@ export function RepeatedView({ analysisId, onContent }: { analysisId: string; on
   const request = useMemo(
     // The options are compared by value: repeatedTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? repeatedRequest(test, analysis.level, input) : null),
-    [configured, test?.procedure, test?.postHoc, analysis?.level, input],
+    [configured, test?.procedure, test?.postHoc, test?.correlation, test?.family, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readRepeatedReply(r.shown)), [r.shown]);
@@ -41,6 +42,7 @@ export function RepeatedView({ analysisId, onContent }: { analysisId: string; on
     return {
       sheet: repeatedSheet(reply, labels, convention, precision),
       ...summarised(repeatedInterpretation(reply, labels, REPEATED_HEADING[reply.procedure], precision), repeatedSummary(reply, labels, precision)),
+      tables: mixedComparisonTables(reply.results[0]?.model?.comparison, precision),
       rInput,
       rOutput: withSoftware(reply.results[0]?.output ?? '', reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not run the analysis. The notes below say why.' : undefined,

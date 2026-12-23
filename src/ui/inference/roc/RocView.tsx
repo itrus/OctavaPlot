@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { withSoftware } from '../../../model/inference/rReply';
-import { normalRocTest, rocInput, rocRequest, rocTestOf } from '../../../model/inference/roc/roc';
+import { normalRocTest, validPartialRange, rocInput, rocRequest, rocTestOf } from '../../../model/inference/roc/roc';
 import { readRocReply, type RocMeasures, type RocPlotFit } from '../../../model/inference/roc/rocReply';
 import { rocInterpretation, rocNotes, rocSheet } from '../../../model/inference/roc/rocText';
 import { rocRScript } from '../../../model/inference/rScript';
@@ -8,7 +8,7 @@ import { displayPatch } from '../../../model/inference/display';
 import type { RocTest } from '../../../model/types';
 import { composeCommands, patchAnalysis, setRocTest } from '../../../state/commands';
 import { typedNumber } from '../../../util/typedNumber';
-import { AnalysisOptionsDialog, TypedField } from '../AnalysisOptions';
+import { AnalysisOptionsDialog, CheckChoice, TypedField } from '../AnalysisOptions';
 import type { DisplayChoice } from '../DisplayOptions';
 import { GoneNotice } from '../GoneNotice';
 import { LevelInput, useLevelField } from '../LevelInput';
@@ -34,7 +34,7 @@ export function RocView({ analysisId, onContent }: { analysisId: string; onConte
   const input = useMemo(() => (table ? rocInput(table) : null), [table]);
   const request = useMemo(
     () => (configured && test && input && analysis ? rocRequest(test, analysis.level, input) : null),
-    [configured, test?.direction, test?.cutoff, analysis?.level, input],
+    [configured, test?.direction, test?.cutoff, test?.partialAuc?.from, test?.partialAuc?.to, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readRocReply(r.shown)), [r.shown]);
@@ -111,10 +111,17 @@ function RocOptionsDialog({ test, level, display, tableName, onApply, onClose }:
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
   const cutoff = parseCutoff(cutoffText);
-  const apply = () => chosenLevel !== null && cutoff !== undefined && onApply(normalRocTest({ direction, ...(cutoff === null ? {} : { cutoff }) }), chosenLevel, shown);
+  const [partialOn, setPartialOn] = useState(test.partialAuc !== undefined);
+  const [fromText, setFromText] = useState(String(test.partialAuc?.from ?? 0));
+  const [toText, setToText] = useState(String(test.partialAuc?.to ?? 0.2));
+  const from = typedNumber(fromText), to = typedNumber(toText);
+  const range = from !== null && from !== undefined && to !== null && to !== undefined ? { from, to } : undefined;
+  const rangeOk = !partialOn || validPartialRange(range);
+  const apply = () => chosenLevel !== null && cutoff !== undefined && rangeOk && onApply(normalRocTest({ direction, ...(cutoff === null ? {} : { cutoff }), ...(partialOn && validPartialRange(range) ? { partialAuc: range } : {}) }), chosenLevel, shown);
   return (
     <AnalysisOptionsDialog
-      title="ROC curve" onRun={apply} onClose={onClose} ready={chosenLevel !== null && cutoff !== undefined} display={shown} onDisplay={setShown}
+      title="ROC curve" onRun={apply} onClose={onClose} ready={chosenLevel !== null && cutoff !== undefined && rangeOk} display={shown} onDisplay={setShown}
+      more={<LevelInput text={levelField.text} onChange={levelField.setText} />}
       about={`In ${tableName} the X column is the score and each Y series the outcome of its points: 1 for the event, 0 for none. The ROC curve shows the sensitivity and the specificity at every cutoff of the score; the area under it (AUC) is the chance that an event scores higher than a non-event, with DeLong's standard error and interval. The best cutoff maximises Youden's J (sensitivity + specificity − 1) and is chosen on the same data, so its figures are optimistic.`}
     >
       <div className="test-options">
@@ -126,7 +133,13 @@ function RocOptionsDialog({ test, level, display, tableName, onApply, onClose }:
           </select>
         </label>
         <TypedField label="Cutoff to measure (optional):" name="Cutoff" text={cutoffText} onChange={setCutoffText} error={cutoff === undefined ? 'The cutoff must be a number, or empty for none.' : null} />
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
+        <CheckChoice checked={partialOn} onChange={setPartialOn}>Partial area under the curve (a range of the false positive rate, with bootstrap intervals)</CheckChoice>
+        {partialOn && (
+          <>
+            <TypedField label="False positive rate from (0 or more):" name="Partial AUC from" text={fromText} onChange={setFromText} error={rangeOk ? null : 'Both must be numbers, from at least 0 and below to, to at most 1.'} />
+            <TypedField label="to (at most 1):" name="Partial AUC to" text={toText} onChange={setToText} error={null} />
+          </>
+        )}
       </div>
     </AnalysisOptionsDialog>
   );

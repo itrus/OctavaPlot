@@ -5,12 +5,15 @@ import { readRegressionReply } from '../../model/inference/regressionReply';
 import { fitsCurve, regressionInterpretation, regressionNotes, regressionPlotFits, regressionPointsSheets, regressionSheet } from '../../model/inference/regressionText';
 import { regressionRScript } from '../../model/inference/rScript';
 import { segmentedNotes, segmentedPlotFits, segmentedTables } from '../../model/inference/segmented/segmentedText';
+import { lineComparisonNotes, lineComparisonTables } from '../../model/inference/lines/lineCompare';
 import { smoothNotes, smoothPlotFits, smoothTables } from '../../model/inference/smooth/smoothText';
 import { quantileNotes, quantilePlotFits, quantileTables } from '../../model/inference/quantile/quantileText';
 import { robustNotes, robustTables } from '../../model/inference/robust/robustText';
 import { unknownsNotes, unknownsTables } from '../../model/inference/unknowns/unknownsText';
 import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
-import { useCommands, useHistory, useNavigation, usePreferences } from '../../state/AppContext';
+import { useCommands, useHistory, useNavigation, usePreferences, useProject } from '../../state/AppContext';
+import { analysesOf } from '../../model/project/analysis';
+import { GrowthView } from './growth/GrowthView';
 import { isFreshAnalysis, settleFreshAnalysis } from '../../state/freshAnalyses';
 import { addChart, composeCommands, patchAnalysis, patchLook, setRegressionTest } from '../../state/commands';
 import { newChartStart } from '../../state/settings';
@@ -28,7 +31,14 @@ import { blockedMessage } from './useAnalysisBase';
  * level change it is run again, and the results are kept with the analysis). A graph of the table draws the line, with its band,
  * from the same result. The tabs and the commands are the shared RAnalysisView.
  */
-export function RegressionView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
+export function RegressionView(props: { analysisId: string; onContent?: ContentOut }) {
+  // Growth curves (a choice in Options) have a view of their own, with another reply.
+  const { project } = useProject();
+  const growth = analysesOf(project).find((a) => a.id === props.analysisId)?.regression?.growth !== undefined;
+  return growth ? <GrowthView {...props} /> : <ClassicRegressionView {...props} />;
+}
+
+function ClassicRegressionView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, setStatus } = useCommands();
   const { setView } = useNavigation();
   const { settings } = usePreferences();
@@ -54,7 +64,7 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
       quantilePlots: quantilePlotFits(reply.results, labels),
       smoothPlots: smoothPlotFits(reply.results, labels, reply.options.level),
       segmentedPlots: segmentedPlotFits(reply.results, labels, reply.options.level),
-      tables: [...segmentedTables(reply.results, labels, reply.options.level, precision), ...smoothTables(reply.results, labels, reply.options.level, precision), ...quantileTables(reply.results, labels, reply.options.level, precision), ...robustTables(reply.results, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, true, precision)],
+      tables: [...lineComparisonTables(reply.lineComparison, labels, reply.options.level, precision), ...segmentedTables(reply.results, labels, reply.options.level, precision), ...smoothTables(reply.results, labels, reply.options.level, precision), ...quantileTables(reply.results, labels, reply.options.level, precision), ...robustTables(reply.results, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, true, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? `R could not fit ${fitsCurve(reply) ? 'a curve' : 'a line'} to any series. The notes below say why.` : undefined,
@@ -65,6 +75,7 @@ export function RegressionView({ analysisId, onContent }: { analysisId: string; 
         ...unknownsNotes(reply.results, labels),
         ...robustNotes(reply.results, labels),
         ...quantileNotes(reply.results, labels),
+        ...lineComparisonNotes(reply.lineComparison),
         ...smoothNotes(reply.results, labels),
         ...segmentedNotes(reply.results, labels),
       ],

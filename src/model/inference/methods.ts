@@ -83,7 +83,7 @@ function citedDate(time: string | undefined): { year: string; cited: string } {
  * The sentence that says what the analyses were performed with, with its numbered citations, and the references it cites:
  * R first and then, when the analysis used it, the rstatix package.
  */
-function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = false, usesMixed = false, usesLmtest = false, offset = 0): { sentence: string; references: string[] } {
+function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = false, usesMixed: boolean | 'lme4' = false, usesLmtest = false, usesNlme = false, offset = 0): { sentence: string; references: string[] } {
   const { year, cited } = citedDate(sw.time);
   const when = year ? `${year}${cited ? ` [cited ${cited}]` : ''}` : '';
   const references: string[] = [];
@@ -109,16 +109,25 @@ function softwareMethods(sw: Software, usesRstatix: boolean, usesSurvival = fals
   }
   const lme4 = sw.packages.lme4;
   const pbkrtest = sw.packages.pbkrtest;
-  if (usesMixed && lme4 && lme4 !== 'not installed' && pbkrtest && pbkrtest !== 'not installed') {
+  if (usesMixed && lme4 && lme4 !== 'not installed' && (usesMixed === 'lme4' || (pbkrtest && pbkrtest !== 'not installed'))) {
     references.push('Bates D, Mächler M, Bolker B, Walker S. Fitting linear mixed-effects models using lme4. J Stat Softw. 2015;67(1):1-48. doi:10.18637/jss.v067.i01');
     parts.push(`the lme4 package version ${lme4} [${offset + references.length}]`);
-    references.push('Halekoh U, Højsgaard S. A Kenward-Roger approximation and parametric bootstrap methods for tests in linear mixed models: the R package pbkrtest. J Stat Softw. 2014;59(9):1-32. doi:10.18637/jss.v059.i09');
-    parts.push(`the pbkrtest package version ${pbkrtest} [${offset + references.length}]`);
+    if (usesMixed !== 'lme4') {
+      references.push('Halekoh U, Højsgaard S. A Kenward-Roger approximation and parametric bootstrap methods for tests in linear mixed models: the R package pbkrtest. J Stat Softw. 2014;59(9):1-32. doi:10.18637/jss.v059.i09');
+      parts.push(`the pbkrtest package version ${pbkrtest} [${offset + references.length}]`);
+    }
   }
   const lmtest = sw.packages.lmtest;
   if (usesLmtest && lmtest && lmtest !== 'not installed') {
     references.push('Zeileis A, Hothorn T. Diagnostic checking in regression relationships. R News. 2002;2(3):7-10. Available from: https://CRAN.R-project.org/doc/Rnews/');
     parts.push(`the lmtest package version ${lmtest} [${offset + references.length}]`);
+  }
+  const nlme = sw.packages.nlme;
+  if (usesNlme && nlme && nlme !== 'not installed') {
+    references.push(
+      `Pinheiro J, Bates D, R Core Team. nlme: linear and nonlinear mixed effects models [Internet]. R package version ${nlme}.${when ? ` ${when}.` : ''} doi:10.32614/CRAN.package.nlme. Available from: https://CRAN.R-project.org/package=nlme`,
+    );
+    parts.push(`the nlme package version ${nlme} [${offset + references.length}]`);
   }
   return { sentence: `Analyses were performed through OctavaPlot using ${parts.join(' and ')}.`, references };
 }
@@ -141,14 +150,16 @@ export function buildInterpretation(p: {
   usesRstatix: boolean;
   /** The analysis used the survival package (the log-rank test). */
   usesSurvival?: boolean;
-  /** The analysis used the lme4 and pbkrtest packages (the mixed-effects model). */
-  usesMixed?: boolean;
+  /** The analysis used the lme4 and pbkrtest packages (the mixed-effects model); 'lme4' when it used lme4 alone (a generalised mixed model). */
+  usesMixed?: boolean | 'lme4';
   /** The analysis used the lmtest package (the Durbin-Watson test of the checks of a linear fit). */
   usesLmtest?: boolean;
+  /** The analysis used the nlme package (the mixed model with AR(1) errors, the nonlinear mixed model). */
+  usesNlme?: boolean;
 }): Interpretation {
   // The methods cite the literature first, in order of first appearance; the software sentence that ends them is numbered after it.
   const cited = citeMethods(joinRich([...p.methods, ...normalityMethods(p.tested).map((s): Rich => [s])]));
-  const software = softwareMethods(p.software, p.usesRstatix, p.usesSurvival, p.usesMixed, p.usesLmtest, cited.references.length);
+  const software = softwareMethods(p.software, p.usesRstatix, p.usesSurvival, p.usesMixed, p.usesLmtest, p.usesNlme, cited.references.length);
   return {
     results: [...(p.before ?? []), { heading: p.heading, items: p.items }, ...(p.after ?? [])].map((block) => ({ heading: [b(block.heading)], items: block.items })),
     methods: [...cited.methods, ' ', software.sentence],

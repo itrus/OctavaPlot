@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { HYPERBOLA52, PREDICT_HYPERBOLA52 } from '../src/model/inference/__tests__/contract52Replies';
-import { openApp, openProject } from './helpers';
+import { HYPERBOLA52, PREDICT_HYPERBOLA52 } from '../src/model/inference/__tests__/curveResultReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { projectJson } from './nonlinearProject';
 
 /**
@@ -34,6 +34,7 @@ test('fitted Y at chosen X: typed in Options, sent with the request, and shown w
   await expect(page.getByRole('tab', { name: 'Fitted Y' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'Added results');
   await page.getByRole('textbox', { name: 'Fitted Y at X' }).fill('3 10 abc');
   await expect(page.getByText('"abc" is not a number.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run' })).toBeDisabled();

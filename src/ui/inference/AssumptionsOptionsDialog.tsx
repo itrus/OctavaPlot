@@ -25,11 +25,11 @@ export function AssumptionsOptionsDialog({ test, level, display, tableName, onAp
   return (
     <AnalysisOptionsDialog
       title="Assumption checks" onRun={apply} onClose={onClose} ready={chosenLevel !== null} display={shown} onDisplay={setShown}
+      more={<LevelInput text={levelField.text} onChange={levelField.setText} />}
       about={`Every column of ${tableName} with values is checked: the Shapiro-Wilk test of normality and the outliers (values beyond 1.5 times the interquartile range from the quartiles; beyond 3 times, extreme). The columns with two values or more are compared for equal variances; two columns also by the F test of the ratio of their variances and the Kolmogorov-Smirnov test of whether they have one distribution.`}
     >
       <div className="test-options">
         <ChoiceSelect label="Levene's test about the" value={center} onChange={setCenter} options={labelsOf(LEVENE_CENTER_INFO)} />
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
       </div>
     </AnalysisOptionsDialog>
   );

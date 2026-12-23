@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ORD65, VARIABLES65 } from '../src/model/inference/__tests__/contract65Replies';
+import { ORD65, VARIABLES65 } from '../src/model/inference/__tests__/multipleFamiliesReplies';
 import { openApp, openProject } from './helpers';
 import { multipleProjectJson } from './nonlinearProject';
 

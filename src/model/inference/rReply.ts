@@ -54,7 +54,7 @@ interface RAdjustment {
  * rstatix when the script loads it), as the server reported them, and when. `script` is the R input shown beside the output.
  */
 export function withSoftware(output: string, p: { r?: string; platform?: string; time?: string; packages?: Record<string, string> }, script: string): string {
-  const used = ['stats', ...['rstatix', 'survival', 'lme4', 'pbkrtest', 'lmtest'].filter((name) => script.includes(`library(${name})`))];
+  const used = ['stats', ...['rstatix', 'survival', 'lme4', 'pbkrtest', 'lmtest', 'nlme'].filter((name) => script.includes(`library(${name})`))];
   const versions = used.map((n) => `${n} ${p.packages?.[n] ?? 'version not reported'}`).join(', ');
   const head = [`# R version ${p.r ?? 'not reported'}${p.platform ? ` (${p.platform})` : ''}`, `# Packages: ${versions}`, ...(p.time ? [`# Calculated ${p.time}`] : [])];
   return `${head.join('\n')}\n\n${output}`;
@@ -282,4 +282,39 @@ export function readTestReply<P extends string, O, R>(
     if (e instanceof ShapeError) return { ok: false, error: `This version cannot read ${e.message} of the reply.` };
     throw e;
   }
+}
+
+/** A column of numbers of a reply: every item must be a number (or "NA", which reads as NaN). */
+export const readColumn = (v: unknown, at: string): number[] => {
+  if (!Array.isArray(v)) throw new ShapeError(at);
+  return v.map((x) => readNum(x, at).value);
+};
+
+/** A list of numbers of a reply for a plot (a curve or its band): a non-number reads as NaN, which breaks the line there. */
+export const readPlotNumbers = (v: unknown, at: string): number[] => {
+  if (!Array.isArray(v)) throw new ShapeError(at);
+  return v.map((q) => (typeof q === 'number' ? q : NaN));
+};
+
+/** A coefficient of a model: its estimate, standard error, test statistic, P value and interval. */
+export interface Coefficient {
+  name: string;
+  estimate: RNum;
+  se: RNum;
+  /** The t statistic of the test of the coefficient against 0, and its P value. */
+  statistic: RNum;
+  p: RNum;
+  interval: RInterval;
+}
+
+export function readCoefficient(c: unknown, at: string): Coefficient {
+  if (!isObj(c)) throw new ShapeError(at);
+  return {
+    name: need(str(c.name), `${at}.name`),
+    estimate: readNum(c.estimate, `${at}.estimate`),
+    se: readNum(c.se, `${at}.se`),
+    statistic: readNum(c.statistic, `${at}.statistic`),
+    p: readNum(c.p, `${at}.p`),
+    interval: readInterval(c.interval, `${at}.interval`),
+  };
 }

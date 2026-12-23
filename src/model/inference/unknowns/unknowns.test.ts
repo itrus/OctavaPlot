@@ -3,7 +3,7 @@ import { addAnalysis, addDataTable, setNonlinearTest, setRegressionTest } from '
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject, createXyTable } from '../../defaults';
 import type { DataTable } from '../../types';
-import { DR4LOG49, DR4LOG_UNKNOWNS49, FLAT49, HYPERBOLA49, HYPERBOLA_UNKNOWNS49, LINE49, LINE_FLAT49, LINE_ORIGIN49, LINE_UNKNOWNS49, LINE_WEIGHTED49 } from '../__tests__/contract49Replies';
+import { DR4LOG49, DR4LOG_UNKNOWNS49, FLAT49, HYPERBOLA49, HYPERBOLA_UNKNOWNS49, LINE49, LINE_FLAT49, LINE_ORIGIN49, LINE_UNKNOWNS49, LINE_WEIGHTED49 } from '../__tests__/unknownsReplies';
 import { nonlinearInput, nonlinearRequest } from '../nonlinear/nonlinear';
 import { readNonlinearReply } from '../nonlinear/nonlinearReply';
 import { normalRegressionTest, regressionInput, regressionRequest } from '../regression';

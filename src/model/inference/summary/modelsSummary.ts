@@ -140,10 +140,11 @@ export function repeatedSummary(reply: RepeatedReply, labels: Labels, digits = 4
       ? { ok: true, label, text: `Nothing suggests that the differences between the conditions vary more for some pairs than for others (${pText(s.p.value)}).` }
       : { ok: false, label, text: `The differences between some conditions may vary more than between others (${pText(s.p.value)}). The Greenhouse-Geisser p-value in the results doesn't assume sphericity, nor does the mixed-effects model.` });
   }
+  if (mixed && g.glmm?.singular) checks.push({ ok: false, label: 'Variation between subjects (mixed model)', text: 'The SD between subjects was estimated as 0 (a singular fit): the subjects do not differ beyond chance, so the model is an ordinary one without a subject effect.' });
   if (mixed && g.model?.singular) checks.push({ ok: false, label: 'Variation between subjects (mixed model)', text: 'The SD between subjects was estimated as 0 (a singular fit): the subjects differ no more than the noise. The test still holds, but the model then treats the values as if they were not paired.' });
   const values = mixed && g.values !== undefined ? `; ${g.values} values${g.missing ? `, ${g.missing} missing` : ''}` : '';
   return {
-    analysed: `${g.n} subjects, each under ${listWords(g.groups.map((x) => name(x.id)))}${values}; ${friedman ? 'the Friedman test' : mixed ? 'a mixed-effects model' : 'the repeated-measures ANOVA'}.`,
+    analysed: `${g.n} subjects, each under ${listWords(g.groups.map((x) => name(x.id)))}${values}; ${friedman ? 'the Friedman test' : mixed ? (reply.options.family ? `a mixed-effects ${reply.options.family === 'binomial' ? 'logistic' : 'Poisson'} model` : reply.options.correlation === 'ar1' ? 'a mixed-effects model with AR(1) errors' : 'a mixed-effects model') : 'the repeated-measures ANOVA'}.`,
     conclusions: [conclusion],
     checks,
   };

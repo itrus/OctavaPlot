@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { withSoftware } from '../../../model/inference/rReply';
-import { blandInput, blandRequest, blandTestOf, normalBlandTest } from '../../../model/inference/bland/bland';
+import { blandInput, blandRequest, blandTestOf, BOOTSTRAP_MAX, normalBlandTest, normalBootstrap } from '../../../model/inference/bland/bland';
+import { BOOTSTRAP_DEFAULT, BOOTSTRAP_MIN } from '../../../model/inference/bootstrap/bootstrap';
 import { readBlandReply, type BlandPlotFit, type BlandResult, type ComparisonPlotFit } from '../../../model/inference/bland/blandReply';
 import { blandInterpretation, blandNotes, blandSheet } from '../../../model/inference/bland/blandText';
 import { blandRScript } from '../../../model/inference/rScript';
@@ -26,7 +27,11 @@ function plotOf(g: BlandResult, label: string): BlandPlotFit[] {
   // On the ratio scale the lines are drawn on the logarithms the points are on.
   const t = (v: number) => (ratio ? Math.log(v) : v);
   const trend = g.slope && g.slopeP && g.intercept && g.slopeP.value < 0.05 && Number.isFinite(g.slope.value) && Number.isFinite(g.intercept.value) ? { intercept: g.intercept.value, slope: g.slope.value } : undefined;
-  return [{ label, mean: g.points.mean, difference: g.points.difference, bias: t(g.bias.value), biasInterval: [t(bi[0]), t(bi[1])], lower: t(g.lower.value), lowerInterval: [t(lo[0]), t(lo[1])], upper: t(g.upper.value), upperInterval: [t(up[0]), t(up[1])], trend, ratio }];
+  const rl = g.regressionLimits;
+  const limitLines = rl && rl.unavailable === undefined && rl.biasLine && rl.spreadLine && rl.multiplier && [rl.biasLine.intercept, rl.biasLine.slope, rl.spreadLine.intercept, rl.spreadLine.slope, rl.multiplier].every((v) => Number.isFinite(v.value))
+    ? { lower: { intercept: rl.biasLine.intercept.value - rl.multiplier.value * rl.spreadLine.intercept.value, slope: rl.biasLine.slope.value - rl.multiplier.value * rl.spreadLine.slope.value }, upper: { intercept: rl.biasLine.intercept.value + rl.multiplier.value * rl.spreadLine.intercept.value, slope: rl.biasLine.slope.value + rl.multiplier.value * rl.spreadLine.slope.value } }
+    : undefined;
+  return [{ label, mean: g.points.mean, difference: g.points.difference, ...(limitLines ? { limitLines } : {}), bias: t(g.bias.value), biasInterval: [t(bi[0]), t(bi[1])], lower: t(g.lower.value), lowerInterval: [t(lo[0]), t(lo[1])], upper: t(g.upper.value), upperInterval: [t(up[0]), t(up[1])], trend, ratio }];
 }
 
 /** The comparison plot of a series: B against A with the lines asked for; none when the series has no pairs to draw. */
@@ -48,7 +53,7 @@ export function BlandView({ analysisId, onContent }: { analysisId: string; onCon
   const input = useMemo(() => (table ? blandInput(table) : null), [table]);
   const request = useMemo(
     () => (configured && test && input && analysis ? blandRequest(test, analysis.level, input) : null),
-    [configured, test?.scale, test?.deming, test?.passingBablok, analysis?.level, input],
+    [configured, test?.scale, test?.deming, test?.passingBablok, test?.bootstrap, test?.regressionLimits, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readBlandReply(r.shown)), [r.shown]);
@@ -121,15 +126,22 @@ function BlandOptionsDialog({ test, level, display, tableName, xLabel, onApply, 
   const [deming, setDeming] = useState(test.deming !== undefined);
   const [ratioText, setRatioText] = useState(String(test.deming ?? 1));
   const [passingBablok, setPassingBablok] = useState(test.passingBablok === true);
+  const [regressionLimits, setRegressionLimits] = useState(test.regressionLimits === true);
+  const [bootstrapOn, setBootstrapOn] = useState(test.bootstrap !== undefined);
+  const [bootstrapText, setBootstrapText] = useState(String(test.bootstrap ?? BOOTSTRAP_DEFAULT));
+  const bootstrapAvailable = deming || passingBablok;
+  const resamples = typedNumber(bootstrapText);
+  const bootstrapError = bootstrapOn && bootstrapAvailable && normalBootstrap(resamples) === undefined ? `The number of resamples must be a whole number from ${BOOTSTRAP_MIN} to ${BOOTSTRAP_MAX}.` : null;
   const ratio = typedNumber(ratioText);
   const ratioError = deming && !(ratio !== null && ratio > 0) ? 'The error ratio must be a number above 0.' : null;
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
-  const apply = () => chosenLevel !== null && ratioError === null && onApply(normalBlandTest({ scale, ...(deming && ratio !== null ? { deming: ratio } : {}), ...(passingBablok ? { passingBablok: true } : {}) }), chosenLevel, shown);
+  const apply = () => chosenLevel !== null && ratioError === null && bootstrapError === null && onApply(normalBlandTest({ scale, ...(deming && ratio !== null ? { deming: ratio } : {}), ...(passingBablok ? { passingBablok: true } : {}), ...(regressionLimits ? { regressionLimits: true as const } : {}), ...(bootstrapOn && bootstrapAvailable && resamples !== null ? { bootstrap: resamples } : {}) }), chosenLevel, shown);
   return (
     <AnalysisOptionsDialog
-      title="Bland-Altman agreement" onRun={apply} onClose={onClose} ready={chosenLevel !== null && ratioError === null} display={shown} onDisplay={setShown}
+      title="Bland-Altman agreement" onRun={apply} onClose={onClose} ready={chosenLevel !== null && ratioError === null && bootstrapError === null} display={shown} onDisplay={setShown}
+      more={<LevelInput text={levelField.text} onChange={levelField.setText} />}
       about={`Each Y series of ${tableName} is a second method measuring the same samples as ${xLabel}, in the same rows. The bias is the mean difference (the Y series minus ${xLabel}); the limits of agreement are the bias ± 1.96 SD of the differences, between which about 95% of the differences fall. A slope of the difference on the mean means the disagreement grows with the size of the measurement; the ratio scale suits errors that grow with the size. The Deming and Passing-Bablok regressions fit the line of B on A for the comparison of two methods (a slope interval that holds 1 and an intercept interval that holds 0 mean no difference in proportion or by a constant); both use the values as they are, not the ratio scale.`}
     >
       <div className="test-options">
@@ -140,10 +152,12 @@ function BlandOptionsDialog({ test, level, display, tableName, xLabel, onApply, 
             <option value="ratio">the ratio (B / A; values above 0)</option>
           </select>
         </label>
+        <CheckChoice checked={regressionLimits} onChange={setRegressionLimits}>Limits of agreement from a regression on the mean (they slope with the size of the measurement)</CheckChoice>
         <CheckChoice checked={deming} onChange={setDeming}>Deming regression (error in both methods)</CheckChoice>
         {deming && <TypedField label="Error ratio (variance of the error of B / of A; 1 for equal):" name="Error ratio" text={ratioText} onChange={setRatioText} error={ratioError} />}
         <CheckChoice checked={passingBablok} onChange={setPassingBablok}>Passing-Bablok regression (median of the slopes of all pairs)</CheckChoice>
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
+        <CheckChoice checked={bootstrapOn && bootstrapAvailable} onChange={setBootstrapOn} disabled={!bootstrapAvailable}>Bootstrap intervals for the line{bootstrapAvailable ? '' : ' — choose the Deming or the Passing-Bablok regression first'}</CheckChoice>
+        {bootstrapOn && bootstrapAvailable && <TypedField label={`Resamples (${BOOTSTRAP_MIN} to ${BOOTSTRAP_MAX}):`} name="Bootstrap resamples" text={bootstrapText} onChange={setBootstrapText} error={bootstrapError} inputMode="numeric" />}
       </div>
     </AnalysisOptionsDialog>
   );

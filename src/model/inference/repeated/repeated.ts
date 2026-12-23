@@ -21,7 +21,7 @@ export const REPEATED_INFO: Record<RepeatedProcedure, { label: string; about: st
   },
   rm_mixed: {
     label: 'Mixed-effects model (subjects with missing values)',
-    about: 'The same question as the repeated-measures ANOVA, but a subject with a missing value is kept: a random intercept for each subject, fitted by REML (lme4), with the Kenward-Roger F test (pbkrtest); the model mean of each condition, and the pairs by Kenward-Roger t tests. Assumes compound symmetry; equals the ANOVA when no value is missing',
+    about: 'The same question as the repeated-measures ANOVA, but a subject with a missing value is kept: a random intercept for each subject, fitted by REML (lme4), with the Kenward-Roger F test (pbkrtest); the model mean of each condition, and the pairs by Kenward-Roger t tests. Assumes compound symmetry (or, in the options, AR(1) correlation: conditions nearer in the order are more alike); equals the ANOVA when no value is missing',
   },
   friedman: {
     label: 'Friedman test',
@@ -90,7 +90,7 @@ export function repeatedRequest(test: RepeatedTest, level: number, input: Repeat
   return {
     protocol: STATS_PROTOCOL,
     procedure: test.procedure,
-    options: { level, postHoc: test.postHoc },
+    options: { level, postHoc: test.postHoc, ...(test.procedure === 'rm_mixed' && test.correlation === 'ar1' && test.family === undefined ? { correlation: 'ar1' as const } : {}), ...(test.procedure === 'rm_mixed' && test.family !== undefined ? { family: test.family } : {}) },
     input: { design: 'repeated' as const, conditions: input.conditions.map((c) => ({ id: c.id, values: c.values })) },
   };
 }

@@ -98,6 +98,12 @@ test('outliers by ROUT and Grubbs, and the mixed-effects model of subjects with 
   await expect(sheet).toContainText('Model mean');
   await expect(sheet).toContainText('11.75');
   await expect(sheet).toContainText('Kenward-Roger');
+  await expect(sheet).toContainText('Intraclass correlation (ICC)');
+  await expect(sheet).toContainText('profile CI');
+  await expect(sheet).toContainText('R squared, marginal');
+  await page.getByRole('tab', { name: 'Model comparison' }).click();
+  await expect(page.getByRole('table').first()).toContainText('Without the subject effect');
+  await expect(page.getByRole('table').first()).toContainText('Likelihood-ratio chi-squared');
   await page.screenshot({ path: info.outputPath('mixed.png') });
   expect(errors).toEqual([]);
 });

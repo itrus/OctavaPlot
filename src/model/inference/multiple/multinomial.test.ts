@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setMultipleTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { MULTI64, MULTI_ALIASED64, MULTI_BAD_REF64, MULTI_MANY64, MULTI_ONE64, MULTI_ORIGIN64, MULTI_REF64, MULTI_TWO64, VARIABLES64 } from '../__tests__/contract64Replies';
+import { MULTI64, MULTI_ALIASED64, MULTI_BAD_REF64, MULTI_MANY64, MULTI_ONE64, MULTI_ORIGIN64, MULTI_REF64, MULTI_TWO64, VARIABLES64 } from '../__tests__/multipleFamiliesReplies';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
 import { multipleRequest, normalMultipleTest } from './multiple';

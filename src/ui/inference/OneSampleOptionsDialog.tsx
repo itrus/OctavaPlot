@@ -44,6 +44,7 @@ export function OneSampleOptionsDialog({ test, level, display, tableName, groupe
       about={grouped ? `In ${tableName} each category and series is a sample (its replicates are its values), tested on its own against the test value; each value must be an independent unit.` : `Each column of ${tableName} is tested on its own against the test value; each value must be an independent unit.`}
       more={
         <>
+          <LevelInput text={levelField.text} onChange={levelField.setText} />
           {!grouped && procedure !== 'sign_test' && <CheckChoice checked={estimation} onChange={setEstimation}>Estimation plot tab (mean minus the test value with a BCa bootstrap interval)</CheckChoice>}
           <SeedField text={seedField.text} onChange={seedField.setText} global={globalSeed} />
         </>
@@ -53,7 +54,6 @@ export function OneSampleOptionsDialog({ test, level, display, tableName, groupe
       <div className="test-options">
         <TypedField label="Test value" name="Test value" text={muText} onChange={setMuText} error={mu === null ? 'The test value must be a number.' : null} />
         <ChoiceSelect label="Sides" value={sides} onChange={setSides} options={labelsOf(SIDES_INFO)} />
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
         <AdjustSelect value={adjust} onChange={setAdjust} what="testing several columns" />
       </div>
     </AnalysisOptionsDialog>

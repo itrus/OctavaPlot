@@ -3,7 +3,7 @@ import { addAnalysis, addDataTable, setRegressionTest } from '../../../state/com
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { segmentedPlot } from '../../../chart/export/segmentedPlot';
 import { createExampleProject } from '../../defaults';
-import { BENT56, SEGMENTED_BAD56, SEGMENTED_BENT56, SEGMENTED_FEW56, SEGMENTED_LINE56, SEGMENTED_WEIGHTED56 } from '../__tests__/contract56Replies';
+import { BENT56, SEGMENTED_BAD56, SEGMENTED_BENT56, SEGMENTED_FEW56, SEGMENTED_LINE56, SEGMENTED_WEIGHTED56 } from '../__tests__/trendReplies';
 import { normalRegressionTest, regressionRequest } from '../regression';
 import { readRegressionReply } from '../regressionReply';
 import { regressionRScript } from '../rScript';

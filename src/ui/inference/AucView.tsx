@@ -106,11 +106,11 @@ function AucOptionsDialog({ test, level, display, tableName, onApply, onClose }:
   return (
     <AnalysisOptionsDialog
       title="Area under the curve" onRun={apply} onClose={onClose} ready={chosenLevel !== null && baseline !== null} display={shown} onDisplay={setShown}
+      more={<LevelInput text={levelField.text} onChange={levelField.setText} />}
       about={`The area between each Y series of ${tableName} and a baseline is measured by the trapezoidal rule, joining the mean Y at each X in the order of X; area below the baseline counts as negative. With two or more values at every X the area also gets a standard error and a confidence interval.`}
     >
       <div className="test-options">
         <TypedField label="Baseline: Y =" name="Baseline Y" text={baselineText} onChange={setBaselineText} error={baseline === null ? 'The baseline must be a number.' : null} />
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
       </div>
     </AnalysisOptionsDialog>
   );

@@ -42,7 +42,7 @@ export function LogisticView({ analysisId, onContent }: { analysisId: string; on
       if (!configured || !test || !analysis) return null;
       return grouped ? (dose ? doseRequest(test, analysis.level, dose) : null) : input ? logisticRequest(test, analysis.level, input) : null;
     },
-    [configured, grouped, test?.xAt, test?.firth, test?.link, test?.grouped?.responders, test?.grouped?.total, analysis?.level, input, dose],
+    [configured, grouped, test?.xAt, test?.firth, test?.link, test?.quasi, test?.grouped?.responders, test?.grouped?.total, analysis?.level, input, dose],
   );
   const r = useStoredRun(analysis, request);
   // The reply says which kind of fit it is (the options may have changed since it was stored).
@@ -139,6 +139,7 @@ function LogisticOptionsDialog({ test, level, display, tableName, dose, onApply,
   const [total, setTotal] = useState(start?.total ?? '');
   const [link, setLink] = useState<DoseLink>(test.link ?? 'logit');
   const [firth, setFirth] = useState(test.firth === true);
+  const [quasi, setQuasi] = useState(test.quasi === true);
   const [xAtText, setXAtText] = useState(test.xAt === undefined ? '' : String(test.xAt));
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
@@ -149,11 +150,12 @@ function LogisticOptionsDialog({ test, level, display, tableName, dose, onApply,
   const series = dose.series.map((s) => [s.id, s.label] as const);
   const apply = () => {
     if (chosenLevel === null || xAt === null || !groupedOk) return;
-    onApply({ ...(xAt === undefined ? {} : { xAt }), ...(!isGrouped && firth ? { firth: true } : {}), ...(isGrouped ? { grouped: { responders, total }, ...(link !== 'logit' ? { link } : {}) } : {}) }, chosenLevel, shown);
+    onApply({ ...(xAt === undefined ? {} : { xAt }), ...(!isGrouped && firth ? { firth: true } : {}), ...(isGrouped ? { grouped: { responders, total }, ...(link !== 'logit' ? { link } : {}), ...(quasi ? { quasi: true as const } : {}) } : {}) }, chosenLevel, shown);
   };
   return (
     <AnalysisOptionsDialog
       title="Logistic regression" onRun={apply} onClose={onClose} ready={chosenLevel !== null && xAt !== null && groupedOk} display={shown} onDisplay={setShown}
+      more={<LevelInput text={levelField.text} onChange={levelField.setText} />}
       about={isGrouped
         ? `The proportion of responders at each dose of ${tableName} (the X column) is fitted by maximum likelihood (glm in R, binomial family): the link of the proportion is a straight line in the dose. The dose at a response (the ED50 and any other ED) is given with its Fieller interval, and the curve is plotted. Enter one row for each dose: the responders and the group size in two Y series.`
         : `The probability that Y is 1 (an event) rather than 0 is fitted by maximum likelihood (glm in R) to each Y series of ${tableName} on its X column: P = 1 / (1 + e^-(B0 + B1 X)). Every Y must be 0 or 1; every replicate is a point of its own, and rows with a missing X or Y are left out.`}
@@ -165,8 +167,8 @@ function LogisticOptionsDialog({ test, level, display, tableName, dose, onApply,
         {isGrouped && !groupedOk && <div className="field-error">Choose two different series: the responders and the group size.</div>}
         {!isGrouped && <CheckChoice checked={firth} onChange={setFirth}>Firth's penalised regression: finite estimates when an X separates the 0s and 1s, with profile intervals of the penalised likelihood</CheckChoice>}
         {isGrouped && <ChoiceSelect label="Link" value={link} onChange={setLink} options={LINKS} />}
+        {isGrouped && <CheckChoice checked={quasi} onChange={setQuasi}>Quasi-binomial: estimate the dispersion (groups that vary more than binomial chance), with t and F tests</CheckChoice>}
         <TypedField label={isGrouped ? 'Besides 50%, also give the dose at a response of (percent, empty = none)' : 'Besides 50%, also give the X at a probability of (percent, empty = none)'} name={isGrouped ? 'Response for the dose' : 'Probability for the X'} text={xAtText} onChange={setXAtText} error={xAt === null ? 'The percent must be above 0 and below 100, or empty.' : null} />
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
       </div>
     </AnalysisOptionsDialog>
   );

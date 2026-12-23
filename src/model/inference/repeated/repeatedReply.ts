@@ -1,7 +1,10 @@
 import type { RepeatedPostHoc, RepeatedProcedure } from '../../types';
 import { readTestPart, type ComparisonTestResult, type Part } from '../contingency/contingencyReply';
 import { readPairs, type PairResult } from '../pvalues/pairwise';
-import { need, num, readNum, readTestReply, ShapeError, str, strings, type RNum, type TestReply } from '../rReply';
+import { readAr1, type Ar1Model } from './ar1';
+import { readGlmm, type Glmm, type GlmmFamily } from './glmm';
+import { readMixedComparison, type MixedComparison } from './mixedComparison';
+import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum, type TestReply } from '../rReply';
 import { isObj } from '../../../util/isObj';
 
 /** Reading the reply of R to a repeated-measures request (protocol 1, scripts/plumber2.R), on the readers of rReply.ts and contingencyReply.ts. */
@@ -46,14 +49,18 @@ export interface RepeatedResult {
   /** The mixed-effects model: the values used, the gaps of the subjects, and the SDs between and within subjects (singular: the first estimated as 0). */
   values?: number;
   missing?: number;
-  model?: { sdSubjects: RNum; sdResidual: RNum; singular: boolean };
+  model?: { sdSubjects: RNum; sdResidual: RNum; singular: boolean; icc?: RNum; iccMean?: RNum; iccK?: number; sdSubjectsInterval?: RInterval; sdResidualInterval?: RInterval; iccInterval?: RInterval; iccMeanInterval?: RInterval; comparison?: MixedComparison; varFixed?: RNum; r2Marginal?: RNum; r2Conditional?: RNum };
+  /** The mixed model with AR(1) errors (contract 88): in place of `model`. */
+  ar1?: Ar1Model;
+  /** The generalised mixed model (contract 92): in place of `model`. */
+  glmm?: Glmm;
   /** Three or more conditions, post-test "pairwise": every pair of conditions, with a Holm adjustment. */
   pairwise?: PairResult[];
   warnings: string[];
   output: string;
 }
 
-export type RepeatedReply = TestReply<RepeatedProcedure, { level: number; postHoc: RepeatedPostHoc }, RepeatedResult>;
+export type RepeatedReply = TestReply<RepeatedProcedure, { level: number; postHoc: RepeatedPostHoc; correlation?: 'ar1'; family?: GlmmFamily }, RepeatedResult>;
 
 function readGroup(g: unknown, at: string): RepeatedGroup {
   if (!isObj(g)) throw new ShapeError(at);
@@ -113,7 +120,9 @@ function readRepeated(g: unknown, i: number): RepeatedResult {
     ...(g.pairwise === undefined ? {} : { pairwise: readPairs(g.pairwise, `${at}.pairwise`) }),
     ...(num(g.values) === undefined ? {} : { values: num(g.values) as number }),
     ...(num(g.missing) === undefined ? {} : { missing: num(g.missing) as number }),
-    ...(isObj(g.model) ? { model: { sdSubjects: readNum(g.model.sdSubjects, `${at}.model.sdSubjects`), sdResidual: readNum(g.model.sdResidual, `${at}.model.sdResidual`), singular: g.model.singular === true } } : {}),
+    ...(isObj(g.model) ? { model: { sdSubjects: readNum(g.model.sdSubjects, `${at}.model.sdSubjects`), sdResidual: readNum(g.model.sdResidual, `${at}.model.sdResidual`), singular: g.model.singular === true, ...(g.model.icc !== undefined ? { icc: readNum(g.model.icc, `${at}.model.icc`) } : {}), ...(g.model.iccMean !== undefined ? { iccMean: readNum(g.model.iccMean, `${at}.model.iccMean`) } : {}), ...(num(g.model.iccK) !== undefined ? { iccK: num(g.model.iccK) as number } : {}), ...(g.model.sdSubjectsInterval !== undefined ? { sdSubjectsInterval: readInterval(g.model.sdSubjectsInterval, `${at}.model.sdSubjectsInterval`) } : {}), ...(g.model.sdResidualInterval !== undefined ? { sdResidualInterval: readInterval(g.model.sdResidualInterval, `${at}.model.sdResidualInterval`) } : {}), ...(g.model.iccInterval !== undefined ? { iccInterval: readInterval(g.model.iccInterval, `${at}.model.iccInterval`) } : {}), ...(g.model.iccMeanInterval !== undefined ? { iccMeanInterval: readInterval(g.model.iccMeanInterval, `${at}.model.iccMeanInterval`) } : {}), ...(g.model.r2Marginal !== undefined && g.model.r2Conditional !== undefined && g.model.varFixed !== undefined ? { varFixed: readNum(g.model.varFixed, `${at}.model.varFixed`), r2Marginal: readNum(g.model.r2Marginal, `${at}.model.r2Marginal`), r2Conditional: readNum(g.model.r2Conditional, `${at}.model.r2Conditional`) } : {}), ...(readMixedComparison(g.model.comparison, `${at}.model.comparison`) ? { comparison: readMixedComparison(g.model.comparison, `${at}.model.comparison`) } : {}) } } : {}),
+    ...(readAr1(g.ar1, `${at}.ar1`) ? { ar1: readAr1(g.ar1, `${at}.ar1`) } : {}),
+    ...(readGlmm(g.glmm, `${at}.glmm`) ? { glmm: readGlmm(g.glmm, `${at}.glmm`) } : {}),
     warnings: strings(g.warnings),
     output: str(g.output) ?? '',
   };
@@ -123,4 +132,4 @@ const POST_HOCS: readonly RepeatedPostHoc[] = ['pairwise', 'none'];
 
 /** The reply to a repeated-measures request as typed values, or what about its shape this version cannot read. */
 export const readRepeatedReply = (reply: unknown) =>
-  readTestReply(reply, ['rm_anova', 'friedman', 'rm_mixed'] as const, (o): RepeatedReply['options'] => ({ level: need(num(o.level), 'options.level'), postHoc: need(POST_HOCS.find((p) => p === o.postHoc), 'options.postHoc') }), readRepeated);
+  readTestReply(reply, ['rm_anova', 'friedman', 'rm_mixed'] as const, (o): RepeatedReply['options'] => ({ level: need(num(o.level), 'options.level'), postHoc: need(POST_HOCS.find((p) => p === o.postHoc), 'options.postHoc'), ...(o.correlation === 'ar1' ? { correlation: 'ar1' as const } : {}), ...(o.family === 'binomial' || o.family === 'poisson' ? { family: o.family } : {}) }), readRepeated);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setMultipleTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { LOGIT59, LOGIT_ALIASED59, LOGIT_NOTBINARY59, LOGIT_ONE59, LOGIT_ORIGIN59, LOGIT_SEPARATED59, VARIABLES59 } from '../__tests__/contract59Replies';
+import { LOGIT59, LOGIT_ALIASED59, LOGIT_NOTBINARY59, LOGIT_ONE59, LOGIT_ORIGIN59, LOGIT_SEPARATED59, VARIABLES59 } from '../__tests__/multipleLogisticReplies';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
 import { multipleRequest, normalMultipleTest } from './multiple';

@@ -79,9 +79,9 @@ export const readMultipleReply = (reply: unknown) =>
   readTestReply(
     reply,
     ['multiple_lm'] as const,
-    (o): { level: number; dependent: string; predictors: string[]; origin?: true; power?: number } => ({
+    (o): { level: number; dependent: string; predictors: string[]; origin?: true; power?: number; interactions?: true } => ({
       level: need(num(o.level), 'options.level'), dependent: need(str(o.dependent), 'options.dependent'), predictors: strings(o.predictors),
-      ...(o.origin === true ? { origin: true as const } : {}), ...(typeof o.power === 'number' && o.power !== 1 ? { power: o.power } : {}),
+      ...(o.origin === true ? { origin: true as const } : {}), ...(typeof o.power === 'number' && o.power !== 1 ? { power: o.power } : {}), ...(o.interactions === true ? { interactions: true as const } : {}),
     }),
     readResult,
   );

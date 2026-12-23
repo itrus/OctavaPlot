@@ -4,7 +4,7 @@ import type { DataTable } from '../../types';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
 import { defaultMultipleTest, multipleChoice, multipleInput, multiplePower, multipleRequest, normalMultipleTest } from './multiple';
-import { MULTIPLE_LOG, MULTIPLE_ORIGIN, MULTIPLE_VARIABLES } from '../__tests__/contract40Replies';
+import { MULTIPLE_LOG, MULTIPLE_ORIGIN, MULTIPLE_VARIABLES } from '../__tests__/fitGapsReplies';
 import { readMultipleReply } from './multipleReply';
 import { multipleInterpretation, multipleNotes, multiplePointsSheets, multipleSheet } from './multipleText';
 

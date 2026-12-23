@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setMultipleTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { GAMMA63, GAMMA_ALIASED63, GAMMA_ONE63, GAMMA_ORIGIN63, GAMMA_ZERO63, VARIABLES63 } from '../__tests__/contract63Replies';
+import { GAMMA63, GAMMA_ALIASED63, GAMMA_ONE63, GAMMA_ORIGIN63, GAMMA_ZERO63, VARIABLES63 } from '../__tests__/multipleFamiliesReplies';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
 import { multipleRequest, normalMultipleTest } from './multiple';

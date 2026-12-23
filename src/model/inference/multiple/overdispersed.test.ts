@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setMultipleTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { OVER_BAD_FAMILY62, OVER_NEGBIN62, OVER_NEGBIN_ONE62, OVER_NEGBIN_TAME62, OVER_POISSON62, OVER_QUASI62, OVER_QUASI_ONE62, VARIABLES62 } from '../__tests__/contract62Replies';
+import { OVER_BAD_FAMILY62, OVER_NEGBIN62, OVER_NEGBIN_ONE62, OVER_NEGBIN_TAME62, OVER_POISSON62, OVER_QUASI62, OVER_QUASI_ONE62, VARIABLES62 } from '../__tests__/multipleFamiliesReplies';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
 import { multipleRequest, normalMultipleTest } from './multiple';

@@ -281,6 +281,110 @@ PROTOCOL <- 1L
 # bounded parameters, weights, profile intervals, fitted Y at X and the area under the curve as for the other curves. Derived: the full width at half maximum of the Gaussian (2 sqrt(2 ln 2) |SD|) and the X of the highest Y
 # of the substrate-inhibition curve (sqrt(Km Ki)), by the delta method. Unknowns are read off a curve only where it is monotone over the range of the standards (as before), so a Gaussian or substrate-inhibition curve refuses them.
 # The substrate and Weibull curves take X from 0 up (a point with X below 0 is left out and counted); Km and Ki must be fixed or bounded above 0 like a concentration.
+# 94 (24 Dec 2026): growth curves with random slopes (plan item 7.6): the procedure growth, see growth_result (lme4::lmer(y ~ time * group + (time | subject)), Kenward-Roger; input.groups, each group its subjects, each subject its times and values; options.random "slope" or "intercept").
+# 93 (24 Dec 2026): nonlinear mixed-effects model (plan item 7.10): the procedure nonlinear_mixed, see run_nonlinear_mixed (nlme::nlme; each series a subject; options.random, the parameters that vary between subjects).
+# 92 (24 Dec 2026): the generalised mixed model of repeated measures (plan item 7.9): rm_mixed takes options.family "binomial" or "poisson" (see rm_glmm_result); the reply's options carry family only then, the entry has `glmm` in place of `model`.
+# 91 (24 Dec 2026): Cox regression with several predictors (plan item 8.2): the procedure multiple_cox, see run_multiple_cox (options.event, the variable that holds 1 for the event and 0 for a censored subject).
+# 90 (24 Dec 2026): parametric survival models (plan item 8.1). procedure logrank takes options.parametric, one of "weibull", "lognormal", "loglogistic", "exponential" (absent = none; the reply's options echo it only then). The entry
+# gains `parametric`: survival::survreg(Surv(time, event) ~ group, dist = ...) with the groups in the order of the reference (the first, or options.reference, is the intercept). `distribution`; for each group `timeRatio` (exp of its coefficient: the
+# time of the group over the reference's, an accelerated-failure-time ratio, with the Wald interval at the analysis's level, z and p; absent for the reference), `hazardRatio` (Weibull and exponential only, where the model is also proportional hazards:
+# exp(-coefficient / scale), delta-method interval on the log scale from the covariance of the coefficient and the log scale) and `median` (the model's median time exp(lp + scale q) with q = log(log 2) for the Weibull and exponential, 0 for the log-normal
+# and log-logistic, and an interval by the delta method on the log scale, from the full covariance including log(scale)); `scale` (the scale sigma, with an interval from the log scale, absent for the exponential, where it is fixed at 1) and `shape`
+# (Weibull: 1 / sigma, with the reciprocal interval); `logLik`, `parameters`, `aic`, `bic`; `lrTest` (the likelihood-ratio test of the groups: twice the difference of the log-likelihood from the model with no group, chi-squared on groups - 1 df); and
+# `distributions` (the four distributions fitted to the same data: logLik, parameters, aic, deltaAic; one that fails is left out) so that the AIC tells which fits best. A fit that fails says why (`parametric.unavailable`) and the rest of the reply is as without
+# the option. Not done: a curve of the model, covariates, a distribution chosen by the user beyond these four, left or interval censoring.
+# 89 (24 Dec 2026): nested replicates (plan item 7.8). procedure "nested", the input of the two-way ANOVA (input.design "twoway": cells with a row, a column and their values; at least 2 rows and 2 columns, every row in every column) and options.level only.
+# The rows are experiments (random), the columns groups (fixed) and the values of a cell the wells of one plate (experiment x group): lme4::lmer(y ~ 0 + group + (1 | experiment) + (1 | plate), REML) with plate = the cell, so the variation
+# is split into experiments, plates (the cell-to-cell variation within an experiment) and wells (the residual). The reply's options are {level}. The entry has `groups` (id, n wells, plates, mean and sd of the raw wells, naiveSe = sd / sqrt(n) as if
+# every well were independent, and modelMean {value, se, df, interval}: the Kenward-Roger standard error, df and t interval of the group's mean, pbkrtest::vcovAdj / get_Lb_ddf), `components` (level "experiment", "plate", "well": sd, variance and
+# share of the total variance), `singular`, `experiments`, `plates`, the `test` (Kenward-Roger F test of the groups against y ~ 1 + (1 | experiment) + (1 | plate), pbkrtest::KRmodcomp), `pairwise` (every pair of groups, second - first, Kenward-Roger
+# t tests with Holm adjustment) and the `cells` as the twoway reply has them. The optimiser is bobyqa, rhoend 1e-10. Refused with a reason: no cell with two wells (the plate variance cannot be told from the wells'), too few values, no variation
+# within the plates. No interval for the variance components, no random slopes, no further level (the plates of an experiment are the cells; a third level above the experiment is not offered).
+# 88 (24 Dec 2026): AR(1) correlation of the mixed model of repeated measures (plan item 7.7). procedure rm_mixed takes options.correlation "compound" (the default, as before: a random intercept for each subject, lme4) or "ar1" (the
+# conditions are visits one step apart, in the order given, and the errors of one subject are correlated as phi^|step|: nlme::gls(y ~ 0 + condition, correlation = corAR1(form = ~ visit | subject), method = "REML"); a missing value
+# leaves a gap in the visits and the correlation across the gap is phi^2, phi^3, ... as it should be). The reply's options carry correlation only when it is "ar1". With "ar1" the entry has no `model` but `ar1`: phi with its interval
+# (nlme::intervals at the analysis's level, an approximation; or an unavailable reason), sigma (the SD of one error), reml (-2 the REML log-likelihood), `models` (AR(1), compound symmetry and independent errors, all by REML with the
+# same fixed effects, so their AIC and BIC compare: name, parameters, logLik, aic, bic, deltaAic) and `phiTest` (the likelihood-ratio test of phi = 0, REML, chi-squared on 1 df). The test of the conditions is the likelihood-ratio test of
+# the means by maximum likelihood (gls ML, y ~ 0 + condition against y ~ 1, chi-squared on k - 1 df: asymptotic, so too small a p in a small sample), not an F test. The model means and the pairs (second - first, Holm) are Wald t on
+# N - k df (the df of nlme, not a small-sample correction) with the covariance of the gls fit. No random intercept together with AR(1), no unequal spacing (corCAR1), no heteroscedastic variances.
+# 87 (24 Dec 2026): the two-way repeated-measures design with missing values (plan item 7.5). procedure twoway with options.repeated and options.mixedModel true (postHoc must be none) and input.design "mixed": a subject's values may be null (a value missing),
+# at least one value for each subject. The model is lme4::lmer(y ~ category * series + (1 | subject), REML) with sum-to-zero contrasts, on the long data of the values present, so a subject that misses some values keeps the ones it has. Each effect (categories, series,
+# interaction) is the Kenward-Roger F test of pbkrtest::KRmodcomp(model, L), L selecting the coefficients of the term (the type III test under sum coding); with complete data it equals the F, df and p of the classical mixed ANOVA of contract 27 (no sphericity
+# assumption is needed, compound symmetry is the model). The reply is the twoway shape: design "mixed", terms with df, dfError (the Kenward-Roger denominator df), F and p, and ss, ms and the eta squared as typed NA (not defined in a mixed model); result.model holds
+# sdSubjects, sdResidual, icc, singular, values, missing, subjects. The optimiser is bobyqa with rhoend 1e-10 (lme4's default stops early: the F of complete data then differed from the classical one in the 5th digit). No sphericity, Levene or residual test, no simple effects.
+# 86 (24 Dec 2026): R squared of the mixed model (plan item 7.4). The model of rm_mixed (result.model) gains varFixed (the variance of the fixed-effect predictions, var() of X beta over the values, divisor n - 1 as MuMIn and performance
+# take it), r2Marginal = varFixed / (varFixed + sd_subjects^2 + sd_residual^2) (Nakagawa and Schielzeth 2013: the share of the variance the conditions explain) and r2Conditional = (varFixed + sd_subjects^2) / (the same total) (the share the
+# conditions and the subjects explain together); the variance components are the REML ones of the model. No interval.
+# 85 (24 Dec 2026): comparison of mixed models (plan item 7.3). The model of rm_mixed (result.model) gains `comparison`: the model fitted (conditions as fixed effects, a random intercept for each subject) and the two models
+# with one term left out, all refitted by maximum likelihood (REML values are not comparable between models with different fixed effects): `models` = [{name, formula, parameters, logLik, aic, bic, deltaAic}] (full, without the conditions =
+# one mean, without the subject effect = lm) and `tests` = [{term "conditions" or "subjects", against (the name of the model left out), chiSquare, df, p, boundary}]: the likelihood-ratio test of each term, chi-squared on the
+# difference in parameters; for the subject variance the null value is on the boundary of the parameter space (a variance of 0), so p is half the chi-squared tail (the usual 50:50 mixture of chi-squared on 0 and 1 df). AIC = -2 logLik + 2 parameters,
+# BIC = -2 logLik + log(number of values) parameters, parameters counting the means and the variances (k + 2, 3, k + 1). `comparison` is {unavailable: reason} when a refit fails.
+# 84 (24 Dec 2026): profile-likelihood intervals of the variance components of the mixed-effects model of repeated measures (plan item 7.2). The model of rm_mixed (result.model) gains sdSubjectsInterval,
+# sdResidualInterval and iccInterval (each an interval at the analysis's level, or an interval with a reason when no end can be found) and iccMeanInterval (the Spearman-Brown step of the ends of iccInterval). They are the ends where twice the
+# drop of the REML log-likelihood from its maximum reaches the chi-squared quantile on 1 df (the other variance re-maximised at each value): the likelihood-ratio interval, asymmetric, from 0 up for an SD the data cannot tell from 0.
+# Written by hand on the REML criterion (reml_dev), not by lme4::confint(method = "profile"): lme4 profiles a REML fit on its ML deviance, which gives the intervals of the ML estimates (smaller than the REML ones; the two differ
+# 0.2168 to 0.4376 against 0.2274 to 0.4824 for the residual SD of the test data). Not for a model with a singular fit, where the profile of the between-subjects SD still works but the ICC is 0 (the interval is given from 0). A step of
+# the search that does not converge gives that interval an unavailable reason; the model is still reported.
+# 83 (24 Dec 2026): the intraclass correlation of the mixed-effects model of repeated measures (plan item 7.1). The model of rm_mixed (result.model) gains icc, the share of the variance that lies between subjects,
+# sd_subjects^2 / (sd_subjects^2 + sd_residual^2) (the consistency ICC of the model with the conditions as fixed effects, ICC(3,1) of Shrout and Fleiss in the language of the ANOVA, which it equals for complete data), and iccMean, the
+# reliability of the mean of the conditions' k measurements, k icc / (1 + (k - 1) icc) (the Spearman-Brown step, ICC(3,k)), and iccK, the k. A singular fit has icc 0. No interval (the profile intervals of the variance components are plan item 7.2).
+# 82 (23 Dec 2026): bootstrap intervals of a nonlinear fit (plan item 2.2). options.bootstrap (a whole number of resamples, 200 to 5000) on the procedure nonlinear, not with weights estimated from the data (weighting power): each fitted series
+# gets `bootstrap`: the pairs of points are resampled with replacement (one fixed seed, BOOTSTRAP_SEED, the stream of the session restored; the draws are those of boot::boot, which the check uses), the curve is refitted to each resample from the
+# estimates of the full fit (nl_fit, the bounds and the weights of the Options, weights recomputed for the resample), and every free parameter and every own quantity (options.quantities, contract 81) is kept. `resamples`, `used` (the
+# resamples that gave a fit), `failed`, `seed`, `jackknife` (true when all n leave-one-out fits converged), and `rows` in the order parameters then quantities: key (parameters), name, kind ("parameter" or "quantity"), estimate, bias (mean of the
+# resamples minus the estimate), se (their standard deviation), `percentile` (the interval from the resamples) and `bca` (the bias-corrected and accelerated interval of Efron: z0 from the share of resamples below the estimate, the acceleration from
+# the n leave-one-out fits; ends read between order statistics on the normal scale as boot::boot.ci does) or `bcaUnavailable` with the reason (a leave-one-out fit failed, the estimate is at the edge of the resamples, the statistic does not vary
+# over the leave-one-out fits), and `bcaExtreme` true when an end is the smallest or largest resample. `unavailable` instead of the whole when fewer than half of the resamples gave a fit. The reply echoes options.bootstrap.
+# 81 (23 Dec 2026): own quantities of a nonlinear fit (plan item 2.1, the general delta method). options.quantities (1 to 5 objects {name, formula}; name 1 to 60 characters, formula up to 200) on the procedure nonlinear: each formula is an R
+# expression in the keys of the parameters of the curve (the free and the fixed ones: top, bottom, ec50 or logec50, hill, ...), numbers, pi, + - * / ^ ( ) and exp, log, log10, log2, sqrt, abs, nothing else (a formula that does not parse, uses another
+# function or a name that is not a parameter of the curve is a problem of options.quantities). Each fitted series gets `quantities`, in the order asked: name, formula, value, se, interval and df (the delta method: central differences of the formula
+# in the free parameters, their covariance, t at the residual df), or `unavailable` when the formula is not a finite number at the estimates. The reply echoes options.quantities.
+# 80 (23 Dec 2026): comparison of the lines of two or more series (plan item 3.2). options.compareLines (true; procedure lm, a straight line with an intercept, Y as it is, no weights) adds to the reply `lineComparison`: the series
+# that have a fit are stacked and three nested models are fitted, y ~ x * g (a line for each series), y ~ x + g (parallel lines) and y ~ x (one line); the F tests are anova(parallel, separate) for the slopes (k - 1 df),
+# anova(one, parallel) for the heights given a common slope (k - 1 df) and anova(one, separate) for the coincident lines (2 (k - 1) df). `commonSlope` and the `gaps` (the vertical distance of each series from the first, at any
+# X, with its standard error, t test and t interval) are those of y ~ x + g. The reply echoes options.compareLines.
+# 79 (22 Dec 2026): quasi-binomial dose-response of proportions (plan item 6.6). options.quasi (true; dose_proportion only) fits stats::glm(cbind(r, n - r) ~ dose, quasibinomial(link)): the same coefficients, with the dispersion
+# (Pearson chi-squared / df) estimated and the standard errors scaled by its square root, t tests on the residual df, Wald intervals with the t quantile (no profile), an F test of the slope ((null deviance - deviance) / dispersion on 1
+# and df), no AIC, and the Fieller and delta-method intervals of the ED and the band of the curve with the t quantile and the scaled covariance. The reply echoes options.quasi; each result has quasi (true) and testKind "t".
+# 78 (22 Dec 2026): the number of groups of the Hosmer-Lemeshow calibration (plan item 6.4). options.calibrationGroups (a whole number from 4 to 20; absent = 10; multiple_logistic only) is the most groups the rows are cut into
+# (still at most one group for each 5 rows, and fewer when fitted probabilities tie). The reply echoes options.calibrationGroups; calibration.groups is the number made.
+# 77 (22 Dec 2026): partial area under the ROC curve (plan item 6.2). options.partialAuc ({from, to}: two numbers, 0 <= from < to <= 1, a range of the false positive rate, that is 1 - specificity) on the procedure roc adds to each
+# result `partialAuc`: the area under the curve between them (the curve is the polyline through its points, so the area is exact), the standardised value of McClish (1989) 0.5 (1 + (area - min) / (max - min)), min the area under
+# the diagonal and max the width of the range, and percentile bootstrap intervals of both (2000 stratified resamples of the events and the non-events, the fixed seed of the bootstrap of contract 72, the stream restored).
+# 76 (22 Dec 2026): limits of agreement from a regression on the mean (plan item 5.9, in part). options.regressionLimits (true) on bland adds to each result `regressionLimits` (Bland and Altman 1999): the difference regressed on the mean of
+# the pair (the bias line), the absolute residuals regressed on the mean (the spread line), and the limits bias(m) +- 1.96 sqrt(pi / 2) spread(m), which slope with the mean; the lines, and the bias and limits at the smallest, middle and largest mean.
+# On the ratio scale the lines are of the logarithms and the values at a mean are given back as ratios. The reply echoes options.regressionLimits.
+# 75 (22 Dec 2026): interactions in the multiple linear regression (plan item 5.8, in part). options.interactions (true; multiple_lm only, 2 or more predictors, not through the origin) centres each predictor at its mean on the complete rows
+# and adds the product of every pair as a term (named "A × B" with the IDs of the variables): the coefficient of a predictor is then its effect at the mean of the others. The reply echoes options.interactions.
+# 74 (22 Dec 2026): two more nonlinear models (plan item 5.7). options.model on the procedure nonlinear also takes "twoPhase" (two-phase decay, plateau + afast exp(-(kslow + dk) x) + aslow exp(-kslow x), dk above 0 so that the
+# fast phase is the one with the larger rate and the fit has one labelling) and "twoSite" (two-site binding, bmax1 x / (kd1 + x) + bmax2 x / (kd1 + dkd + x), dkd above 0: site 1 is the one of higher affinity). Their derived values
+# (the fast rate, the half-lives, the percent fast; Kd2, the total Bmax) are by the delta method. A fit whose dk or dkd comes out below 0 (the same curve with the phases swapped) is refitted by the port algorithm with that parameter bounded above 0.
+# The one-phase association is the exponential decay with K above 0 (same equation).
+# 73 (22 Dec 2026): the Cusum statistic of linearity for the Passing-Bablok regression (plan item 5.6): `passingBablok.cusum` (the points above and below the line, the largest absolute cumulative sum of the scores and H = that / sqrt(points scored)). No P value.
+# 72 (22 Dec 2026): bootstrap intervals for the lines of the comparison of two methods (plan item 5.5). options.bootstrap (a whole number of resamples, 200 to 10000), with options.deming and/or options.passingBablok, adds
+# to `deming` and `passingBablok` a `bootstrap` of the percentile intervals of the slope and the intercept from resampling the pairs of points (the seed is fixed, so a run repeats; the reply echoes options.bootstrap).
+# 71 (22 Dec 2026): more of the segmented regression (plan item 5.4). With options.segmented true on lm: options.segmentedAt (a number strictly inside the range of x, with at least 2 different x on each side) fixes the breakpoint at that
+# value instead of searching for it, and options.segmentedJump (true) adds a jump to the model, y = b0 + b1 x + b2 max(0, x - psi) + b3 [x > psi], the difference between the second line and the first at psi. Both use a design fitted by lm at the
+# breakpoint (given, or found by the same profile over the 401 values and the x between the second smallest and the second largest different x, cut to the x below the second largest with a jump, since the jump needs 2 different x after it;
+# no nls refinement, as the jump makes the sum of squares discontinuous in psi). The standard errors and t tests are those of lm on n - p df (p = 3, or 4 with the jump) with a fixed breakpoint, and conditional on the breakpoint found, on n - p - 1 df, otherwise
+# (so the breakpoint has no standard error then: `se` is NA with `seMethod` "conditional"). A given breakpoint has `fixed` true, `intervalMethod` "given" and no interval. A jump has the coefficient "Jump" (estimate, se, t, p, interval). The F test against one
+# straight line is on p + (1 if the breakpoint was searched) - 2 and the residual df: exact when the breakpoint is given, approximate when it was searched. The reply echoes options.segmentedAt and options.segmentedJump.
+# 70 (22 Dec 2026): more of the smooth trend (plan item 5.3). options.smoothK (a whole number 4 to 50, default 10; the basis dimension of the spline, cut to the number of different X, with a warning) and
+# options.smoothMethod ("gam", default, or "loess") with options.smoothSpan (0.1 to 1, default 0.75) go with options.smooth. A gam `smooth` has `method` "gam" and `linearTest`: the approximate F test of the smooth against
+# a straight line (mgcv's anova.gam of gam(y ~ x) against the smooth: `statistic`, `df1`, `df2`, `p`, `sumSqLine`, `sumSqSmooth`; `unavailable` instead when the effective df is below 1.05, where the test has no degrees of freedom), and `kLimited` (the effective df is above 0.9 (k - 1): k may be too small; the fit then
+# has a warning). A loess `smooth` (stats::loess, local quadratic, family gaussian, span `span`) has `method` "loess", `span`, `edf` (the trace of the smoother matrix), `enp` (loess's equivalent number of parameters), `sigma`,
+# `df` (the look-up degrees of freedom of predict.loess, one.delta^2 / two.delta, not whole), `rSquared` (1 - RSS / TSS), the curve with its band (the fit +- t SE, t on that df) and the points; it has no test.
+# 69 (22 Dec 2026): the shared fit as a result (plan item 3.7), nonlinear regression with 2 or more series: each row of `comparison.rows` that has a test also has `shared`, the fit that the F test used (the parameter of the row shared
+# by all the series, the others separate; for "All parameters", every parameter shared): `df`, `sumSq`, `sigma` (the root of its sum of squares over its degrees of freedom), and `parameters`, one for each parameter of the fit in the
+# order of the parameters: `key`, `name`, `series` (the id of the series whose own value it is; absent for a shared parameter), `estimate`, `se`, `statistic`, `p` and `interval` (t on its residual df, the level of the request). The
+# standard errors are those of that nls fit (weights as in the separate fits). The sheet shows the shared parameters beside the F test, and the Interpretation gives the common value of a parameter that the test did not reject.
+# 68 (22 Dec 2026): weights estimated from the data (plan item 3.4): options.weighting "power" on lm and nonlinear (line, polynomial, curves; not with a power of Y, a comparison of models, unknowns or a potency) fits the
+# variance as sigma^2 |fitted|^(2 theta) (nlme's varPower on the fitted values), by hand: the fit is repeated with the weights |fitted|^(-2 theta) and theta re-estimated, each time by maximising the Gaussian
+# pseudo-likelihood n/2 log(mean(r^2 |f|^(-2 theta))) + theta sum(log|f|) of the last fit's residuals r and fitted values f (optimize on -5 to 5), until theta moves less than 1e-6 (at most 60 rounds); the fitted values
+# must not be 0. Each fitted result has `variancePower`: theta, its profile interval (the pseudo-likelihood profiled with the fit repeated at each theta, as nlme does for varPower on the fitted values; NA at an end not reached within 6 of theta and -5 to 5), the likelihood-ratio test of theta = 0 against the
+# unweighted fit (both maximum-likelihood log-likelihoods, 1 df), the rounds, `atBound` and `converged`. The weights are then those of the final fit, scaled to a mean of 1, as for the fixed weights of contract 45; a
+# standard error does not allow for theta being estimated. The reply echoes options.weighting "power".
 # 67 (22 Dec 2026): Firth logistic regression (plan item 6.7): options.firth (true) on the procedure logistic fits each series by Firth's penalised likelihood (Jeffreys prior), written by hand: finite estimates when an X separates
 # the 0s and 1s (which the ordinary fit refuses), profile penalised-likelihood intervals, penalised likelihood-ratio P values; the results have firth, separated and penalisedLogLik, and no aic or deviances.
 # 66 (22 Dec 2026): dose-response of proportions (plan item 6.6): the procedure dose_proportion, input.design "variables" (the same rows in each variable: a dose, the responders and the group size of each dose group) and
@@ -327,7 +431,7 @@ PROTOCOL <- 1L
 # Y in SDs of Y for one SD of the predictor, the other predictors held fixed), `betaSe` and `betaInterval` (the SE and the interval of b scaled the same way), `partial` (the partial correlation of the predictor with Y, the
 # others held fixed: t / sqrt(t^2 + df)) and `semipartial` (the semipartial correlation: t sqrt((1 - R^2) / df), whose square is the part of the variance of Y that this predictor alone explains). Not through the origin (the
 # variables are not centred there, so there is no standardised coefficient): the fields are then absent. With a power of Y they are those of the power of Y.
-CONTRACT_VERSION <- 67L
+CONTRACT_VERSION <- 94L
 LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon", "paired_sign_test")
@@ -342,7 +446,7 @@ MAX_FAMILIES <- 100L
 MAX_FAMILY_GROUPS <- 1000L
 MAX_COUNT <- 2147483647
 MCNEMAR_TESTS <- c("chisq", "exact")
-PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", "sign_test", TWO_GROUP, MULTI_GROUP, "correlation", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "cochran_q", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "descriptive", "lm", "nonlinear", "logistic", "multiple_lm", "multiple_logistic", "multiple_poisson", "multiple_gamma", "multiple_multinomial", "multiple_ordinal", "dose_proportion", "auc", "roc", "bland", "outliers")
+PROCEDURES <- c("one_sample_t", "wilcoxon_signed_rank", "sign_test", TWO_GROUP, MULTI_GROUP, "correlation", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "cochran_q", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "nested", "descriptive", "lm", "nonlinear", "nonlinear_mixed", "growth", "logistic", "multiple_lm", "multiple_logistic", "multiple_poisson", "multiple_gamma", "multiple_multinomial", "multiple_ordinal", "multiple_cox", "dose_proportion", "auc", "roc", "bland", "outliers")
 SIDES <- c(two = "two.sided", less = "less", greater = "greater")
 
 # JSON at full precision (15 significant digits) for the replies of the tests; plumber2's own JSON keeps 4 decimals.
@@ -392,7 +496,9 @@ has_survival <- requireNamespace("survival", quietly = TRUE)
 has_mixed <- requireNamespace("lme4", quietly = TRUE) && requireNamespace("pbkrtest", quietly = TRUE)
 # The Durbin-Watson test of the checks of a linear fit (its exact p-value, by the algorithm of Pan).
 has_lmtest <- requireNamespace("lmtest", quietly = TRUE)
+has_nlme <- requireNamespace("nlme", quietly = TRUE)
 LOGRANK_WEIGHTS <- c("logrank", "peto", "gehan", "trend")
+SURVREG_DISTS <- c("weibull", "lognormal", "loglogistic", "exponential")
 # The adjustments of the p-values for several tests at once (stats::p.adjust): the name in a request, and what it controls.
 ADJUST_METHODS <- c(none = "none", holm = "holm", bonferroni = "bonferroni", hochberg = "hochberg", hommel = "hommel", bh = "BH")
 
@@ -1180,6 +1286,207 @@ run_repeated <- function(r, started) {
         list(entry), started)
 }
 
+# The REML criterion (-2 restricted log-likelihood without its constant) of y = X beta + subject effect + error at the variances vs (between subjects) and ve (within), by hand from the blocks of the subjects:
+# V_i = ve I + vs J, whose inverse is (I - g J) / ve with g = vs / (ve + n_i vs); log|V_i| = (n_i - 1) log ve + log(ve + n_i vs); then log|X'V^-1 X| and the weighted residual sum of squares.
+reml_setup <- function(X, y, subject) {
+  rows <- split(seq_along(y), subject)
+  list(n = vapply(rows, length, numeric(1)), xtx = lapply(rows, function(i) crossprod(X[i, , drop = FALSE])), xs = lapply(rows, function(i) colSums(X[i, , drop = FALSE])),
+       xy = lapply(rows, function(i) drop(crossprod(X[i, , drop = FALSE], y[i]))), ys = vapply(rows, function(i) sum(y[i]), numeric(1)), yy = vapply(rows, function(i) sum(y[i]^2), numeric(1)))
+}
+reml_dev <- function(vs, ve, S) {
+  g <- vs / (ve + S$n * vs)
+  A <- Reduce("+", Map(function(xtx, xs, gi) (xtx - gi * tcrossprod(xs)) / ve, S$xtx, S$xs, g))
+  b <- Reduce("+", Map(function(xy, xs, ys, gi) (xy - gi * xs * ys) / ve, S$xy, S$xs, S$ys, g))
+  cc <- sum((S$yy - g * S$ys^2) / ve)
+  rss <- cc - drop(crossprod(b, solve(A, b)))
+  sum((S$n - 1) * log(ve) + log(ve + S$n * vs)) + as.numeric(determinant(A, logarithm = TRUE)$modulus) + rss
+}
+# The likelihood-ratio interval of one function of the variances: its profile (the other free parameter re-maximised), the ends where the profile reaches the cutoff above the minimum.
+reml_profile_interval <- function(S, vs_hat, ve_hat, kind, level) {
+  cut <- stats::qchisq(level, 1)
+  d0 <- reml_dev(vs_hat, ve_hat, S)
+  scale <- max(sqrt(vs_hat), sqrt(ve_hat))
+  # kind: "residual" (fix the residual SD), "subjects" (fix the SD between subjects), "icc" (fix vs / (vs + ve)); the free one is found by optimize.
+  prof <- function(v) switch(kind,
+    residual = stats::optimize(function(s) reml_dev(s^2, v^2, S), c(0, 1000 * scale), tol = 1e-12 * scale)$objective,
+    subjects = stats::optimize(function(s) reml_dev(v^2, s^2, S), c(1e-6 * scale, 1000 * scale), tol = 1e-12 * scale)$objective,
+    icc = stats::optimize(function(s) reml_dev(v / (1 - v) * s^2, s^2, S), c(1e-6 * scale, 1000 * scale), tol = 1e-12 * scale)$objective)
+  f <- function(v) prof(v) - d0 - cut
+  hat <- switch(kind, residual = sqrt(ve_hat), subjects = sqrt(vs_hat), icc = vs_hat / (vs_hat + ve_hat))
+  lo_edge <- if (kind == "residual") 1e-3 * sqrt(ve_hat) else 0
+  hi_edge <- if (kind == "icc") 1 - 1e-9 else Inf
+  lower <- if (kind != "residual" && f(lo_edge) < 0) 0 else if (hat <= lo_edge) 0 else {
+    r <- tryCatch(stats::uniroot(f, c(lo_edge, hat), tol = 1e-12 * max(hat, 1e-3)), error = function(e) NULL)
+    if (is.null(r)) NA_real_ else r$root
+  }
+  upper <- NA_real_
+  if (kind == "icc") {
+    if (f(hi_edge) < 0) upper <- 1 else { r <- tryCatch(stats::uniroot(f, c(hat, hi_edge), tol = 1e-12), error = function(e) NULL); if (!is.null(r)) upper <- r$root }
+  } else {
+    top <- max(2 * hat, scale)
+    for (i in 1:40) { if (f(top) > 0) break; top <- top * 2 }
+    if (f(top) > 0) { r <- tryCatch(stats::uniroot(f, c(hat, top), tol = 1e-12 * max(hat, 1e-3)), error = function(e) NULL); if (!is.null(r)) upper <- r$root }
+  }
+  c(lower, upper)
+}
+# The model, and the same without the conditions and without the subject effect, by maximum likelihood, with AIC, BIC and the likelihood-ratio test of each term (contract 85).
+mixed_comparison <- function(d) {
+  full <- suppressMessages(lme4::lmer(y ~ 0 + condition + (1 | subject), data = d, REML = FALSE))
+  nocond <- suppressMessages(lme4::lmer(y ~ 1 + (1 | subject), data = d, REML = FALSE))
+  nosubj <- stats::lm(y ~ 0 + condition, data = d)
+  N <- nrow(d)
+  info <- function(fit) { ll <- stats::logLik(fit); list(ll = as.numeric(ll), npar = attr(ll, "df")) }
+  fits <- list(info(full), info(nocond), info(nosubj))
+  specs <- list(list(name = "Conditions and subjects", formula = "y ~ 0 + condition + (1 | subject)"),
+                list(name = "Without the conditions (one mean)", formula = "y ~ 1 + (1 | subject)"),
+                list(name = "Without the subject effect", formula = "y ~ 0 + condition (lm)"))
+  aic <- vapply(fits, function(f) -2 * f$ll + 2 * f$npar, numeric(1))
+  models <- lapply(seq_along(fits), function(i) c(specs[[i]], list(parameters = as.integer(fits[[i]]$npar), logLik = num(fits[[i]]$ll), aic = num(aic[[i]]), bic = num(-2 * fits[[i]]$ll + log(N) * fits[[i]]$npar), deltaAic = num(aic[[i]] - min(aic)))))
+  lrt <- function(term, i, boundary) {
+    chi <- max(0, 2 * (fits[[1]]$ll - fits[[i]]$ll)); df <- as.integer(fits[[1]]$npar - fits[[i]]$npar)
+    p <- stats::pchisq(chi, df, lower.tail = FALSE)
+    if (boundary) p <- if (chi > 0) 0.5 * p else 1
+    list(term = term, against = specs[[i]]$name, chiSquare = num(chi), df = df, p = num(p), boundary = boundary)
+  }
+  list(values = N, models = models, tests = list(lrt("conditions", 2L, FALSE), lrt("subjects", 3L, TRUE)))
+}
+
+# The intervals of the model's variance components, or NULL values with the reason.
+mixed_profile_intervals <- function(m, d, level) {
+  S <- reml_setup(stats::model.matrix(~ 0 + condition, d), d$y, d$subject)
+  vc <- as.data.frame(lme4::VarCorr(m))
+  vs <- vc$vcov[vc$grp == "subject"]; ve <- vc$vcov[vc$grp == "Residual"]
+  one <- function(kind) {
+    ci <- tryCatch(reml_profile_interval(S, vs, ve, kind, level), error = function(e) c(NA_real_, NA_real_))
+    if (anyNA(ci)) NULL else ci
+  }
+  list(subjects = one("subjects"), residual = one("residual"), icc = one("icc"))
+}
+
+# The mixed model of repeated measures with AR(1) errors (contract 88): gls with corAR1 on the visit number within the subject, REML; the means and pairs by Wald t on N - k df, the conditions by the
+# likelihood-ratio test of the means (ML). `entry` has the groups; `done` and `fail` close the reply.
+rm_ar1_result <- function(r, d, entry, ids, has, done, fail) {
+  k <- length(ids); N <- nrow(d)
+  gls <- function(f, cor, method) { g <- nlme::gls(f, data = d, correlation = cor, method = method, control = nlme::glsControl(maxIter = 200L, msMaxIter = 200L, opt = "optim")); g$call$model <- f; g }
+  ar <- function() nlme::corAR1(form = ~ visit | subject)
+  fit <- catching(suppressMessages(gls(y ~ 0 + condition, ar(), "REML")))
+  if (is.null(fit$value)) return(fail(fit$error))
+  m <- fit$value
+  warnings <- fit$warnings
+  sigma <- m$sigma
+  if (!(sigma > 1e-10 * max(abs(d$y)))) return(fail("the values leave no variation within the subjects, so the model is not defined"))
+  phi <- unname(stats::coef(m$modelStruct$corStruct, unconstrained = FALSE))
+  ci <- tryCatch(unname(nlme::intervals(m, level = r$level)$corStruct[1, c("lower", "upper")]), error = function(e) NULL)
+  cs <- catching(suppressMessages(gls(y ~ 0 + condition, nlme::corCompSymm(form = ~ 1 | subject), "REML")))
+  ind <- catching(suppressMessages(nlme::gls(y ~ 0 + condition, data = d, method = "REML")))
+  fits <- list(list(name = "AR(1) errors", formula = "corAR1(~ visit | subject)", fit = m), list(name = "Compound symmetry", formula = "corCompSymm(~ 1 | subject)", fit = cs$value), list(name = "Independent errors", formula = "no correlation", fit = ind$value))
+  fits <- Filter(function(x) !is.null(x$fit), fits)
+  aic <- vapply(fits, function(x) stats::AIC(x$fit), numeric(1))
+  models <- lapply(seq_along(fits), function(i) { f <- fits[[i]]$fit; ll <- stats::logLik(f)
+    list(name = fits[[i]]$name, formula = fits[[i]]$formula, parameters = as.integer(attr(ll, "df")), logLik = num(as.numeric(ll)), aic = num(aic[[i]]), bic = num(stats::BIC(f)), deltaAic = num(aic[[i]] - min(aic))) })
+  entry$ar1 <- list(phi = num(phi), phiInterval = interval(ci, "the interval of nlme could not be computed"), sigma = num(sigma),
+                    reml = num(-2 * as.numeric(stats::logLik(m))), models = models)
+  if (!is.null(ind$value)) {
+    chi <- max(0, 2 * (as.numeric(stats::logLik(m)) - as.numeric(stats::logLik(ind$value))))
+    entry$ar1$phiTest <- list(chiSquare = num(chi), df = 1L, p = num(stats::pchisq(chi, 1, lower.tail = FALSE)))
+  }
+  ml <- catching(suppressMessages(gls(y ~ 0 + condition, ar(), "ML")))
+  ml0 <- catching(suppressMessages(gls(y ~ 1, ar(), "ML")))
+  if (is.null(ml$value) || is.null(ml0$value)) return(fail(paste("the refit by maximum likelihood failed:", ml$error %||% ml0$error)))
+  chi <- max(0, 2 * (as.numeric(stats::logLik(ml$value)) - as.numeric(stats::logLik(ml0$value))))
+  entry$test <- list(name = "AR(1) mixed model (REML), likelihood-ratio test of the means", method = "nlme::gls with corAR1; likelihood-ratio test of the conditions by maximum likelihood",
+                     statistic = list(name = "chi-squared", value = num(chi), df = list(num(k - 1L))), p = num(stats::pchisq(chi, k - 1L, lower.tail = FALSE)), calculation = "chi-squared distribution (asymptotic)")
+  beta <- stats::coef(m); V <- as.matrix(stats::vcov(m)); df <- N - k
+  contrast <- function(L) {
+    est <- sum(L * beta); se <- sqrt(drop(L %*% V %*% L)); h <- stats::qt(1 - (1 - r$level) / 2, df) * se
+    list(estimate = est, se = se, df = df, t = est / se, interval = c(est - h, est + h))
+  }
+  for (j in seq_len(k)) {
+    cj <- contrast(replace(numeric(k), j, 1))
+    entry$groups[[j]]$modelMean <- list(value = num(cj$estimate), se = num(cj$se), df = num(cj$df), interval = interval(cj$interval))
+  }
+  pairs <- NULL
+  if (r$post_hoc == "pairwise" && k >= 3L) pairs <- pairs_holm(ids, function(a, b) {
+    cc <- contrast(replace(numeric(k), match(c(b, a), ids), c(1, -1)))
+    list(statistic = num(cc$t), p = 2 * stats::pt(-abs(cc$t), cc$df), df = num(cc$df), estimate = num(cc$estimate), se = num(cc$se), interval = interval(cc$interval))
+  })
+  if (!is.null(ci) && (phi > 0.99 || phi < -0.99)) warnings <- c(warnings, "the correlation is at the edge of its range: the fit may be unreliable")
+  entry$warnings <- unique(c(warnings, ml$warnings, ml0$warnings, pairs$warnings))
+  means <- data.frame(condition = ids, n = colSums(has), model.mean = beta, se = sqrt(diag(V)))
+  entry$output <- paste(c(
+    paste(utils::capture.output(print(summary(m))), collapse = "\n"),
+    paste(c(sprintf("Likelihood-ratio test of the means (ML): chi-squared = %s on %d df, p = %s", format(chi), k - 1L, format(stats::pchisq(chi, k - 1L, lower.tail = FALSE)))), collapse = "\n"),
+    paste(c("Model means (Wald standard errors):", utils::capture.output(print(means, row.names = FALSE))), collapse = "\n"),
+    if (!is.null(pairs)) paste(c("Pairs of conditions, Wald t tests of the model means (Holm adjustment):", utils::capture.output(print(pairs$printed, row.names = FALSE))), collapse = "\n")), collapse = "\n\n")
+  if (!is.null(pairs)) entry$pairwise <- pairs$rows
+  done("ok", entry)
+}
+
+# ---- Contract 92: the generalised mixed model of repeated measures (plan item 7.9): rm_mixed with options.family "binomial" (a 0/1 outcome under each condition: logistic) or "poisson" (a count: log link), a random intercept
+# for each subject, lme4::glmer(y ~ 0 + condition + (1 | subject), nAGQ = 20) (adaptive Gauss-Hermite quadrature: more exact than the Laplace default for a random intercept). The entry has no `model` and no `ar1` but `glmm`:
+# family, link, nAGQ, sdSubjects (the SD of the subjects' random intercept on the link scale), variance, singular, logLik, aic, bic, icc (binomial only: the latent-scale intraclass correlation var / (var + pi^2 / 3)),
+# medianRatio (the median odds ratio or rate ratio between two random subjects, exp(sqrt(2 var) qnorm(0.75))), means [{id, estimate (link scale), se, response {value, interval}}] (the probability or the rate of a subject whose
+# random intercept is 0, with a Wald interval on the link scale), and the test of the conditions (the likelihood-ratio test against y ~ 1 + (1 | subject), chi-squared on k - 1 df, asymptotic). The pairs (3 or more conditions) are
+# Wald z tests of the difference of the link-scale means, second minus first, with Holm's adjustment (estimate, se, interval on the link scale; the browser takes exp for the odds or rate ratio).
+rm_glmm_result <- function(r, d, entry, ids, has, done, fail) {
+  k <- length(ids); fam <- r$family
+  y <- d$y
+  if (identical(fam, "binomial")) {
+    if (!all(y %in% c(0, 1))) return(fail("every value must be 0 or 1 (the outcome of a subject under a condition)"))
+    if (length(unique(y)) < 2L) return(fail("every value is the same, so there is nothing to model"))
+  } else {
+    if (any(y < 0) || any(abs(y - round(y)) > 1e-8)) return(fail("every value must be a count: a whole number, 0 or more"))
+    if (sum(y) == 0) return(fail("every count is 0, so there is nothing to model"))
+  }
+  famobj <- if (identical(fam, "binomial")) stats::binomial() else stats::poisson()
+  ctl <- lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))
+  fitf <- function(f) catching(suppressMessages(lme4::glmer(f, data = d, family = famobj, nAGQ = 20L, control = ctl)))
+  fit <- fitf(y ~ 0 + condition + (1 | subject))
+  if (is.null(fit$value)) return(fail(fit$error))
+  m <- fit$value
+  warnings <- fit$warnings
+  red <- fitf(y ~ 1 + (1 | subject))
+  if (is.null(red$value)) return(fail(paste("the model without the conditions failed:", red$error)))
+  vc <- as.data.frame(lme4::VarCorr(m))
+  sd_s <- vc$sdcor[vc$grp == "subject"]; v_s <- sd_s^2
+  ll <- as.numeric(stats::logLik(m)); ll0 <- as.numeric(stats::logLik(red$value))
+  chi <- max(0, 2 * (ll - ll0))
+  beta <- lme4::fixef(m); V <- as.matrix(stats::vcov(m))
+  z <- stats::qnorm(1 - (1 - r$level) / 2)
+  inv <- famobj$linkinv
+  means <- lapply(seq_len(k), function(j) { se <- sqrt(V[j, j]); list(id = ids[[j]], estimate = num(beta[[j]]), se = num(se), response = list(value = num(inv(beta[[j]])), interval = interval(inv(beta[[j]] + c(-1, 1) * z * se)))) })
+  singular <- lme4::isSingular(m)
+  entry$glmm <- list(family = fam, link = famobj$link, nAGQ = 20L, sdSubjects = num(sd_s), variance = num(v_s), singular = singular, logLik = num(ll), aic = num(stats::AIC(m)), bic = num(stats::BIC(m)),
+                     medianRatio = num(exp(sqrt(2 * v_s) * stats::qnorm(0.75))), means = means)
+  if (identical(fam, "binomial")) entry$glmm$icc <- num(v_s / (v_s + pi^2 / 3))
+  entry$test <- list(name = sprintf("Mixed-effects %s model (random intercept), likelihood-ratio test of the conditions", if (identical(fam, "binomial")) "logistic" else "Poisson"),
+                     method = "lme4::glmer with a random intercept for each subject (nAGQ = 20); the likelihood-ratio test of the conditions against one common mean",
+                     statistic = list(name = "chi-squared", value = num(chi), df = list(num(k - 1L))), p = num(stats::pchisq(chi, k - 1L, lower.tail = FALSE)), calculation = "chi-squared distribution (asymptotic)")
+  contrast <- function(L) {
+    est <- sum(L * beta); se <- sqrt(drop(L %*% V %*% L))
+    list(estimate = est, se = se, z = est / se, interval = est + c(-1, 1) * z * se)
+  }
+  pairs <- NULL
+  if (r$post_hoc == "pairwise" && k >= 3L) pairs <- pairs_holm(ids, function(a, b) {
+    cc <- contrast(replace(numeric(k), match(c(b, a), ids), c(1, -1)))
+    list(statistic = num(cc$z), p = 2 * stats::pnorm(-abs(cc$z)), estimate = num(cc$estimate), se = num(cc$se), interval = interval(cc$interval))
+  })
+  # A condition whose outcomes are all alike has no finite estimate.
+  tot <- tapply(d$y, d$condition, sum); cnt <- tapply(d$y, d$condition, length)
+  alike <- if (identical(fam, "binomial")) names(tot)[tot == 0 | tot == cnt] else names(tot)[tot == 0]
+  if (length(alike) > 0L) warnings <- c(warnings, sprintf("%s: every outcome is alike, so the estimate has no finite value (separation); its interval is not to be trusted", paste(alike, collapse = ", ")))
+  if (singular) warnings <- c(warnings, "the variance between subjects was estimated as 0 (a singular fit): the model is then an ordinary one without a subject effect")
+  entry$warnings <- unique(c(warnings, red$warnings, pairs$warnings))
+  tab <- data.frame(condition = ids, n = as.integer(cnt), estimate = beta, se = sqrt(diag(V)), response = inv(beta))
+  entry$output <- paste(c(
+    paste(utils::capture.output(print(summary(m), correlation = FALSE)), collapse = "\n"),
+    sprintf("Likelihood-ratio test of the conditions: chi-squared = %s on %d df, p = %s", format(chi), k - 1L, format(stats::pchisq(chi, k - 1L, lower.tail = FALSE))),
+    paste(c(sprintf("Conditions (link scale %s, Wald standard errors; response = %s of a subject whose random intercept is 0):", famobj$link, if (identical(fam, "binomial")) "probability" else "rate"), utils::capture.output(print(tab, row.names = FALSE))), collapse = "\n"),
+    if (!is.null(pairs)) paste(c("Pairs of conditions, Wald z tests of the difference of the link-scale means (Holm adjustment):", utils::capture.output(print(pairs$printed, row.names = FALSE))), collapse = "\n")), collapse = "\n\n")
+  if (!is.null(pairs)) entry$pairwise <- pairs$rows
+  done("ok", entry)
+}
+
 # ---- The mixed-effects model of repeated measures (procedure rm_mixed), for subjects that miss some values: y = the mean of the condition + the subject's own level
 # (a random intercept, normal) + an error, fitted by REML (lme4::lmer(y ~ 0 + condition + (1 | subject))), so every value counts and no subject is left out for a gap.
 # It assumes compound symmetry (one variance between subjects, one within). The F test of the conditions is Kenward and Roger's (pbkrtest::KRmodcomp against
@@ -1197,13 +1504,17 @@ run_rm_mixed <- function(r, started) {
     list(id = ids[[j]], n = length(x), mean = num(if (length(x)) mean(x) else NA), sd = num(if (length(x) > 1L) stats::sd(x) else NA, "fewer than 2 values"), median = num(if (length(x)) stats::median(x) else NA))
   })
   entry <- list(id = "repeated", n = sum(rowSums(has) > 0L), values = sum(has), missing = sum(rowSums(has) > 0L) * k - sum(has), groups = groups)
-  done <- function(status) reply(status, r$procedure, list(level = r$level, postHoc = r$post_hoc), list(entry), started)
+  ar1 <- identical(r$correlation, "ar1")
+  done <- function(status, e = entry) reply(status, r$procedure, c(list(level = r$level, postHoc = r$post_hoc), if (ar1) list(correlation = "ar1"), if (!is.null(r$family)) list(family = r$family)), list(e), started)
   fail <- function(why) { entry$test <<- list(unavailable = why); entry$warnings <<- list(); entry$output <<- ""; done("failed") }
-  if (!has_mixed) return(fail("the R packages lme4 and pbkrtest are not installed on the server"))
+  if (ar1 && !requireNamespace("nlme", quietly = TRUE)) return(fail("the R package nlme is not installed on the server"))
+  if (!ar1 && !has_mixed) return(fail("the R packages lme4 and pbkrtest are not installed on the server"))
   if (!any(rowSums(has) >= 2L)) return(fail("no subject has values under two conditions, so nothing is matched"))
   if (any(colSums(has) == 0L)) return(fail("a condition has no value"))
   if (sum(has) <= k + 1L) return(fail(sprintf("the model needs more values than its %d means and 2 variances", k)))
-  d <- data.frame(y = Y[has], condition = factor(ids[col(Y)[has]], levels = ids), subject = factor(row(Y)[has]))
+  d <- data.frame(y = Y[has], condition = factor(ids[col(Y)[has]], levels = ids), subject = factor(row(Y)[has]), visit = col(Y)[has])
+  if (ar1) return(rm_ar1_result(r, d, entry, ids, has, done, fail))
+  if (!is.null(r$family)) return(rm_glmm_result(r, d, entry, ids, has, done, fail))
   fit <- catching(suppressMessages(lme4::lmer(y ~ 0 + condition + (1 | subject), data = d, REML = TRUE)))
   if (is.null(fit$value)) return(fail(fit$error))
   m <- fit$value
@@ -1212,7 +1523,22 @@ run_rm_mixed <- function(r, started) {
   sd_s <- vc$sdcor[vc$grp == "subject"]; sd_e <- vc$sdcor[vc$grp == "Residual"]
   if (!(sd_e > 1e-10 * max(abs(d$y)))) return(fail("the values leave no variation within the subjects (every subject changes by the same amount, or nothing changes), so F is not defined"))
   singular <- lme4::isSingular(m)
-  entry$model <- list(sdSubjects = num(sd_s), sdResidual = num(sd_e), singular = singular, reml = num(stats::deviance(m, REML = TRUE)))
+  icc <- sd_s^2 / (sd_s^2 + sd_e^2)
+  entry$model <- list(sdSubjects = num(sd_s), sdResidual = num(sd_e), singular = singular, reml = num(stats::deviance(m, REML = TRUE)), icc = num(icc), iccMean = num(k * icc / (1 + (k - 1) * icc)), iccK = as.integer(k))
+  pi_ <- catching(mixed_profile_intervals(m, d, r$level))
+  sb <- function(x) k * x / (1 + (k - 1) * x)
+  why <- "the profile of the restricted likelihood did not reach the cutoff on both sides"
+  if (is.null(pi_$value)) why <- paste("the profile failed:", pi_$error)
+  pv <- if (is.null(pi_$value)) list() else pi_$value
+  entry$model$sdSubjectsInterval <- interval(pv$subjects, why)
+  entry$model$sdResidualInterval <- interval(pv$residual, why)
+  entry$model$iccInterval <- interval(pv$icc, why)
+  entry$model$iccMeanInterval <- interval(if (is.null(pv$icc)) NULL else sb(pv$icc), why)
+  var_f <- stats::var(as.numeric(stats::model.matrix(~ 0 + condition, d) %*% lme4::fixef(m)))
+  tot <- var_f + sd_s^2 + sd_e^2
+  entry$model$varFixed <- num(var_f); entry$model$r2Marginal <- num(var_f / tot); entry$model$r2Conditional <- num((var_f + sd_s^2) / tot)
+  cmp <- catching(mixed_comparison(d))
+  entry$model$comparison <- if (is.null(cmp$value)) list(unavailable = paste("a refit failed:", cmp$error)) else cmp$value
   red <- suppressMessages(lme4::lmer(y ~ 1 + (1 | subject), data = d, REML = TRUE))
   kr <- catching(pbkrtest::KRmodcomp(m, red))
   warnings <- c(warnings, kr$warnings)
@@ -1401,6 +1727,53 @@ run_assumptions <- function(r, started) {
 # on (N - g)(k - 1). Sphericity: stats::mauchly.test(lm(Y ~ groups), X = ~1); the Greenhouse-Geisser epsilon is tr(E)^2 / ((k - 1) tr(E^2)) of the residual SSP matrix, the Huynh-Feldt epsilon
 # ((N - g + 1)(k - 1) e - 2) / ((k - 1)(N - g - (k - 1) e)) capped at 1 (car's, as rstatix); each corrected p-value multiplies both df by the epsilon. Equal to rstatix::anova_test(wid, between, within, type = 3).
 # postHoc series: the groups compared at each row by Welch t tests; categories: the rows compared in each group by paired t tests; Holm over all the comparisons made.
+run_mixed_model <- function(r, started) {
+  ids <- r$subject_ids
+  Y <- do.call(rbind, unname(r$subject_values[ids])); k <- ncol(Y); N <- nrow(Y)
+  has <- !is.na(Y)
+  grp <- factor(r$subject_col, levels = r$cols); g <- nlevels(grp)
+  sizes <- as.integer(table(grp))
+  cells <- unlist(lapply(seq_along(r$rows), function(j) lapply(seq_along(r$cols), function(h) {
+    v <- Y[grp == r$cols[[h]] & has[, j], j]
+    list(id = paste0(r$rows[[j]], "§", r$cols[[h]]), row = r$rows[[j]], column = r$cols[[h]], n = length(v), mean = num(if (length(v)) mean(v) else NA), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values"))
+  })), recursive = FALSE)
+  opts <- list(level = r$level, ssType = "III", postHoc = "none", repeated = TRUE, mixedModel = TRUE)
+  entry <- list(id = "twoway", n = N, design = "mixed", rows = as.list(r$rows), columns = as.list(r$cols), balanced = length(unique(sizes)) == 1L, cells = cells)
+  fail <- function(why) reply("failed", "twoway", opts, list(c(entry, list(anova = list(unavailable = why), warnings = list(), output = ""))), started)
+  if (!has_mixed) return(fail("the R packages lme4 and pbkrtest are not installed on the server"))
+  if (any(vapply(cells, function(x) x$n, numeric(1)) == 0)) return(fail("a category has no value in some series, so its cell of the model is empty"))
+  if (sum(has) <= k * g + 1L) return(fail(sprintf("the model needs more values than its %d cell means and 2 variances", k * g)))
+  if (!any(rowSums(has) >= 2L)) return(fail("no subject has values in two categories, so nothing is matched"))
+  d <- data.frame(y = Y[has], cat_ = factor(r$rows[col(Y)[has]], levels = r$rows), ser_ = grp[row(Y)[has]], subject = factor(row(Y)[has]))
+  old <- options(contrasts = c("contr.sum", "contr.poly")); on.exit(options(old), add = TRUE)
+  fit <- catching(suppressMessages(lme4::lmer(y ~ cat_ * ser_ + (1 | subject), data = d, REML = TRUE, control = lme4::lmerControl(optimizer = "bobyqa", optCtrl = list(rhoend = 1e-10)))))
+  if (is.null(fit$value)) return(fail(fit$error))
+  m <- fit$value
+  warnings <- fit$warnings
+  vc <- as.data.frame(lme4::VarCorr(m))
+  sd_s <- vc$sdcor[vc$grp == "subject"]; sd_e <- vc$sdcor[vc$grp == "Residual"]
+  if (!(sd_e > 1e-10 * max(abs(d$y)))) return(fail("the values leave no variation within the subjects, so F is not defined"))
+  asg <- attr(stats::model.matrix(m), "assign"); nb <- length(lme4::fixef(m))
+  tests <- lapply(1:3, function(a) catching(pbkrtest::KRmodcomp(m, diag(nb)[asg == a, , drop = FALSE])))
+  bad <- Filter(function(x) is.null(x$value), tests)
+  if (length(bad) > 0L) return(fail(bad[[1L]]$error))
+  na_ <- num(NA, "not defined in a mixed-effects model")
+  nm <- c("row", "column", "interaction")
+  terms <- lapply(1:3, function(a) {
+    ft <- tests[[a]]$value$test["Ftest", ]; warnings <<- c(warnings, tests[[a]]$warnings)
+    list(term = nm[[a]], ss = na_, df = num(ft$ndf), dfError = num(ft$ddf), ms = na_, f = num(ft$stat), p = num(ft$p.value), partialEtaSquared = na_, etaSquared = na_, within = nm[[a]] != "column")
+  })
+  entry$anova <- list(terms = terms, residuals = list(ss = na_, df = na_, ms = na_), ssType = "III", repeated = TRUE)
+  entry$sphericity <- list(unavailable = "a mixed-effects model assumes compound symmetry instead of testing sphericity")
+  singular <- lme4::isSingular(m)
+  entry$model <- list(sdSubjects = num(sd_s), sdResidual = num(sd_e), icc = num(sd_s^2 / (sd_s^2 + sd_e^2)), singular = singular, values = sum(has), missing = sum(rowSums(has) > 0L) * k - sum(has), subjects = N)
+  if (singular) warnings <- c(warnings, "the variance between subjects was estimated as 0 (a singular fit)")
+  entry$warnings <- unique(warnings)
+  entry$output <- paste(c(paste(utils::capture.output(print(summary(m), correlation = FALSE)), collapse = "\n"),
+                          paste(c("Kenward-Roger F tests (categories, series, interaction):", unlist(lapply(tests, function(x) utils::capture.output(print(x$value))))), collapse = "\n")), collapse = "\n\n")
+  reply("ok", "twoway", opts, list(entry), started)
+}
+
 run_mixed <- function(r, started) {
   ids <- r$subject_ids
   Y <- do.call(rbind, unname(r$subject_values[ids])); k <- ncol(Y); N <- nrow(Y)
@@ -1501,7 +1874,77 @@ compare_means <- function(a, b, x, y, paired, level) {
 # squared SS / (SS + SS_error), and the eta squared SS / SS_total (of the type's sums). The assumptions: Levene's test of the cells (about the median) and the Shapiro-Wilk test of the residuals.
 # postHoc tukey: stats::TukeyHSD of each main effect (the Tukey-Kramer form when unbalanced); series: the columns compared in each row, categories: the rows compared in each column, by t tests with the
 # pooled error of the model (MSE, its df), Holm-adjusted over all the comparisons made.
+# Nested replicates (contract 89): wells in plates (the cells) in experiments (the rows), the groups (the columns) fixed.
+run_nested <- function(r, started) {
+  ids <- r$ids
+  n_each <- lengths(r$values[ids])
+  d <- data.frame(y = unlist(r$values[ids], use.names = FALSE),
+                  experiment = factor(rep(r$cell_row, n_each), levels = r$rows),
+                  group = factor(rep(r$cell_col, n_each), levels = r$cols),
+                  plate = factor(rep(ids, n_each), levels = ids))
+  k <- length(r$cols)
+  cells <- lapply(seq_along(ids), function(i) { v <- r$values[[ids[[i]]]]; list(id = ids[[i]], row = r$cell_row[[i]], column = r$cell_col[[i]], n = length(v), mean = num(mean(v)), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values")) })
+  groups <- lapply(r$cols, function(cl) {
+    v <- d$y[d$group == cl]
+    list(id = cl, n = length(v), plates = sum(r$cell_col == cl), mean = num(mean(v)), sd = num(if (length(v) > 1L) stats::sd(v) else NA, "needs 2 values"), naiveSe = num(if (length(v) > 1L) stats::sd(v) / sqrt(length(v)) else NA, "needs 2 values"))
+  })
+  entry <- list(id = "nested", n = nrow(d), experiments = length(r$rows), plates = length(ids), rows = as.list(r$rows), columns = as.list(r$cols), cells = cells, groups = groups)
+  opts <- list(level = r$level)
+  fail <- function(why) { entry$test <<- list(unavailable = why); entry$warnings <<- list(); entry$output <<- ""; reply("failed", "nested", opts, list(entry), started) }
+  if (!has_mixed) return(fail("the R packages lme4 and pbkrtest are not installed on the server"))
+  if (all(n_each < 2L)) return(fail("no plate has two wells, so the variation between plates cannot be told from the variation between wells"))
+  if (nrow(d) <= k + 2L) return(fail(sprintf("the model needs more values than its %d group means and 3 variances", k)))
+  ctl <- lme4::lmerControl(optimizer = "bobyqa", optCtrl = list(rhoend = 1e-10))
+  fit <- catching(suppressMessages(lme4::lmer(y ~ 0 + group + (1 | experiment) + (1 | plate), data = d, REML = TRUE, control = ctl)))
+  if (is.null(fit$value)) return(fail(fit$error))
+  m <- fit$value
+  warnings <- fit$warnings
+  vc <- as.data.frame(lme4::VarCorr(m))
+  vv <- function(g) vc$vcov[vc$grp == g]
+  v_exp <- vv("experiment"); v_plate <- vv("plate"); v_well <- vv("Residual")
+  if (!(sqrt(v_well) > 1e-10 * max(abs(d$y)))) return(fail("the values leave no variation between the wells of a plate, so the model is not defined"))
+  total <- v_exp + v_plate + v_well
+  comp <- function(level, v) list(level = level, sd = num(sqrt(v)), variance = num(v), share = num(v / total))
+  entry$components <- list(comp("experiment", v_exp), comp("plate", v_plate), comp("well", v_well))
+  singular <- lme4::isSingular(m)
+  entry$singular <- singular
+  red <- suppressMessages(lme4::lmer(y ~ 1 + (1 | experiment) + (1 | plate), data = d, REML = TRUE, control = ctl))
+  kr <- catching(pbkrtest::KRmodcomp(m, red))
+  warnings <- c(warnings, kr$warnings)
+  if (is.null(kr$value)) return(fail(kr$error))
+  ft <- kr$value$test["Ftest", ]
+  entry$test <- list(name = "Nested mixed-effects model (REML), Kenward-Roger F test of the groups", method = "lme4::lmer with random intercepts for the experiments and the plates; pbkrtest::KRmodcomp",
+                     statistic = list(name = "F", value = num(ft$stat), df = list(num(ft$ndf), num(ft$ddf))), p = num(ft$p.value), calculation = "F distribution (Kenward-Roger)")
+  beta <- lme4::fixef(m)
+  V <- as.matrix(pbkrtest::vcovAdj(m))
+  contrast <- function(L) {
+    est <- sum(L * beta); se <- sqrt(drop(L %*% V %*% L)); df <- pbkrtest::get_Lb_ddf(m, matrix(L, 1))
+    h <- stats::qt(1 - (1 - r$level) / 2, df) * se
+    list(estimate = est, se = se, df = df, t = est / se, interval = c(est - h, est + h))
+  }
+  for (j in seq_len(k)) {
+    cj <- contrast(replace(numeric(k), j, 1))
+    entry$groups[[j]]$modelMean <- list(value = num(cj$estimate), se = num(cj$se), df = num(cj$df), interval = interval(cj$interval))
+  }
+  pairs <- pairs_holm(r$cols, function(a, b) {
+    cc <- contrast(replace(numeric(k), match(c(b, a), r$cols), c(1, -1)))
+    list(statistic = num(cc$t), p = 2 * stats::pt(-abs(cc$t), cc$df), df = num(cc$df), estimate = num(cc$estimate), se = num(cc$se), interval = interval(cc$interval))
+  })
+  entry$pairwise <- pairs$rows
+  if (singular) warnings <- c(warnings, "a variance was estimated as 0 (a singular fit): that level adds no variation of its own")
+  entry$warnings <- unique(c(warnings, pairs$warnings))
+  means <- data.frame(group = r$cols, wells = vapply(groups, function(x) x$n, numeric(1)), plates = vapply(groups, function(x) x$plates, numeric(1)), model.mean = beta, se.model = sqrt(diag(V)),
+                      se.naive = vapply(groups, function(x) if (is.list(x$naiveSe)) NA_real_ else x$naiveSe, numeric(1)))
+  entry$output <- paste(c(
+    paste(utils::capture.output(print(summary(m), correlation = FALSE)), collapse = "\n"),
+    paste(utils::capture.output(print(kr$value)), collapse = "\n"),
+    paste(c("Group means (se.model: Kenward-Roger; se.naive: SD / sqrt(wells), as if every well were independent):", utils::capture.output(print(means, row.names = FALSE))), collapse = "\n"),
+    paste(c("Pairs of groups, Kenward-Roger t tests of the model means (Holm adjustment):", utils::capture.output(print(pairs$printed, row.names = FALSE))), collapse = "\n")), collapse = "\n\n")
+  reply("ok", "nested", opts, list(entry), started)
+}
+
 run_twoway <- function(r, started) {
+  if (isTRUE(r$repeated) && isTRUE(r$mixed_model)) return(run_mixed_model(r, started))
   if (isTRUE(r$repeated)) return(run_mixed(r, started))
   ids <- r$ids
   d <- data.frame(y = unlist(r$values[ids], use.names = FALSE),
@@ -1607,6 +2050,58 @@ weighted_logrank_chisq <- function(time, event, group, k, weight) {
   m <- k - 1L
   out <- tryCatch(drop(Z[seq_len(m)] %*% solve(V[seq_len(m), seq_len(m), drop = FALSE], Z[seq_len(m)])), error = function(e) NULL)
   if (is.null(out) || !is.finite(out)) NULL else out
+}
+
+# The parametric survival model of a survival analysis (contract 90): survreg with the group as a factor (d$group has its levels in the order of lev, the reference first).
+parametric_survival <- function(d, lev, dist, level) {
+  k <- length(lev); z <- stats::qnorm(1 - (1 - level) / 2)
+  fit_of <- function(dd) catching(survival::survreg(survival::Surv(time, event) ~ group, data = d, dist = dd))
+  fits <- lapply(stats::setNames(SURVREG_DISTS, SURVREG_DISTS), fit_of)
+  main <- fits[[dist]]
+  if (is.null(main$value)) return(list(distribution = dist, unavailable = main$error, warnings = main$warnings))
+  m <- main$value
+  est_scale <- !(dist == "exponential")
+  npar <- length(stats::coef(m)) + (if (est_scale) 1L else 0L)
+  ll <- as.numeric(m$loglik[2]); ll0 <- as.numeric(m$loglik[1])
+  V <- stats::vcov(m)
+  if (anyNA(V) || any(!is.finite(diag(V)))) return(list(distribution = dist, unavailable = "the covariance of the estimates could not be calculated (a group with no event, or a time of 0, can cause this)", warnings = main$warnings))
+  b <- stats::coef(m); sigma <- m$scale
+  ls_i <- if (est_scale) nrow(V) else NA_integer_
+  q0 <- if (dist %in% c("weibull", "exponential")) log(log(2)) else 0
+  # Row names of the coefficients: (Intercept), then each group after the reference.
+  groups <- lapply(seq_len(k), function(i) {
+    L <- numeric(length(b)); L[1L] <- 1; if (i > 1L) L[i] <- 1
+    g <- if (est_scale) c(L, sigma * q0) else L
+    lmed <- sum(L * b) + sigma * q0; se_l <- sqrt(drop(g %*% V %*% g))
+    out <- list(id = lev[[i]], median = list(value = num(exp(lmed)), interval = interval(exp(lmed + c(-1, 1) * z * se_l))))
+    if (i > 1L) {
+      se <- sqrt(V[i, i]); zv <- b[[i]] / se
+      out$timeRatio <- list(value = num(exp(b[[i]])), interval = interval(exp(b[[i]] + c(-1, 1) * z * se)), z = num(zv), p = num(2 * stats::pnorm(-abs(zv))))
+      if (dist %in% c("weibull", "exponential")) {
+        if (est_scale) {
+          gr <- numeric(nrow(V)); gr[i] <- -1 / sigma; gr[ls_i] <- b[[i]] / sigma
+          lh <- -b[[i]] / sigma; seh <- sqrt(drop(gr %*% V %*% gr))
+        } else { lh <- -b[[i]]; seh <- se }
+        out$hazardRatio <- list(value = num(exp(lh)), interval = interval(exp(lh + c(-1, 1) * z * seh)))
+      }
+    }
+    out
+  })
+  res <- list(distribution = dist, groups = groups, logLik = num(ll), parameters = npar, aic = num(-2 * ll + 2 * npar), bic = num(-2 * ll + log(nrow(d)) * npar),
+              lrTest = list(chiSquare = num(max(0, 2 * (ll - ll0))), df = k - 1L, p = num(stats::pchisq(max(0, 2 * (ll - ll0)), k - 1L, lower.tail = FALSE))))
+  if (est_scale) {
+    se_ls <- sqrt(V[ls_i, ls_i]); ls <- log(sigma)
+    res$scale <- list(value = num(sigma), interval = interval(exp(ls + c(-1, 1) * z * se_ls)))
+    if (dist == "weibull") res$shape <- list(value = num(1 / sigma), interval = interval(rev(1 / exp(ls + c(-1, 1) * z * se_ls))))
+  }
+  all <- Filter(Negate(is.null), lapply(SURVREG_DISTS, function(dd) { f <- fits[[dd]]$value; if (is.null(f)) return(NULL)
+    p <- length(stats::coef(f)) + (if (dd == "exponential") 0L else 1L); l <- as.numeric(f$loglik[2]); list(name = dd, logLik = l, parameters = p, aic = -2 * l + 2 * p) }))
+  best <- min(vapply(all, function(x) x$aic, numeric(1)))
+  res$distributions <- lapply(all, function(x) list(name = x$name, logLik = num(x$logLik), parameters = x$parameters, aic = num(x$aic), deltaAic = num(x$aic - best)))
+  res$warnings <- main$warnings
+  res$printed <- paste(c(paste(utils::capture.output(print(summary(m))), collapse = "\n"),
+                         paste(c("Distributions compared (AIC):", utils::capture.output(print(data.frame(distribution = vapply(all, function(x) x$name, character(1)), logLik = vapply(all, function(x) x$logLik, numeric(1)), AIC = vapply(all, function(x) x$aic, numeric(1))), row.names = FALSE))), collapse = "\n")), collapse = "\n\n")
+  res
 }
 
 run_logrank <- function(r, started) {
@@ -1744,14 +2239,22 @@ run_logrank <- function(r, started) {
                if (!is.null(hr) && is.null(hr$unavailable)) paste(utils::capture.output(print(summary(cf$value, conf.int = r$level))), collapse = "\n"))
   if (!is.null(cox) && is.null(cox$unavailable)) printed <- c(printed, cox$printed)
   if (!is.null(rmst) && is.null(rmst$unavailable)) printed <- c(printed, paste0("Restricted mean survival time up to tau = ", format(rmst$tau), ":\n", rmst$printed))
+  par <- NULL
+  if (!is.null(r$parametric)) {
+    par <- parametric_survival(d2, lev, r$parametric, r$level)
+    warnings <- c(warnings, par$warnings); par$warnings <- NULL
+    if (is.null(par$unavailable)) { printed <- c(printed, par$printed) }
+    par$printed <- NULL
+  }
   entry <- list(id = "logrank", n = nrow(d), events = sum(events), groups = groups, test = tst, warnings = unique(warnings), output = paste(printed, collapse = "\n\n"))
+  if (!is.null(par)) entry$parametric <- par
   if (!is.null(hr)) entry$hazardRatio <- hr
   if (!is.null(mh)) entry$mantelHaenszel <- mh
   if (!is.null(cox)) { cox$printed <- NULL; entry$cox <- cox }
   if (!is.null(rmst)) { rmst$printed <- NULL; entry$rmst <- rmst }
   if (!is.null(pairwise)) entry$pairwise <- pairwise
   reply(if (is.null(tst$unavailable)) "ok" else "failed", "logrank",
-        list(level = r$level, weights = r$weights, tau = if (is.null(r$tau)) NULL else r$tau, reference = ref),
+        c(list(level = r$level, weights = r$weights, tau = if (is.null(r$tau)) NULL else r$tau, reference = ref), if (!is.null(r$parametric)) list(parametric = r$parametric)),
         list(entry), started)
 }
 
@@ -2041,23 +2544,104 @@ box_cox_line <- function(bc) {
 # by 1/Y or 1/Y^2 (every Y above 0), "1/x" and "1/x2" by 1/X or 1/X^2 (every X above 0); the weights are those of the observed values, not refitted. They are scaled to a mean of 1 over the points
 # fitted, so the weighted sum of squares and sigma stay on the scale of Y (the estimates and their standard errors do not depend on the scale). A band of a prediction at a new X has the
 # variance sigma^2 / w(x): w is that of the X asked (1/x, 1/x2) or that of the curve at the X asked (1/y, 1/y2), NA where it is not above 0. The residuals of the checks are the weighted ones, sqrt(w) (y - fit).
-WEIGHTINGS <- c("1/y", "1/y2", "1/x", "1/x2")
-weight_text <- function(kind) switch(kind, "1/y" = "1/y", "1/y2" = "1/y^2", "1/x" = "1/x", "1/x2" = "1/x^2")
+WEIGHTINGS <- c("1/y", "1/y2", "1/x", "1/x2", "power")
+weight_text <- function(kind) switch(kind, "1/y" = "1/y", "1/y2" = "1/y^2", "1/x" = "1/x", "1/x2" = "1/x^2", "power" = "|fit|^(-2 theta)")
 weight_raw <- function(kind, x, y) switch(kind, "1/y" = 1 / y, "1/y2" = 1 / y^2, "1/x" = 1 / x, "1/x2" = 1 / x^2)
-weights_of <- function(kind, x, y) {
+# Contract 68 (options.weighting "power"): the variance power theta of sigma^2 |f|^(2 theta) estimated with the fit. `fitter(w)` returns the fitted values of the fit with the weights w (NULL: none), or NULL when
+# the fit fails. The pseudo-likelihood is -2 log L / 1 up to a constant: n log(mean(r^2 |f|^(-2 theta))) + 2 theta sum(log|f|), r = y - f.
+POWER_LIMIT <- 5
+power_deviance <- function(theta, r, lf) length(r) * log(mean(r^2 * exp(-2 * theta * lf))) + 2 * theta * sum(lf)
+power_weights <- function(y, fitter) {
+  n <- length(y)
+  f <- fitter(NULL)
+  if (is.null(f)) return(list(error = "the unweighted fit that starts the estimate of the weights failed", code = "error"))
+  unusable <- function(f) !all(is.finite(f)) || any(abs(f) <= 1e-10 * max(abs(f)))
+  if (unusable(f)) return(list(error = "a fitted value is 0, so the weights |fit|^(-2 theta) are not defined", code = "nonpositive_weight"))
+  r0 <- y - f
+  if (sum(r0^2) <= 0) return(list(error = "the fit is exact, so the variance cannot be estimated", code = "error"))
+  dev0 <- n * (log(2 * pi) + 1 + log(mean(r0^2)))
+  theta <- 0; rounds <- 0L; converged <- FALSE; w <- NULL
+  repeat {
+    rounds <- rounds + 1L
+    r <- y - f; lf <- log(abs(f))
+    new <- stats::optimize(power_deviance, c(-POWER_LIMIT, POWER_LIMIT), r = r, lf = lf, tol = 1e-10)$minimum
+    w <- exp(-2 * new * lf)
+    moved <- abs(new - theta); theta <- new
+    f <- fitter(w / mean(w))
+    if (is.null(f)) return(list(error = "the weighted fit did not converge while the weights were estimated", code = "no_convergence"))
+    if (unusable(f)) return(list(error = "a fitted value is 0, so the weights |fit|^(-2 theta) are not defined", code = "nonpositive_weight"))
+    if (moved < 1e-6) { converged <- TRUE; break }
+    if (rounds >= 60L) break
+  }
+  r <- y - f; lf <- log(abs(f))
+  dev <- n * (log(2 * pi) + 1) + power_deviance(theta, r, lf)
+  lr <- max(0, dev0 - dev)
+  at_bound <- abs(theta) > POWER_LIMIT - 1e-4
+  list(kind = "power", theta = theta, rounds = rounds, converged = converged, atBound = at_bound, lr = lr, lrP = stats::pchisq(lr, 1, lower.tail = FALSE), r = r, lf = lf, f = f, y = y, fitter = fitter)
+}
+# The profile interval of theta (level): where 2 (deviance(theta) - deviance(theta_hat)) = qchisq(level, 1), the deviance at a theta being that of the fit with the weights |f|^(-2 theta) repeated until
+# they agree with their own fitted values (the profile of nlme's gls with varPower on the fitted values); NA at an end the fit does not reach (no fit, or theta beyond -5 or 5).
+power_profile <- function(p, theta) {
+  f <- p$f
+  for (i in 1:40) {
+    w <- abs(f)^(-2 * theta)
+    if (!all(is.finite(w)) || any(w <= 0)) return(NA_real_)
+    new <- p$fitter(w / mean(w))
+    if (is.null(new) || !all(is.finite(new)) || any(new == 0)) return(NA_real_)
+    done <- max(abs(new - f)) <= 1e-9 * max(abs(f))
+    f <- new
+    if (done) break
+  }
+  power_deviance(theta, p$y - f, log(abs(f)))
+}
+power_interval <- function(p, level) {
+  crit <- stats::qchisq(level, 1)
+  d0 <- power_deviance(p$theta, p$r, p$lf)
+  g <- function(t) { v <- power_profile(p, t); if (is.na(v)) NA_real_ else v - d0 - crit }
+  end <- function(lo, hi) {
+    a <- g(lo); b <- g(hi)
+    if (!is.finite(a) || !is.finite(b) || a * b >= 0) return(NA_real_)
+    tryCatch(stats::uniroot(g, c(lo, hi), tol = 1e-6)$root, error = function(e) NA_real_)
+  }
+  c(end(max(-POWER_LIMIT, p$theta - 6), p$theta), end(p$theta, min(POWER_LIMIT, p$theta + 6)))
+}
+weights_of <- function(kind, x, y, fitter = NULL) {
   if (is.null(kind)) return(NULL)
+  if (kind == "power") {
+    p <- power_weights(y, fitter)
+    if (!is.null(p$error)) return(list(error = p$error, code = p$code))
+    raw <- exp(-2 * p$theta * p$lf)
+    return(c(list(kind = "power", w = raw / mean(raw), scale = mean(raw)), p[c("theta", "rounds", "converged", "atBound", "lr", "lrP", "r", "lf", "f", "y", "fitter")]))
+  }
   basis <- if (kind %in% c("1/y", "1/y2")) y else x
   if (!all(is.finite(basis) & basis > 0)) return(list(error = sprintf("the weights %s need every %s above 0", weight_text(kind), if (kind %in% c("1/y", "1/y2")) "y" else "x")))
   raw <- weight_raw(kind, x, y)
   list(kind = kind, w = raw / mean(raw), scale = mean(raw))
 }
 weights_at <- function(wt, x, fit) {
+  if (identical(wt$kind, "power")) {
+    raw <- abs(fit)^(-2 * wt$theta)
+    raw[!(is.finite(fit) & fit != 0)] <- NA_real_
+    return(raw / wt$scale)
+  }
   basis <- if (wt$kind %in% c("1/y", "1/y2")) fit else x
   raw <- weight_raw(wt$kind, x, fit)
   raw[!(is.finite(basis) & basis > 0)] <- NA_real_
   raw / wt$scale
 }
-weighted_line <- function(wt) if (is.null(wt)) NULL else sprintf("Weighted least squares, weights %s (every point weighted by its observed value, scaled to a mean of 1): the sums of squares, sigma and the checks are weighted.", weight_text(wt$kind))
+# The variance power of an estimated weighting, for the reply: theta, its interval, the likelihood-ratio test against theta = 0.
+variance_power <- function(wt, level) {
+  if (is.null(wt) || !identical(wt$kind, "power")) return(NULL)
+  list(theta = num(wt$theta), interval = interval(power_interval(wt, level)), statistic = num(wt$lr), df = 1L, p = num(wt$lrP), rounds = wt$rounds, converged = wt$converged, atBound = wt$atBound)
+}
+variance_part <- function(wt, level) if (is.null(wt) || !identical(wt$kind, "power")) list() else list(variancePower = variance_power(wt, level))
+power_line <- function(wt, level) {
+  if (is.null(wt) || !identical(wt$kind, "power")) return(NULL)
+  iv <- power_interval(wt, level)
+  sprintf("Estimated weights: variance proportional to |fitted|^(2 theta), theta = %s (%s%% profile interval %s to %s); likelihood-ratio test of theta = 0: chi-squared = %s on 1 df, p = %s; %d rounds%s.",
+          shown(wt$theta), format(100 * level), shown(iv[1]), shown(iv[2]), shown(wt$lr), shown(wt$lrP), wt$rounds, if (wt$converged) "" else ", not converged")
+}
+weighted_line <- function(wt) if (is.null(wt)) NULL else if (identical(wt$kind, "power")) "Weighted least squares, weights |fitted|^(-2 theta) with theta estimated from the data (scaled to a mean of 1): the sums of squares, sigma and the checks are weighted." else sprintf("Weighted least squares, weights %s (every point weighted by its observed value, scaled to a mean of 1): the sums of squares, sigma and the checks are weighted.", weight_text(wt$kind))
 # nls and lm with the weights of the data frame (the column w), when it has one.
 nls_w <- function(formula, data, ...) if (is.null(data$w)) stats::nls(formula, data = data, ...) else stats::nls(formula, data = data, weights = w, ...)
 lm_w <- function(formula, data) if (is.null(data$w)) stats::lm(formula, data = data) else stats::lm(formula, data = data, weights = w)
@@ -2274,8 +2858,8 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, w
     if (all(x == x[1])) return(c(base, list(unavailable = "every x value is the same", unavailableCode = "constant_x")))
   }
   data <- data.frame(x = x, y = y)
-  wt <- weights_of(weighting, x, y)
-  if (!is.null(wt$error)) return(c(base, list(unavailable = wt$error, unavailableCode = "nonpositive_weight")))
+  wt <- weights_of(weighting, x, y, function(w) { d <- data; if (!is.null(w)) d$w <- w; ff <- catching(if (origin) lm_w(y ~ 0 + x, d) else lm_w(y ~ x, d)); if (is.null(ff$value)) NULL else as.numeric(stats::fitted(ff$value)) })
+  if (!is.null(wt$error)) return(c(base, list(unavailable = wt$error, unavailableCode = wt$code %||% "nonpositive_weight")))
   if (!is.null(wt)) data$w <- wt$w
   fit <- catching(if (origin) lm_w(y ~ 0 + x, data) else lm_w(y ~ x, data))
   if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
@@ -2306,9 +2890,9 @@ lm_series <- function(id, x, y, level, origin = FALSE, degree = 1L, power = 1, w
                  predLower = column(pred[, "lwr"]), predUpper = column(pred[, "upr"]), from = num(from), to = num(to)),
     diagnostics = checks$diagnostics,
     warnings = fit$warnings,
-    output = paste(c(weighted_line(wt), paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n"), checks$output), collapse = "\n\n")
+    output = paste(c(weighted_line(wt), power_line(wt, level), paste(utils::capture.output(print(s)), collapse = "\n"), paste(utils::capture.output(print(av)), collapse = "\n"), checks$output), collapse = "\n\n")
   )
-  c(base, out)
+  c(base, out, variance_part(wt, level))
 }
 
 # A polynomial in x of the given degree (2 or more). x is centred and scaled before the powers are taken, so lm does not see them as collinear; the coefficients of z = (x - c) / s are
@@ -2326,8 +2910,8 @@ lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE
   c0 <- if (origin) 0 else mean(x)
   s0 <- if (origin) sqrt(mean(x^2)) else stats::sd(x)
   data <- data.frame(y = y, z = (x - c0) / s0)
-  wt <- weights_of(weighting, x, y)
-  if (!is.null(wt$error)) return(c(base, list(unavailable = wt$error, unavailableCode = "nonpositive_weight")))
+  wt <- weights_of(weighting, x, y, function(w) { d <- data; if (!is.null(w)) d$w <- w; ff <- catching(if (origin) lm_w(y ~ 0 + stats::poly(z, degree, raw = TRUE), d) else lm_w(y ~ stats::poly(z, degree, raw = TRUE), d)); if (is.null(ff$value)) NULL else as.numeric(stats::fitted(ff$value)) })
+  if (!is.null(wt$error)) return(c(base, list(unavailable = wt$error, unavailableCode = wt$code %||% "nonpositive_weight")))
   if (!is.null(wt)) data$w <- wt$w
   fit <- catching(if (origin) lm_w(y ~ 0 + stats::poly(z, degree, raw = TRUE), data) else lm_w(y ~ stats::poly(z, degree, raw = TRUE), data))
   if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
@@ -2365,6 +2949,7 @@ lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE
   f <- s$fstatistic
   output <- paste(c(
     weighted_line(wt),
+    power_line(wt, level),
     if (origin) sprintf("Polynomial of degree %d in x through the origin, fitted as lm(y ~ 0 + poly(z, %d, raw = TRUE)) with z = x / %s (x scaled by the root of its mean square, not centred); the coefficients are those of the powers of x; R squared is about 0.",
             degree, degree, format(s0, digits = 15))
     else sprintf("Polynomial of degree %d in x, fitted as lm(y ~ poly(z, %d, raw = TRUE)) with z = (x - %s) / %s (x centred on its mean and scaled by its SD); the coefficients are those of the powers of x.",
@@ -2386,7 +2971,7 @@ lm_poly <- function(id, x, y, level, degree, origin = FALSE, with_box_cox = TRUE
     diagnostics = checks$diagnostics,
     warnings = fit$warnings,
     output = output
-  ))
+  ), variance_part(wt, level))
 }
 
 # ---- Two models of the same data compared (contract 41; plan items 2.3 and 3.1). Each model is a least-squares fit of the same n points (the same Y, or the same power
@@ -2607,6 +3192,150 @@ area_text <- function(a, level) {
   sprintf("Area under the curve from %s to %s: %s (SE %s, %s)%s", f(a$from), f(a$to), f(a$value), f(a$se), ci, if (isTRUE(a$outside)) "; the range reaches beyond the X of the data" else "")
 }
 
+# ---- Own quantities of a nonlinear fit (contract 81; plan item 2.1): any formula in the parameters, with its delta-method interval.
+QUANTITIES_MAX <- 5L
+QUANTITY_FUNCTIONS <- c("+", "-", "*", "/", "^", "(", "exp", "log", "log10", "log2", "sqrt", "abs")
+# What in a formula is not allowed: the first function that is not in the list, a name that is not a parameter, or a value that is not a number; NULL when all is well.
+quantity_bad <- function(e, keys) {
+  if (is.numeric(e)) return(NULL)
+  if (is.name(e)) return(if (as.character(e) %in% c(keys, "pi")) NULL else sprintf("%s is not a parameter of the curve (its parameters are: %s)", as.character(e), paste(keys, collapse = ", ")))
+  if (is.call(e)) {
+    f <- e[[1L]]
+    if (!is.name(f) || !(as.character(f) %in% QUANTITY_FUNCTIONS)) return(sprintf("%s is not allowed in a formula (allowed: %s)", paste(deparse(f), collapse = ""), paste(QUANTITY_FUNCTIONS[-(1:6)], collapse = ", ")))
+    for (a in as.list(e)[-1L]) { r <- quantity_bad(a, keys); if (!is.null(r)) return(r) }
+    return(NULL)
+  }
+  "only numbers, the parameters and the functions listed are allowed"
+}
+# The quantities of a request, parsed; a problem when one is not acceptable.
+read_quantities <- function(v, keys) {
+  at <- "options.quantities"
+  if (is.null(v)) return(list(values = NULL))
+  if (!is.list(v) || length(v) < 1L || length(v) > QUANTITIES_MAX) return(request_problem(at, sprintf("quantities must be 1 to %d objects with a name and a formula", QUANTITIES_MAX)))
+  out <- list()
+  for (i in seq_along(v)) {
+    q <- v[[i]]; ati <- sprintf("%s[%d]", at, i - 1L)
+    ok <- is.list(q) && is.character(q$name) && length(q$name) == 1L && !is.na(q$name) && nzchar(trimws(q$name)) && nchar(q$name) <= 60L && is.character(q$formula) && length(q$formula) == 1L && !is.na(q$formula) && nzchar(trimws(q$formula)) && nchar(q$formula) <= 200L
+    if (!ok) return(request_problem(ati, "a quantity has a name (1 to 60 characters) and a formula (1 to 200 characters)"))
+    e <- tryCatch(parse(text = q$formula, keep.source = FALSE), error = function(err) NULL)
+    if (is.null(e) || length(e) != 1L) return(request_problem(ati, "the formula is not one expression R can read"))
+    bad <- quantity_bad(e[[1L]], keys)
+    if (!is.null(bad)) return(request_problem(ati, bad))
+    out[[i]] <- list(name = trimws(q$name), formula = q$formula, expr = e[[1L]])
+  }
+  list(values = out)
+}
+# Each quantity at the fitted parameters of f (nl_series's .fit), with its delta-method standard error and interval.
+nl_quantities <- function(qs, f, level) {
+  lapply(qs, function(q) {
+    g <- function(p) {
+      v <- tryCatch(eval(q$expr, c(as.list(p), f$fixed)), error = function(e) NA_real_)
+      if (is.numeric(v) && length(v) == 1L) as.numeric(v) else NA_real_
+    }
+    base <- list(name = q$name, formula = q$formula)
+    value <- g(f$est)
+    if (!is.finite(value)) return(c(base, list(unavailable = "the formula is not a finite number at the estimates")))
+    d <- nl_delta(g, f$est, f$vc, f$df, level)
+    c(base, list(value = num(value), se = num(d$se), interval = if (is.finite(d$se)) interval(c(d$lo, d$hi)) else interval(NULL, "no standard error"), df = as.integer(f$df)))
+  })
+}
+quantities_text <- function(items, level) {
+  f <- function(v) if (is.list(v)) "NA" else format(v, digits = 6)
+  vapply(items, function(q) {
+    if (!is.null(q$unavailable)) return(sprintf("%s = %s: none, %s", q$name, q$formula, q$unavailable))
+    ci <- if (is.list(q$interval[[1]])) "no interval" else sprintf("%s%% CI %s to %s", format(100 * level), f(q$interval[[1]]), f(q$interval[[2]]))
+    sprintf("%s = %s: %s (SE %s, %s)", q$name, q$formula, f(q$value), f(q$se), ci)
+  }, character(1))
+}
+
+# ---- Bootstrap intervals of a nonlinear fit (contract 82; plan item 2.2): pairs resampled, the curve refitted, percentile and BCa intervals of the parameters and the own quantities.
+BOOTSTRAP_NL_MAX <- 5000L
+
+# The value of a quantile of the resamples between order statistics, on the normal scale as boot::norm.inter does: position (R + 1) alpha; below the first or from the last order statistic, that one.
+boot_norm_inter <- function(t, alpha) {
+  t <- sort(t[is.finite(t)]); R <- length(t)
+  vapply(alpha, function(a) {
+    rk <- (R + 1) * a; k <- trunc(rk)
+    if (k < 1) return(t[1L])
+    if (k >= R) return(t[R])
+    if (k == rk) return(t[k])
+    t[k] + (stats::qnorm(a) - stats::qnorm(k / (R + 1))) / (stats::qnorm((k + 1) / (R + 1)) - stats::qnorm(k / (R + 1))) * (t[k + 1] - t[k])
+  }, numeric(1))
+}
+
+# The percentile and BCa intervals of one statistic: t0 at the data, t over the resamples, jk over the n leave-one-out fits (NULL when one failed).
+boot_intervals <- function(t0, t, jk, n, level) {
+  t <- t[is.finite(t)]
+  alpha <- c((1 - level) / 2, 1 - (1 - level) / 2)
+  out <- list(estimate = num(t0), bias = num(mean(t) - t0), se = num(stats::sd(t)), percentile = interval(boot_norm_inter(t, alpha)))
+  why <- if (length(t) < 100L) "fewer than 100 resamples gave a value of it"
+    else if (is.null(jk) || !all(is.finite(jk))) "a leave-one-out fit did not converge, so the acceleration cannot be worked out"
+    else if (!(mean(t < t0) > 0 && mean(t < t0) < 1)) "the estimate is at the edge of the resamples (all of them on one side), so the bias correction is not finite"
+    else NULL
+  if (is.null(why)) {
+    L <- (n - 1) * (mean(jk) - jk)
+    den <- 6 * sum(L^2)^1.5
+    if (!(den > 0)) why <- "the statistic does not vary over the leave-one-out fits"
+    else {
+      a <- sum(L^3) / den
+      w <- stats::qnorm(mean(t < t0))
+      za <- stats::qnorm(alpha)
+      adj <- stats::pnorm(w + (w + za) / (1 - a * (w + za)))
+      if (!all(is.finite(adj))) why <- "the adjusted percentiles are not finite"
+      else return(c(out, list(bca = interval(boot_norm_inter(t, adj)), bcaExtreme = any((length(t) + 1) * adj < 1 | (length(t) + 1) * adj >= length(t)), acceleration = num(a), biasCorrection = num(w))))
+    }
+  }
+  c(out, list(bcaUnavailable = why))
+}
+
+# The free parameters of the curve refitted to the points k, or NULL when no fit (weights recomputed for the points).
+nl_boot_fit <- function(f, k) {
+  d <- data.frame(x = f$x[k], y = f$y[k])
+  if (!is.null(f$weighting)) { w <- weights_of(f$weighting, d$x, d$y); if (!is.null(w$error)) return(NULL); d$w <- w$w }
+  ft <- tryCatch(suppressWarnings(nl_fit(f$rhs, d, f$start, NULL, f$bounds)), error = function(e) NULL)
+  if (is.null(ft) || is.null(ft$fit)) return(NULL)
+  e <- stats::coef(ft$fit)
+  if (all(is.finite(e))) e else NULL
+}
+# The parameters, then each own quantity at them.
+nl_boot_stats <- function(e, f, qs) {
+  c(e, vapply(qs, function(q) {
+    v <- tryCatch(eval(q$expr, c(as.list(e), f$fixed)), error = function(err) NA_real_)
+    if (is.numeric(v) && length(v) == 1L) as.numeric(v) else NA_real_
+  }, numeric(1)))
+}
+
+nl_bootstrap <- function(f, qs, level, B) {
+  n <- length(f$x)
+  kept <- if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) get(".Random.seed", envir = globalenv()) else NULL
+  on.exit(if (is.null(kept)) { if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv()) } else assign(".Random.seed", kept, envir = globalenv()))
+  set.seed(BOOTSTRAP_SEED)
+  idx <- matrix(sample.int(n, n * B, replace = TRUE), nrow = B, ncol = n)
+  t0 <- nl_boot_stats(f$est, f, qs)
+  reps <- lapply(seq_len(B), function(i) { e <- nl_boot_fit(f, idx[i, ]); if (is.null(e)) NULL else nl_boot_stats(e, f, qs) })
+  ok <- !vapply(reps, is.null, logical(1))
+  used <- sum(ok)
+  head <- list(resamples = as.integer(B), used = as.integer(used), failed = as.integer(B - used), seed = BOOTSTRAP_SEED)
+  if (used < B / 2) return(c(head, list(unavailable = "fewer than half of the resamples gave a fit")))
+  tm <- do.call(rbind, reps[ok])
+  jack <- lapply(seq_len(n), function(i) { e <- nl_boot_fit(f, seq_len(n)[-i]); if (is.null(e)) NULL else nl_boot_stats(e, f, qs) })
+  jm <- if (all(!vapply(jack, is.null, logical(1)))) do.call(rbind, jack) else NULL
+  keys <- names(f$est)
+  rows <- lapply(seq_along(t0), function(j) {
+    isq <- j > length(keys)
+    c(list(name = if (isq) qs[[j - length(keys)]]$name else unname(NL_NAMES[keys[[j]]]), kind = if (isq) "quantity" else "parameter"), if (!isq) list(key = keys[[j]]) else list(formula = qs[[j - length(keys)]]$formula),
+      boot_intervals(unname(t0[[j]]), tm[, j], if (is.null(jm)) NULL else jm[, j], n, level))
+  })
+  c(head, list(jackknife = !is.null(jm), rows = rows))
+}
+boot_text <- function(b, level) {
+  if (!is.null(b$unavailable)) return(sprintf("Bootstrap: none, %s (%d of %d resamples gave a fit)", b$unavailable, b$used, b$resamples))
+  f <- function(v) if (is.list(v)) "NA" else format(v, digits = 6)
+  iv <- function(x) if (is.list(x[[1]])) "none" else sprintf("%s to %s", f(x[[1]]), f(x[[2]]))
+  c(sprintf("Bootstrap: %d resamples of the points, %d gave a fit; %s%% intervals", b$resamples, b$used, format(100 * level)),
+    vapply(b$rows, function(r) sprintf("%s: estimate %s, bias %s, SE %s; percentile %s; BCa %s", r$name, f(r$estimate), f(r$bias), f(r$se), iv(r$percentile), if (!is.null(r$bca)) iv(r$bca) else paste0("none (", r$bcaUnavailable, ")")), character(1)))
+}
+
 # The unknowns of a request: NULL values when absent, or the numbers, or a problem.
 read_unknowns <- function(v) {
   if (is.null(v)) return(list(values = NULL))
@@ -2699,11 +3428,35 @@ lm_quantile <- function(x, y, origin, level, taus) {
 has_mgcv <- requireNamespace("mgcv", quietly = TRUE)
 SMOOTH_K <- 10L
 
-lm_smooth <- function(x, y, level) {
+# The smooth trend by loess (contract 70): a local quadratic fit with the span given, the band fit +- t SE with t on the look-up df of predict.loess.
+lm_loess <- function(x, y, level, span) {
+  data <- data.frame(x = x, y = y)
+  fit <- catching(stats::loess(y ~ x, data = data, span = span, degree = 2, family = "gaussian"))
+  if (is.null(fit$value)) return(list(unavailable = fit$error))
+  m <- fit$value
+  grid <- seq(min(x), max(x), length.out = LM_GRID)
+  p <- catching(stats::predict(m, data.frame(x = grid), se = TRUE))
+  if (is.null(p$value) || !all(is.finite(p$value$fit))) return(list(unavailable = if (is.null(p$error)) "loess could not be evaluated over the range of x" else p$error))
+  df <- as.numeric(p$value$df)
+  tq <- stats::qt(1 - (1 - level) / 2, df)
+  fit_v <- as.numeric(p$value$fit); se_v <- as.numeric(p$value$se.fit)
+  rss <- sum(stats::resid(m)^2)
+  column <- function(v) lapply(unname(v), num)
+  list(method = "loess", span = span, edf = num(m$trace.hat), enp = num(m$enp), sigma = num(m$s), df = num(df), rSquared = num(1 - rss / sum((y - mean(y))^2)), converged = TRUE,
+       curve = list(x = column(grid), fit = column(fit_v), confLower = column(fit_v - tq * se_v), confUpper = column(fit_v + tq * se_v)),
+       points = list(x = column(x), y = column(y)), warnings = fit$warnings,
+       output = paste(utils::capture.output(print(summary(m))), collapse = "\n"))
+}
+
+lm_smooth <- function(x, y, level, method = "gam", k_wanted = SMOOTH_K, span = 0.75) {
+  if (identical(method, "loess")) {
+    if (length(unique(x)) < 4L) return(list(unavailable = "a smooth trend needs at least 4 different x values"))
+    return(lm_loess(x, y, level, span))
+  }
   if (!has_mgcv) return(list(unavailable = "the mgcv package is not installed on the server"))
   distinct <- length(unique(x))
   if (distinct < 4L) return(list(unavailable = "a smooth trend needs at least 4 different x values"))
-  k <- min(SMOOTH_K, distinct)
+  k <- min(k_wanted, distinct)
   data <- data.frame(x = x, y = y)
   fit <- catching(mgcv::gam(y ~ s(x, k = k), data = data, method = "REML"))
   if (is.null(fit$value)) return(list(unavailable = fit$error))
@@ -2716,11 +3469,20 @@ lm_smooth <- function(x, y, level) {
   tq <- stats::qt(1 - (1 - level) / 2, df)
   fit_v <- as.numeric(p$fit); se_v <- as.numeric(p$se.fit)
   column <- function(v) lapply(unname(v), num)
-  list(k = as.integer(k), edf = num(tab[1L, "edf"]), refDf = num(tab[1L, "Ref.df"]), statistic = num(tab[1L, "F"]), p = num(tab[1L, "p-value"]),
+  # The approximate F test of the smooth against a straight line (contract 70): anova.gam of gam(y ~ x) against the smooth.
+  lin <- catching(stats::anova(mgcv::gam(y ~ x, data = data, method = "REML"), m, test = "F"))
+  line_test <- if (tab[1L, "edf"] < 1.05) list(unavailable = "the smooth is already a straight line (effective degrees of freedom about 1), so there is no bend to test") else if (is.null(lin$value) || nrow(lin$value) < 2L) NULL else {
+    a <- lin$value
+    list(statistic = num(a[2L, "F"]), df1 = num(a[2L, "Df"]), df2 = num(a[2L, "Resid. Df"]), p = num(a[2L, "Pr(>F)"]), sumSqLine = num(a[1L, "Resid. Dev"]), sumSqSmooth = num(a[2L, "Resid. Dev"]))
+  }
+  limited <- tab[1L, "edf"] > 0.9 * (k - 1L)
+  warnings <- c(fit$warnings, if (k < k_wanted) sprintf("k was cut from %d to %d, the number of different x", k_wanted, k), if (limited) sprintf("the effective degrees of freedom (%s) are close to the most the basis allows (%d): a larger k may be needed", format(tab[1L, "edf"], digits = 3), k - 1L))
+  c(list(method = "gam", kLimited = limited, k = as.integer(k), edf = num(tab[1L, "edf"]), refDf = num(tab[1L, "Ref.df"]), statistic = num(tab[1L, "F"]), p = num(tab[1L, "p-value"]),
        rSquaredAdjusted = num(s$r.sq), devianceExplained = num(s$dev.expl), sigma = num(sqrt(s$scale)), df = as.integer(round(df)), converged = isTRUE(m$converged),
        curve = list(x = column(grid), fit = column(fit_v), confLower = column(fit_v - tq * se_v), confUpper = column(fit_v + tq * se_v)),
-       points = list(x = column(x), y = column(y)), warnings = fit$warnings,
-       output = paste(utils::capture.output(print(s)), collapse = "\n"))
+       points = list(x = column(x), y = column(y)), warnings = warnings,
+       output = paste(utils::capture.output(print(s)), collapse = "\n")),
+    if (!is.null(line_test)) list(linearTest = line_test))
 }
 
 # ---- Segmented regression (contract 56; plan item 5.4): two lines joined at a breakpoint, by profiling the breakpoint and refitting with nls; base R only.
@@ -2797,6 +3559,120 @@ lm_segmented <- function(x, y, level) {
        warnings = nl$warnings, output = paste(text, collapse = "\n"))
 }
 
+# The segmented regression with a given breakpoint, a jump, or both (contract 71).
+lm_segmented_variant <- function(x, y, level, at = NULL, jump = FALSE) {
+  n <- length(x)
+  u <- sort(unique(x)); m <- length(u)
+  free <- is.null(at)
+  ncol_ <- if (jump) 4L else 3L
+  df <- n - ncol_ - if (free) 1L else 0L
+  need_x <- if (free && jump) 5L else 4L
+  if (m < need_x || df < 1L) return(list(unavailable = sprintf("a segmented regression %s needs at least %d different x values and more points than parameters", if (jump) "with a jump" else "with a given breakpoint", need_x)))
+  design_at <- function(psi) cbind(1, x, pmax(0, x - psi), if (jump) as.numeric(x > psi))
+  sse_at <- function(psi) { fit <- stats::lm.fit(design_at(psi), y); sum(fit$residuals^2) }
+  grid <- NULL; sse <- NULL
+  if (free) {
+    lo <- u[2L]; hi <- u[m - 1L]
+    grid <- sort(unique(c(seq(lo, hi, length.out = 401L), u[u >= lo & u <= hi])))
+    if (jump) grid <- grid[grid < hi]
+    sse <- vapply(grid, sse_at, numeric(1))
+    if (!any(is.finite(sse))) return(list(unavailable = "no breakpoint could be fitted"))
+    psi <- grid[[which.min(sse)]]
+  } else {
+    if (!(is.numeric(at) && is.finite(at) && at > min(x) && at < max(x))) return(list(unavailable = "the given breakpoint is not inside the range of x"))
+    if (length(unique(x[x <= at])) < 2L || length(unique(x[x > at])) < 2L) return(list(unavailable = "the given breakpoint leaves fewer than 2 different x values on one side"))
+    psi <- at
+  }
+  design <- design_at(psi)
+  lmfit <- stats::lm.fit(design, y)
+  if (lmfit$rank < ncol_) return(list(unavailable = "the design of the lines is singular at the breakpoint"))
+  smin <- sum(lmfit$residuals^2)
+  if (!is.finite(smin) || smin <= 0) return(list(unavailable = "the points lie exactly on the lines, so there is no scatter to measure against"))
+  est <- as.numeric(lmfit$coefficients)
+  v <- tryCatch(smin / df * solve(crossprod(design)), error = function(e) NULL)
+  if (is.null(v)) return(list(unavailable = "the design of the lines is singular"))
+  tq <- stats::qt(1 - (1 - level) / 2, df)
+  cof <- function(name, value, variance) {
+    se <- if (is.finite(variance) && variance >= 0) sqrt(variance) else NA_real_
+    tv <- if (is.finite(se) && se > 0) value / se else NA_real_
+    list(name = name, estimate = num(value), se = num(se), statistic = num(tv), p = num(if (is.finite(tv)) 2 * stats::pt(-abs(tv), df) else NA_real_),
+         interval = if (is.finite(se)) interval(value + c(-1, 1) * tq * se) else interval(NULL, "no standard error"))
+  }
+  after_var <- v[2L, 2L] + v[3L, 3L] + 2 * v[2L, 3L]
+  coefficients <- c(list(cof("Intercept", est[[1L]], v[1L, 1L]), cof("Slope before", est[[2L]], v[2L, 2L]), cof("Slope change", est[[3L]], v[3L, 3L]), cof("Slope after", est[[2L]] + est[[3L]], after_var)),
+                    if (jump) list(cof("Jump", est[[4L]], v[4L, 4L])))
+  lower_edge <- FALSE; upper_edge <- FALSE; ci_lo <- NA_real_; ci_hi <- NA_real_
+  if (free) {
+    cut <- smin * (1 + stats::qf(level, 1, df) / df)
+    inside <- is.finite(sse) & sse <= cut
+    a <- b <- which.min(abs(grid - psi))
+    while (a > 1L && inside[[a - 1L]]) a <- a - 1L
+    while (b < length(grid) && inside[[b + 1L]]) b <- b + 1L
+    cross <- function(g1, s1, g2, s2) if (s2 == s1) g1 else g1 + (cut - s1) * (g2 - g1) / (s2 - s1)
+    lower_edge <- a == 1L; upper_edge <- b == length(grid)
+    ci_lo <- if (lower_edge) grid[[1L]] else cross(grid[[a - 1L]], sse[[a - 1L]], grid[[a]], sse[[a]])
+    ci_hi <- if (upper_edge) grid[[length(grid)]] else cross(grid[[b + 1L]], sse[[b + 1L]], grid[[b]], sse[[b]])
+    ci_lo <- min(ci_lo, psi); ci_hi <- max(ci_hi, psi)
+  }
+  warns <- character()
+  if (free && jump) {
+    # With a jump the fit is the same for every breakpoint between two neighbouring x values: the search finds a plateau, not a point.
+    tol <- 1e-9 * max(smin, 1e-300)
+    a <- b <- which.min(sse)
+    while (a > 1L && abs(sse[[a - 1L]] - smin) <= tol) a <- a - 1L
+    while (b < length(grid) && abs(sse[[b + 1L]] - smin) <= tol) b <- b + 1L
+    warns <- sprintf("With a jump the breakpoint is only located between two neighbouring x values: every breakpoint from %s to %s fits equally well, and the one shown is the first of them", format(max(u[u <= grid[[a]]]), digits = 6), format(min(u[u > grid[[b]]]), digits = 6))
+  }
+  ssl <- sum(stats::resid(stats::lm(y ~ x))^2)
+  df1 <- ncol_ + (if (free) 1L else 0L) - 2L
+  fstat <- ((ssl - smin) / df1) / (smin / df)
+  sst <- sum((y - mean(y))^2)
+  gx <- seq(min(x), max(x), length.out = LM_GRID)
+  gfit <- est[[1L]] + est[[2L]] * gx + est[[3L]] * pmax(0, gx - psi) + if (jump) est[[4L]] * as.numeric(gx > psi) else 0
+  column <- function(w) lapply(unname(w), num)
+  fp <- stats::pf(fstat, df1, df, lower.tail = FALSE)
+  text <- c(sprintf("Segmented regression%s: y = %s + %s x + %s max(0, x - psi)%s, psi = %s (%s)", if (jump) " with a jump" else "", format(est[[1L]], digits = 6), format(est[[2L]], digits = 6), format(est[[3L]], digits = 6),
+                    if (jump) sprintf(" + %s [x > psi]", format(est[[4L]], digits = 6)) else "", format(psi, digits = 6), if (free) "searched" else "given"),
+            if (free) sprintf("Breakpoint %s, %s%% profile interval %s to %s%s (the standard errors below are conditional on it)", format(psi, digits = 6), format(100 * level), format(ci_lo, digits = 6), format(ci_hi, digits = 6),
+                              if (lower_edge || upper_edge) " (reaches the edge of the allowed range)" else "") else sprintf("Breakpoint %s, given", format(psi, digits = 6)),
+            sprintf("Slope before %s, after %s%s; sigma %s on %d df; R squared %s", format(est[[2L]], digits = 6), format(est[[2L]] + est[[3L]], digits = 6), if (jump) sprintf("; jump %s", format(est[[4L]], digits = 6)) else "",
+                    format(sqrt(smin / df), digits = 6), df, format(1 - smin / sst, digits = 6)),
+            sprintf("One straight line against the segmented fit: F = %s on %d and %d df, P = %s%s", format(fstat, digits = 6), df1, df, format(fp, digits = 6), if (free) " (approximate)" else ""))
+  list(breakpoint = c(list(estimate = num(psi), se = num(NA_real_, if (free) "the breakpoint was searched: its standard error is not available" else "the breakpoint was given"),
+                           interval = if (free) interval(c(ci_lo, ci_hi)) else interval(NULL, "the breakpoint was given"), intervalMethod = if (free) "profile" else "given", lowerAtEdge = lower_edge, upperAtEdge = upper_edge, seMethod = "conditional"),
+                      if (!free) list(fixed = TRUE)),
+       coefficients = coefficients, df = as.integer(df), sumSq = num(smin), sigma = num(sqrt(smin / df)), rSquared = num(1 - smin / sst), jump = jump,
+       comparison = list(sumSqLine = num(ssl), statistic = num(fstat), df1 = as.integer(df1), df2 = as.integer(df), p = num(fp)),
+       curve = list(x = column(gx), fit = column(gfit)), points = list(x = column(x), y = column(y)),
+       warnings = as.list(warns), output = paste(text, collapse = "\n"))
+}
+
+# The comparison of the lines of several series (contract 80, plan item 3.2): F tests of equal slopes, of equal heights given a common slope and of coincident lines, the common slope and the vertical gaps.
+lm_compare_lines <- function(ids, pairs, results, level) {
+  done <- which(vapply(results, function(g) is.null(g$unavailable), logical(1)))
+  if (length(done) < 2L) return(list(unavailable = "comparing lines needs 2 or more series with a fit"))
+  d <- do.call(rbind, lapply(done, function(i) data.frame(x = pairs[[ids[i]]]$x, y = pairs[[ids[i]]]$y, g = factor(ids[i], levels = ids[done]))))
+  k <- length(done); N <- nrow(d)
+  if (N - 2L * k < 1L) return(list(unavailable = sprintf("%d points in %d series leave no degree of freedom for the test of the slopes (at least %d are needed)", N, k, 2L * k + 1L)))
+  sep <- stats::lm(y ~ x * g, d); par <- stats::lm(y ~ x + g, d); one <- stats::lm(y ~ x, d)
+  if (anyNA(stats::coef(sep))) return(list(unavailable = "a series has no spread in X, or the series cannot be told apart, so the lines cannot be compared"))
+  ftest <- function(small, big) {
+    a <- stats::anova(small, big)
+    f <- a$F[2L]
+    if (!is.finite(f)) return(list(unavailable = "the larger model fits exactly, so the F test has no denominator"))
+    list(statistic = num(f), df1 = as.integer(a$Df[2L]), df2 = as.integer(a$Res.Df[2L]), p = num(a$`Pr(>F)`[2L]))
+  }
+  sp <- summary(par)$coefficients
+  tc <- stats::qt(1 - (1 - level) / 2, par$df.residual)
+  row <- function(nm) list(estimate = num(sp[nm, 1L]), se = num(sp[nm, 2L]), statistic = num(sp[nm, 3L]), p = num(sp[nm, 4L]), interval = interval(sp[nm, 1L] + c(-1, 1) * tc * sp[nm, 2L]))
+  gaps <- lapply(seq_len(k)[-1L], function(j) c(list(series = ids[done][j]), row(paste0("g", levels(d$g)[j]))))
+  slopes <- ftest(par, sep); heights <- ftest(one, par); coincident <- ftest(one, sep)
+  list(series = as.list(ids[done]), reference = ids[done][1L], n = N, groups = k, slopes = slopes, heights = heights, coincident = coincident,
+       commonSlope = c(row("x"), list(df = as.integer(par$df.residual))), gaps = gaps,
+       output = paste(c("Equal slopes (parallel lines against separate lines):", utils::capture.output(print(stats::anova(par, sep))), "", "Equal heights given a common slope (one line against parallel lines):", utils::capture.output(print(stats::anova(one, par))),
+                        "", "Coincident lines (one line against separate lines):", utils::capture.output(print(stats::anova(one, sep))), "", "Parallel lines, y ~ x + series:", utils::capture.output(print(summary(par)$coefficients))), collapse = "\n"))
+}
+
 run_lm <- function(r, started) {
   results <- lapply(r$ids, function(id) {
     p <- r$pairs[[id]]
@@ -2811,12 +3687,12 @@ run_lm <- function(r, started) {
       if (is.null(g$robust$unavailable)) g$output <- paste(g$output, sprintf("Robust fit (MASS::rlm, psi %s):\n%s", r$robust, g$robust$output), sep = "\n\n")
     }
     if (isTRUE(r$segmented) && is.null(g$unavailable)) {
-      g$segmented <- if (!is.null(r$weighting)) list(unavailable = "a weighted fit is not offered with a segmented regression") else lm_segmented(p$x, p$y, r$level)
+      g$segmented <- if (!is.null(r$weighting)) list(unavailable = "a weighted fit is not offered with a segmented regression") else if (!is.null(r$segmented_at) || isTRUE(r$segmented_jump)) lm_segmented_variant(p$x, p$y, r$level, r$segmented_at, isTRUE(r$segmented_jump)) else lm_segmented(p$x, p$y, r$level)
       if (is.null(g$segmented$unavailable)) g$output <- paste(g$output, g$segmented$output, sep = "\n\n")
     }
     if (isTRUE(r$smooth) && is.null(g$unavailable)) {
-      g$smooth <- if (!is.null(r$weighting)) list(unavailable = "a weighted fit is not offered with a smooth trend") else lm_smooth(p$x, p$y, r$level)
-      if (is.null(g$smooth$unavailable)) g$output <- paste(g$output, sprintf("Smooth trend (mgcv::gam, y ~ s(x, k = %d), REML):\n%s", g$smooth$k, g$smooth$output), sep = "\n\n")
+      g$smooth <- if (!is.null(r$weighting)) list(unavailable = "a weighted fit is not offered with a smooth trend") else lm_smooth(p$x, p$y, r$level, r$smooth_method, r$smooth_k, r$smooth_span)
+      if (is.null(g$smooth$unavailable)) g$output <- paste(g$output, if (identical(g$smooth$method, "loess")) sprintf("Smooth trend (stats::loess, local quadratic, span %s):\n%s", format(g$smooth$span), g$smooth$output) else sprintf("Smooth trend (mgcv::gam, y ~ s(x, k = %d), REML):\n%s", g$smooth$k, g$smooth$output), sep = "\n\n")
     }
     if (!is.null(r$quantiles) && is.null(g$unavailable)) {
       why <- if (r$degree > 1L) "a polynomial is not offered with a quantile regression" else if (r$power != 1) "the line is fitted to a power of Y" else if (!is.null(r$weighting)) "a weighted fit is not offered with a quantile regression" else NULL
@@ -2826,10 +3702,13 @@ run_lm <- function(r, started) {
     g
   })
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
-  reply(status_of(done), "lm",
+  lc <- if (isTRUE(r$compare_lines)) { why <- if (r$origin) "a line through the origin" else if (r$degree > 1L) "a polynomial" else if (r$power != 1) "a power of Y" else if (!is.null(r$weighting)) "weights" else NULL; if (is.null(why)) lm_compare_lines(r$ids, r$pairs, results, r$level) else list(unavailable = sprintf("comparing lines is offered for a straight line with an intercept, Y as it is and no weights, not for %s", why)) } else NULL
+  out <- reply(status_of(done), "lm",
         c(list(level = r$level), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree), if (r$power != 1) list(power = r$power), if (!is.null(r$weighting)) list(weighting = r$weighting),
-          if (!is.null(r$compare)) list(compareWith = list(origin = r$compare$origin, degree = r$compare$degree)), if (!is.null(r$unknowns)) list(unknowns = as.list(r$unknowns)), if (!is.null(r$robust)) list(robust = r$robust), if (!is.null(r$quantiles)) list(quantiles = as.list(r$quantiles)), if (isTRUE(r$smooth)) list(smooth = TRUE), if (isTRUE(r$segmented)) list(segmented = TRUE)),
+          if (!is.null(r$compare)) list(compareWith = list(origin = r$compare$origin, degree = r$compare$degree)), if (!is.null(r$unknowns)) list(unknowns = as.list(r$unknowns)), if (!is.null(r$robust)) list(robust = r$robust), if (!is.null(r$quantiles)) list(quantiles = as.list(r$quantiles)), if (isTRUE(r$smooth)) c(list(smooth = TRUE), if (r$smooth_method != "gam") list(smoothMethod = r$smooth_method), if (r$smooth_k != SMOOTH_K) list(smoothK = r$smooth_k), if (r$smooth_method == "loess") list(smoothSpan = r$smooth_span)), if (isTRUE(r$segmented)) c(list(segmented = TRUE), if (!is.null(r$segmented_at)) list(segmentedAt = r$segmented_at), if (isTRUE(r$segmented_jump)) list(segmentedJump = TRUE)), if (isTRUE(r$compare_lines)) list(compareLines = TRUE)),
         results, started)
+  if (!is.null(lc)) out$lineComparison <- lc
+  out
 }
 
 # ---- Nonlinear regression (stats::nls) of each Y series of an XY table on its X: dose-response curves (four parameters, or three with the Hill slope fixed at 1 or -1), the hyperbola (one-site binding,
@@ -2840,10 +3719,12 @@ run_lm <- function(r, started) {
 NL_PARAMS <- list(
   dr4 = c("bottom", "top", "ec50", "hill"), dr3 = c("bottom", "top", "ec50"),
   hyperbola = c("bmax", "kd"), expDecay = c("y0", "plateau", "k"), expGrowth = c("y0", "k"),
-  logistic = c("asym", "xmid", "scal"), gompertz = c("asym", "k", "xi"), gaussian = c("amp", "mu", "sdev"), substrate = c("vmax", "km", "ki"), weibull = c("asym", "drop", "lrc", "pwr")
+  logistic = c("asym", "xmid", "scal"), gompertz = c("asym", "k", "xi"), gaussian = c("amp", "mu", "sdev"), substrate = c("vmax", "km", "ki"), weibull = c("asym", "drop", "lrc", "pwr"),
+  twoPhase = c("plateau", "afast", "aslow", "kslow", "dk"), twoSite = c("bmax1", "kd1", "bmax2", "dkd")
 )
 NL_NAMES <- c(bottom = "Bottom", top = "Top", ec50 = "EC50", logec50 = "LogEC50", hill = "HillSlope", bmax = "Bmax (Vmax)", kd = "Kd (Km)", y0 = "Y0", plateau = "Plateau", k = "K",
-             asym = "Asymptote", xmid = "Xmid", scal = "Scale", xi = "Xi (inflection X)", amp = "Amplitude", mu = "Mean", sdev = "SD", vmax = "Vmax", km = "Km", ki = "Ki (inhibition)", drop = "Drop", lrc = "Lrc (log rate)", pwr = "Pwr")
+             asym = "Asymptote", xmid = "Xmid", scal = "Scale", xi = "Xi (inflection X)", amp = "Amplitude", mu = "Mean", sdev = "SD", vmax = "Vmax", km = "Km", ki = "Ki (inhibition)", drop = "Drop", lrc = "Lrc (log rate)", pwr = "Pwr",
+             afast = "Span fast", aslow = "Span slow", kslow = "K slow", dk = "K fast - K slow", bmax1 = "Bmax1 (high affinity)", kd1 = "Kd1 (high affinity)", bmax2 = "Bmax2", dkd = "Kd2 - Kd1")
 
 nl_params <- function(model, xscale) {
   p <- NL_PARAMS[[model]]
@@ -2863,7 +3744,9 @@ nl_rhs <- function(model, xscale, fixed_hill = NULL) {
     gompertz = "asym * exp(-exp(-k * (x - xi)))",
     gaussian = "amp * exp(-(x - mu)^2 / (2 * sdev^2))",
     substrate = "vmax * x / (km + x * (1 + x / ki))",
-    weibull = "asym - drop * exp(-exp(lrc) * x^pwr)")
+    weibull = "asym - drop * exp(-exp(lrc) * x^pwr)",
+    twoPhase = "plateau + afast * exp(-(kslow + dk) * x) + aslow * exp(-kslow * x)",
+    twoSite = "bmax1 * x / (kd1 + x) + bmax2 * x / (kd1 + dkd + x)")
 }
 
 nl_start <- function(model, xscale, x, y) {
@@ -2911,6 +3794,14 @@ nl_start <- function(model, xscale, x, y) {
       cf <- if (sum(ok) >= 2L) tryCatch(stats::coef(stats::lm(log(-log((a - y[ok]) / dr)) ~ log(x[ok]))), error = function(e) NULL) else NULL
       if (is.null(cf) || !all(is.finite(cf)) || cf[[2]] <= 0) cf <- c(-log(max(stats::median(x[x > 0]), 1e-8)), 1)
       list(asym = a, drop = dr, lrc = cf[[1]], pwr = cf[[2]])
+    },
+    twoPhase = {
+      pl <- y[which.max(x)]; tot <- y[which.min(x)] - pl; ks <- 1 / max(diff(range(x)), 1e-8)
+      list(plateau = pl, afast = 0.6 * tot, aslow = 0.4 * tot, kslow = ks, dk = 9 * ks)
+    },
+    twoSite = {
+      mx <- stats::median(x[x > 0]); if (!is.finite(mx)) mx <- 1
+      list(bmax1 = 0.6 * hi, kd1 = mx / 4, bmax2 = 0.6 * hi, dkd = 8 * mx)
     })
 }
 
@@ -2931,6 +3822,7 @@ nl_fit <- function(rhs, data, start, first = NULL, bounds = NULL) {
   variants <- c(if (!is.null(first)) list(first), list(start))
   if (!is.null(start$hill)) variants <- c(variants, list(modifyList(start, list(hill = start$hill * 3)), modifyList(start, list(hill = start$hill / 3)), modifyList(start, list(hill = -start$hill))))
   if (!is.null(start$k)) variants <- c(variants, list(modifyList(start, list(k = start$k / 5)), modifyList(start, list(k = start$k * 5))))
+  for (q in intersect(c("kslow", "dk", "kd1", "dkd"), names(start))) variants <- c(variants, list(modifyList(start, setNames(list(start[[q]] * 5), q)), modifyList(start, setNames(list(start[[q]] / 5), q))))
   for (q in intersect(c("scal", "sdev", "pwr"), names(start))) variants <- c(variants, list(modifyList(start, setNames(list(start[[q]] * 3), q)), modifyList(start, setNames(list(start[[q]] / 3), q))))
   if (!is.null(start$scal)) variants <- c(variants, list(modifyList(start, list(scal = -start$scal))))
   if (all(c("y0", "plateau", "k") %in% names(start)) && sum(data$y > 0) >= 2L) {
@@ -2948,9 +3840,11 @@ nl_fit <- function(rhs, data, start, first = NULL, bounds = NULL) {
       next
     }
     r <- catching(nls_w(formula, data, start = v, control = nl_control(data$y)))
-    if (!is.null(r$value)) return(list(fit = r$value, warnings = r$warnings))
-    last <- r$error
-    lower <- vapply(names(v), function(n) if (n %in% c("ec50", "kd", "km", "ki")) 1e-300 else -Inf, numeric(1))
+    # A fit with the phases (or sites) the other way round has dk or dkd below 0: it is refitted with that parameter above 0.
+    swapped <- !is.null(r$value) && any(stats::coef(r$value)[intersect(c("dk", "dkd"), names(stats::coef(r$value)))] < 0)
+    if (!is.null(r$value) && !swapped) return(list(fit = r$value, warnings = r$warnings))
+    last <- if (swapped) "the fit has its phases the other way round" else r$error
+    lower <- vapply(names(v), function(n) if (n %in% c("ec50", "kd", "km", "ki", "kslow", "kd1", "dk", "dkd")) 1e-300 else -Inf, numeric(1))
     r <- catching(nls_w(formula, data, start = v, algorithm = "port", lower = lower, control = nl_control(data$y)))
     if (!is.null(r$value)) return(list(fit = r$value, warnings = c(r$warnings, "the port algorithm with bounds was needed")))
     last <- r$error
@@ -3038,7 +3932,7 @@ nl_series <- function(id, x, y, level, model, xscale, ecx, first = NULL, constra
   dropped <- 0L
   position <- seq_along(x) - 1L
   if (model %in% c("dr4", "dr3") && xscale == "conc") { keep <- x > 0; dropped <- sum(!keep); x <- x[keep]; y <- y[keep]; position <- position[keep] }
-  if (model %in% c("hyperbola", "substrate", "weibull")) { keep <- x >= 0; dropped <- dropped + sum(!keep); x <- x[keep]; y <- y[keep]; position <- position[keep] }
+  if (model %in% c("hyperbola", "substrate", "weibull", "twoSite")) { keep <- x >= 0; dropped <- dropped + sum(!keep); x <- x[keep]; y <- y[keep]; position <- position[keep] }
   base$n <- length(x); base$dropped <- dropped
   params <- nl_params(model, xscale)
   cs <- nl_constraints(constraints, params)
@@ -3052,8 +3946,8 @@ nl_series <- function(id, x, y, level, model, xscale, ecx, first = NULL, constra
   fixed_hill <- if (model == "dr3") (if (isTRUE(up)) 1 else -1) else NULL
   rhs <- nl_fix_rhs(nl_rhs(model, xscale, fixed_hill), cs$fixed)
   data <- data.frame(x = x, y = y)
-  wt <- weights_of(weighting, x, y)
-  if (!is.null(wt$error)) return(fail(wt$error, "nonpositive_weight"))
+  wt <- weights_of(weighting, x, y, function(w) { d <- data; if (!is.null(w)) d$w <- w; ft0 <- nl_fit(rhs, d, start, first, cs$bounds); if (is.null(ft0$fit)) NULL else as.numeric(stats::fitted(ft0$fit)) })
+  if (!is.null(wt$error)) return(fail(wt$error, wt$code %||% "nonpositive_weight"))
   if (!is.null(wt)) data$w <- wt$w
   ft <- nl_fit(rhs, data, start, first, cs$bounds)
   if (is.null(ft$fit)) return(c(base, list(unavailable = paste0("the fit did not converge (", ft$error, ")"), unavailableCode = "no_convergence")))
@@ -3105,6 +3999,16 @@ nl_series <- function(id, x, y, level, model, xscale, ecx, first = NULL, constra
     if (est[[i]] > 0 && lo > 0) add(nm, list(value = log(2) / est[[i]], lo = log(2) / hi, hi = log(2) / lo), "ln 2 divided by K and by the ends of its interval")
     else if (est[[i]] > 0) add(nm, list(value = log(2) / est[[i]], lo = NA_real_, hi = NA_real_), "the interval of K includes 0: no limit")
   }
+  if (model == "twoPhase" && any(c("kslow", "dk", "afast", "aslow") %in% names(est))) {
+    add("K fast (K slow + dK)", nl_delta(function(p) { a <- pall(p); a[["kslow"]] + a[["dk"]] }, est, vc, df, level), "delta method")
+    add("Half-life fast (ln 2 / K fast)", nl_delta(function(p) { a <- pall(p); log(2) / (a[["kslow"]] + a[["dk"]]) }, est, vc, df, level), "delta method")
+    add("Half-life slow (ln 2 / K slow)", nl_delta(function(p) log(2) / pall(p)[["kslow"]], est, vc, df, level), "delta method")
+    add("Percent fast (100 fast / (fast + slow))", nl_delta(function(p) { a <- pall(p); 100 * a[["afast"]] / (a[["afast"]] + a[["aslow"]]) }, est, vc, df, level), "delta method")
+  }
+  if (model == "twoSite" && any(c("kd1", "dkd", "bmax1", "bmax2") %in% names(est))) {
+    add("Kd2 (Kd1 + dKd)", nl_delta(function(p) { a <- pall(p); a[["kd1"]] + a[["dkd"]] }, est, vc, df, level), "delta method")
+    add("Total Bmax (Bmax1 + Bmax2)", nl_delta(function(p) { a <- pall(p); a[["bmax1"]] + a[["bmax2"]] }, est, vc, df, level), "delta method")
+  }
   if (model == "gaussian" && "sdev" %in% names(est)) add("FWHM (2 sqrt(2 ln 2) |SD|)", nl_delta(function(p) 2 * sqrt(2 * log(2)) * abs(pall(p)[["sdev"]]), est, vc, df, level), "delta method")
   if (model == "substrate" && all(c("km", "ki") %in% names_all) && any(c("km", "ki") %in% names(est))) add("Optimum X (sqrt(Km Ki))", nl_delta(function(p) { a <- pall(p); sqrt(a[["km"]] * a[["ki"]]) }, est, vc, df, level), "delta method")
   # The curve.
@@ -3128,14 +4032,14 @@ nl_series <- function(id, x, y, level, model, xscale, ecx, first = NULL, constra
                  predLower = column(fit_v - tq * sqrt(se_fit^2 + pvar)), predUpper = column(fit_v + tq * sqrt(se_fit^2 + pvar)), from = num(min(x)), to = num(max(x))),
     warnings = warnings,
     diagnostics = checked$diagnostics,
-    output = paste(c(weighted_line(wt), if (length(cs$fixed) > 0L) paste("Fixed:", paste(sprintf("%s = %s", names(cs$fixed), format(unlist(cs$fixed), digits = 10)), collapse = ", ")),
+    output = paste(c(weighted_line(wt), power_line(wt, level), if (length(cs$fixed) > 0L) paste("Fixed:", paste(sprintf("%s = %s", names(cs$fixed), format(unlist(cs$fixed), digits = 10)), collapse = ", ")),
                      paste(utils::capture.output(print(s)), collapse = "\n"), checked$output), collapse = "\n\n"),
     .fit = list(x = x, y = y, ssr = ssr, df = df, est = est, rhs = rhs, start = as.list(est), hill = fixed_hill, position = position, free = cs$free, fixed = cs$fixed, bounds = cs$bounds, w = wt$w, weighting = weighting, vc = vc, sigma = sigma, wt = wt)
-  ), if (length(bounds) > 0L) list(bounds = bounds), if (isTRUE(profile)) list(profile = nl_profile(m, level, cs, xscale)))
+  ), if (length(bounds) > 0L) list(bounds = bounds), variance_part(wt, level), if (isTRUE(profile)) list(profile = nl_profile(m, level, cs, xscale)))
 }
 
 # The extra sum-of-squares F test: the series fitted with a parameter shared (the others separate) against each on its own; and with every parameter shared.
-nl_compare <- function(done, model, xscale) {
+nl_compare <- function(done, model, xscale, level = 0.95) {
   k <- length(done)
   params <- done[[1]]$.fit$free   # the parameters not fixed by the user (contract 42)
   fixed <- done[[1]]$.fit$fixed
@@ -3162,7 +4066,20 @@ nl_compare <- function(done, model, xscale) {
     r <- catching(if (is.null(bnd)) nls_w(stats::as.formula(paste("y ~", text)), d, start = start, control = nl_control(d$y, warn_only = FALSE))
                   else nls_w(stats::as.formula(paste("y ~", text)), d, start = start, algorithm = "port", lower = spread(bnd$lower), upper = spread(bnd$upper), control = nl_control(d$y, warn_only = FALSE)))
     if (is.null(r$value)) return(list(error = r$error))
-    list(ss = sum(as.numeric(r$value$m$resid())^2), df = nrow(d) - sum(lengths(start)))
+    list(ss = sum(as.numeric(r$value$m$resid())^2), df = nrow(d) - sum(lengths(start)), fit = r$value, share = share)
+  }
+  # The fit with its parameters (contract 69): the shared ones once, the others for each series (the order of nls: the parameters in turn, a separate one for each series).
+  shared_result <- function(r) {
+    s <- catching(stats::coef(summary(r$fit)))
+    if (is.null(s$value)) return(NULL)
+    tab <- s$value
+    keys <- unlist(lapply(params, function(p) if (p %in% r$share) p else rep(p, k)))
+    ids <- unlist(lapply(params, function(p) if (p %in% r$share) NA_character_ else vapply(done, function(g) as.character(g$id), character(1))))
+    if (nrow(tab) != length(keys)) return(NULL)
+    tq <- stats::qt(1 - (1 - level) / 2, r$df)
+    list(df = as.integer(r$df), sumSq = num(r$ss), sigma = num(sqrt(r$ss / r$df)),
+         parameters = lapply(seq_along(keys), function(i) c(list(key = keys[i], name = unname(NL_NAMES[keys[i]])), if (!is.na(ids[i])) list(series = ids[i]),
+           list(estimate = num(tab[i, 1]), se = num(tab[i, 2]), statistic = num(tab[i, 3]), p = num(tab[i, 4]), interval = interval(c(tab[i, 1] - tq * tab[i, 2], tab[i, 1] + tq * tab[i, 2]))))))
   }
   test <- function(share, label) {
     r <- shared_fit(share)
@@ -3170,7 +4087,8 @@ nl_compare <- function(done, model, xscale) {
     ddf <- r$df - df_sep
     if (!(ddf > 0) || !(df_sep > 0)) return(list(parameter = label, unavailable = "no degrees of freedom to test with"))
     f <- ((r$ss - ss_sep) / ddf) / (ss_sep / df_sep)
-    list(parameter = label, sumSqShared = num(r$ss), sumSqSeparate = num(ss_sep), df1 = ddf, df2 = df_sep, statistic = num(f), p = num(stats::pf(f, ddf, df_sep, lower.tail = FALSE)))
+    c(list(parameter = label, sumSqShared = num(r$ss), sumSqSeparate = num(ss_sep), df1 = ddf, df2 = df_sep, statistic = num(f), p = num(stats::pf(f, ddf, df_sep, lower.tail = FALSE))),
+      if (!is.null(shared_result(r))) list(shared = shared_result(r)))
   }
   rows <- lapply(params, function(p) test(p, unname(NL_NAMES[p])))
   rows[[length(rows) + 1L]] <- test(params, "All parameters (one curve for all the series)")
@@ -3180,7 +4098,7 @@ nl_compare <- function(done, model, xscale) {
 # The curves in words, for the comparison of two of them.
 NL_LABELS <- c(dr4 = "the four-parameter dose-response curve", dr3 = "the three-parameter dose-response curve", hyperbola = "the hyperbola",
                expDecay = "the exponential decay", expGrowth = "the exponential growth",
-               logistic = "the logistic curve", gompertz = "the Gompertz curve", gaussian = "the Gaussian peak", substrate = "the substrate-inhibition curve", weibull = "the Weibull growth curve")
+               logistic = "the logistic curve", gompertz = "the Gompertz curve", gaussian = "the Gaussian peak", substrate = "the substrate-inhibition curve", weibull = "the Weibull growth curve", twoPhase = "the two-phase decay", twoSite = "the two-site binding curve")
 
 # Whether curve a is a special case of curve b (contract 41): the three-parameter dose-response curve of the four (the Hill slope fixed); the hyperbola of a
 # dose-response curve on the concentration scale (Bottom 0 and the Hill slope 1; of the three-parameter curve only when its slope is fixed at 1, a rising curve);
@@ -3278,6 +4196,16 @@ run_nonlinear <- function(r, started) {
       g$predicted <- pr
       g$output <- paste(g$output, paste(predict_text(pr, r$level), collapse = "\n"), sep = "\n\n")
     }
+    if (!is.null(r$quantities) && is.null(g$unavailable)) {
+      qs <- nl_quantities(r$quantities, g$.fit, r$level)
+      g$quantities <- qs
+      g$output <- paste(g$output, paste(c("Own quantities (delta method):", quantities_text(qs, r$level)), collapse = "\n"), sep = "\n\n")
+    }
+    if (!is.null(r$bootstrap) && is.null(g$unavailable)) {
+      bt <- nl_bootstrap(g$.fit, if (is.null(r$quantities)) list() else r$quantities, r$level, r$bootstrap)
+      g$bootstrap <- bt
+      g$output <- paste(g$output, paste(boot_text(bt, r$level), collapse = "\n"), sep = "\n\n")
+    }
     if (!is.null(r$area) && is.null(g$unavailable)) {
       a <- nl_area(g$.fit, r$area$from, r$area$to, r$level, r$xscale)
       g$area <- a
@@ -3286,15 +4214,187 @@ run_nonlinear <- function(r, started) {
     g
   })
   done <- Filter(function(g) is.null(g$unavailable), results)
-  comparison <- if (length(done) >= 2L) nl_compare(done, r$model, r$xscale) else NULL
+  comparison <- if (length(done) >= 2L) nl_compare(done, r$model, r$xscale, r$level) else NULL
   potency <- if (!is.null(r$potency)) nl_potency(results, r$potency$reference, r$model, r$xscale, r$level) else NULL
   results <- lapply(results, function(g) { g$.fit <- NULL; g })
   out <- reply(if (length(done) == length(results)) "ok" else if (length(done) > 0L) "partial" else "failed", "nonlinear",
-        c(list(level = r$level, model = r$model, xScale = r$xscale, ecx = if (is.null(r$ecx)) NULL else r$ecx), if (!is.null(r$compare)) list(compareWith = list(model = r$compare$model)), if (length(r$constraints) > 0L) list(constraints = r$constraints), if (isTRUE(r$profile)) list(profile = TRUE), if (!is.null(r$weighting)) list(weighting = r$weighting), if (!is.null(r$unknowns)) list(unknowns = as.list(r$unknowns)), if (!is.null(r$potency)) list(potency = list(reference = r$potency$reference)), if (!is.null(r$area)) list(area = list(from = r$area$from, to = r$area$to)), if (!is.null(r$predict)) list(predict = as.list(r$predict))),
+        c(list(level = r$level, model = r$model, xScale = r$xscale, ecx = if (is.null(r$ecx)) NULL else r$ecx), if (!is.null(r$compare)) list(compareWith = list(model = r$compare$model)), if (length(r$constraints) > 0L) list(constraints = r$constraints), if (isTRUE(r$profile)) list(profile = TRUE), if (!is.null(r$weighting)) list(weighting = r$weighting), if (!is.null(r$unknowns)) list(unknowns = as.list(r$unknowns)), if (!is.null(r$potency)) list(potency = list(reference = r$potency$reference)), if (!is.null(r$area)) list(area = list(from = r$area$from, to = r$area$to)), if (!is.null(r$quantities)) list(quantities = lapply(r$quantities, function(q) list(name = q$name, formula = q$formula))), if (!is.null(r$bootstrap)) list(bootstrap = r$bootstrap), if (!is.null(r$predict)) list(predict = as.list(r$predict))),
         results, started)
   if (!is.null(potency)) out$potency <- potency
   if (!is.null(comparison)) out$comparison <- comparison
   out
+}
+
+# ---- Nonlinear mixed-effects model (contract 93, plan item 7.10): the procedure nonlinear_mixed, input.design "xy" (each series is one subject: one experiment, animal or curve) and options.model, options.xScale (as
+# nonlinear), options.random (the keys of the parameters that vary between the subjects, each once, 1 or more) and options.level. The same curve for every subject, y = f(x, beta + b[subject]) + e: nlme::nlme by maximum
+# likelihood, the parameters in `random` with a normal random effect for each subject (independent: pdDiag), the others the same for every subject; the start is the nls fit to all the points together. At least 3
+# subjects. One result `nlmixed`: n, subjects, dropped (points an X the curve cannot take), `fixed` [{name, key, estimate, se, df, statistic, p, interval (t)}], `random` [{name, key, sd, interval}] (the SD of each random
+# effect, an approximate interval from nlme::intervals or an unavailable reason), `sigma` (the SD of the residual), `logLik`, `aic`, `bic`, `pooled` {logLik, aic, test {statistic, df, p}}: the nls fit to all the points with
+# no subject effect and the likelihood-ratio test that the random effects are needed (chi-squared on the number of random effects; conservative: the SDs are 0 on the boundary under the null), `subjects` [{id, n, estimates
+# {key: value}}] (each subject's own parameters: the fixed effects plus its predicted random effects), the `output` and `warnings`. Refused: too_few_subjects, too_few_points, constant_x, bad_random, no_start, error.
+run_nonlinear_mixed <- function(r, started) {
+  params <- nl_params(r$model, r$xscale)
+  ids <- r$ids
+  d <- do.call(rbind, lapply(ids, function(id) data.frame(subject = id, x = r$pairs[[id]]$x, y = r$pairs[[id]]$y)))
+  dropped <- 0L
+  if (r$model %in% c("dr4", "dr3") && r$xscale == "conc") { keep <- d$x > 0; dropped <- sum(!keep); d <- d[keep, , drop = FALSE] }
+  if (r$model %in% c("hyperbola", "substrate", "weibull", "twoSite")) { keep <- d$x >= 0; dropped <- dropped + sum(!keep); d <- d[keep, , drop = FALSE] }
+  d$subject <- factor(d$subject, levels = unique(d$subject))
+  subjects <- nlevels(d$subject)
+  base <- list(id = "nlmixed", n = nrow(d), subjects = subjects, dropped = dropped)
+  rand <- r$random
+  result <- (function() {
+    fail <- function(why, code, ...) c(base, list(unavailable = why, unavailableCode = code), list(...))
+    if (!requireNamespace("nlme", quietly = TRUE)) return(fail("the R package nlme is not installed on the server", "error"))
+    if (subjects < 3L) return(fail(sprintf("the model needs at least 3 series (subjects) with points; there %s %d", if (subjects == 1L) "is" else "are", subjects), "too_few_subjects"))
+    p <- length(params)
+    if (nrow(d) <= p + length(rand) + 1L) return(fail(sprintf("%d points cannot fit %d parameters and %d random effects with a degree of freedom left", nrow(d), p, length(rand)), "too_few_points"))
+    if (all(d$x == d$x[1])) return(fail("every x value is the same", "constant_x"))
+    if (all(d$y == d$y[1])) return(fail("every y value is the same", "constant_y"))
+    start <- nl_start(r$model, r$xscale, d$x, d$y)
+    if (is.null(start)) return(fail("an exponential growth curve needs at least 2 values of y above 0 to start from", "no_start"))
+    up <- suppressWarnings(stats::cor(if (r$xscale == "log10") d$x else log(pmax(d$x, 1e-300)), d$y)) >= 0
+    fixed_hill <- if (r$model == "dr3") (if (isTRUE(up)) 1 else -1) else NULL
+    rhs <- nl_rhs(r$model, r$xscale, fixed_hill)
+    pooled <- nl_fit(rhs, data.frame(x = d$x, y = d$y), start)
+    if (is.null(pooled$fit)) return(fail(paste0("the curve could not be fitted to all the points together, to start from (", pooled$error, ")"), "no_start"))
+    est0 <- stats::coef(pooled$fit)
+    fixedf <- lapply(params, function(q) stats::as.formula(paste(q, "~ 1")))
+    ranf <- nlme::pdDiag(stats::as.formula(paste(paste(rand, collapse = " + "), "~ 1")))
+    fit <- catching(nlme::nlme(stats::as.formula(paste("y ~", rhs)), data = d, fixed = fixedf, random = ranf, groups = ~ subject, start = est0[params], method = "ML",
+                               control = nlme::nlmeControl(maxIter = 200, pnlsMaxIter = 50, msMaxIter = 200, returnObject = FALSE)))
+    if (is.null(fit$value)) return(fail(paste0("the mixed model did not converge (", fit$error, ")"), "error", warnings = fit$warnings))
+    m <- fit$value
+    m$call$model <- stats::as.formula(paste("y ~", rhs)); m$call$fixed <- fixedf; m$call$random <- ranf
+    tt <- summary(m)$tTable
+    tq <- stats::qt(1 - (1 - r$level) / 2, tt[, "DF"])
+    fixed <- lapply(seq_along(params), function(i) list(name = unname(NL_NAMES[params[i]]), key = params[i], estimate = num(tt[i, "Value"]), se = num(tt[i, "Std.Error"]), df = num(tt[i, "DF"]),
+                    statistic = num(tt[i, "t-value"]), p = num(tt[i, "p-value"]), interval = interval(tt[i, "Value"] + c(-1, 1) * tq[i] * tt[i, "Std.Error"])))
+    sd_re <- as.numeric(m$sigma) * exp(as.numeric(stats::coef(m$modelStruct$reStruct[[1]], unconstrained = TRUE)))
+    iv <- catching(nlme::intervals(m, level = r$level))
+    random <- lapply(seq_along(rand), function(i) {
+      ci <- if (is.null(iv$value)) NULL else tryCatch(unname(as.matrix(iv$value$reStruct$subject)[i, c("lower", "upper")]), error = function(e) NULL)
+      list(name = unname(NL_NAMES[rand[i]]), key = rand[i], sd = num(sd_re[i]), interval = interval(ci, "the interval of nlme could not be computed"))
+    })
+    ll <- as.numeric(stats::logLik(m)); ll0 <- as.numeric(stats::logLik(pooled$fit))
+    chi <- max(0, 2 * (ll - ll0))
+    co <- stats::coef(m)
+    subj <- lapply(levels(d$subject), function(id) list(id = id, n = sum(d$subject == id), estimates = stats::setNames(lapply(params, function(q) num(co[id, q])), params)))
+    sm <- paste(utils::capture.output(print(summary(m))), collapse = "\n")
+    c(base, list(
+      fixed = fixed, random = random, sigma = num(m$sigma), logLik = num(ll), aic = num(stats::AIC(m)), bic = num(stats::BIC(m)),
+      pooled = list(logLik = num(ll0), aic = num(stats::AIC(pooled$fit)), test = list(statistic = num(chi), df = as.integer(length(rand)), p = num(stats::pchisq(chi, length(rand), lower.tail = FALSE)))),
+      subjectEstimates = subj,
+      warnings = unique(c(fit$warnings, pooled$warnings, iv$warnings)),
+      output = paste(c(paste("# model: y ~", rhs, "; random:", paste(rand, collapse = ", ")), sm,
+                       paste(c("Parameters of each subject (fixed effects plus its random effects):", utils::capture.output(print(co, digits = 6))), collapse = "\n"),
+                       sprintf("Likelihood-ratio test of the random effects against the fit with none (nls on all the points): chi-squared = %s on %d df, P = %s (conservative)", format(chi, digits = 6), length(rand), format(stats::pchisq(chi, length(rand), lower.tail = FALSE), digits = 4))), collapse = "\n\n")))
+  })()
+  reply(if (is.null(result$unavailable)) "ok" else "failed", "nonlinear_mixed", list(level = r$level, model = r$model, xScale = r$xscale, random = as.list(rand)), list(result), started)
+}
+
+# ---- Contract 94: growth curves with random slopes (plan item 7.6). procedure growth, input.design "growth": groups [{id, subjects: [{x: time, y: value}]}] (every subject a series of its own, the visits may differ
+# between subjects and some may be missing), options.random "slope" (a random intercept and slope for each subject, correlated: lme4::lmer(y ~ time * group + (time | subject)), REML) or "intercept" (a random intercept only),
+# options.level. With one group the model is y ~ time + random. Time enters as given (the intercept is the value at time 0). Kenward and Roger's covariance and degrees of freedom (pbkrtest::vcovAdj, get_Lb_ddf) give the
+# t intervals and tests of the linear combinations; the first group is the reference. One result `growth`: n, subjects, `groups` [{id, subjects, n}], `slopes` [{id, estimate, se, df, statistic, p, interval}] (the rate of
+# change of each group: the time coefficient plus its interaction), `intercepts` (the value at time 0, the same fields), `differences` [{a, b, estimate (second minus first), se, df, statistic, p (Holm over the pairs when there are
+# 3 or more groups), interval}] (of the slopes), `test` (the Kenward-Roger F test of the time x group interaction against y ~ time + group + random: statistic, df [num, den], p; absent with one group), `random` {sdIntercept, sdSlope,
+# correlation, sdResidual, singular, reml, slopeTest {statistic, df, p} (the likelihood-ratio test of the random slope against a random intercept only, ML, conservative; absent for the intercept model)}, `subjectSlopes` [{group, id, n,
+# intercept, slope}] (the subject's own line: the group's coefficients plus the subject's predicted deviations), `warnings`, `output`. Refused (unavailable, unavailableCode): too_few_subjects (fewer than 2 subjects with
+# 2 points in a group, or 3 in all), too_few_points (the model needs more points than random effects), constant_time (every time alike), constant_y, error.
+growth_result <- function(r) {
+  gids <- r$ids
+  k <- length(gids)
+  rows <- list(); sub_n <- list()
+  for (g in gids) for (j in seq_along(r$groups[[g]])) {
+    s <- r$groups[[g]][[j]]
+    if (length(s$x) == 0L) next
+    id <- paste(g, j, sep = "/")
+    rows[[length(rows) + 1L]] <- data.frame(y = s$y, time = s$x, group = g, subject = id, stringsAsFactors = FALSE)
+  }
+  base <- list(id = "growth")
+  if (length(rows) == 0L) return(c(base, list(n = 0L, subjects = 0L, groups = list(), unavailable = "no subject has a pair of time and value", unavailableCode = "too_few_subjects")))
+  d <- do.call(rbind, rows)
+  d$group <- factor(d$group, levels = gids); d$subject <- factor(d$subject, levels = unique(d$subject))
+  per <- table(d$subject)
+  groups <- lapply(gids, function(g) list(id = g, subjects = length(unique(d$subject[d$group == g])), n = sum(d$group == g)))
+  base <- c(base, list(n = nrow(d), subjects = nlevels(d$subject), groups = groups))
+  fail <- function(why, code, ...) c(base, list(unavailable = why, unavailableCode = code), list(...))
+  if (!has_mixed) return(fail("the R packages lme4 and pbkrtest are not installed on the server", "error"))
+  slope <- identical(r$random, "slope")
+  few <- vapply(groups, function(x) x$subjects < 2L, logical(1))
+  if (any(few) || nlevels(d$subject) < 3L) return(fail(if (nlevels(d$subject) < 3L) "the model needs at least 3 subjects with points" else sprintf("a group needs at least 2 subjects with points; %s has fewer", paste(gids[few], collapse = ", ")), "too_few_subjects"))
+  if (all(d$time == d$time[1])) return(fail("every time is the same", "constant_time"))
+  if (all(d$y == d$y[1])) return(fail("every value is the same", "constant_y"))
+  nre <- if (slope) 2L * nlevels(d$subject) else nlevels(d$subject)
+  if (nrow(d) <= nre + k * 2L) return(fail(sprintf("%d values cannot fit %d fixed effects and %d random effects with a degree of freedom left", nrow(d), if (k > 1L) 2L * k else 2L, nre), "too_few_points"))
+  fixed <- if (k > 1L) y ~ time * group else y ~ time
+  form <- stats::update(fixed, if (slope) . ~ . + (time | subject) else . ~ . + (1 | subject))
+  fit <- catching(suppressMessages(lme4::lmer(form, data = d, REML = TRUE, control = lme4::lmerControl(check.conv.singular = "ignore", optimizer = "bobyqa", optCtrl = list(maxfun = 1e5)))))
+  if (is.null(fit$value)) return(fail(paste0("the mixed model failed (", fit$error, ")"), "error", warnings = fit$warnings))
+  m <- fit$value
+  warnings <- fit$warnings
+  vc <- as.data.frame(lme4::VarCorr(m))
+  sdc <- function(grp, v1 = NA, v2 = NA) { z <- vc[vc$grp == grp & (if (is.na(v1)) is.na(vc$var1) else vc$var1 %in% v1) & (if (is.na(v2)) is.na(vc$var2) else vc$var2 %in% v2), "sdcor"]; if (length(z)) z[[1]] else NA_real_ }
+  sd_int <- sdc("subject", "(Intercept)", NA); sd_sl <- if (slope) sdc("subject", "time", NA) else NA_real_; cor_is <- if (slope) sdc("subject", "(Intercept)", "time") else NA_real_
+  sd_e <- sdc("Residual")
+  singular <- lme4::isSingular(m)
+  random <- list(sdIntercept = num(sd_int), sdResidual = num(sd_e), singular = singular, reml = num(stats::deviance(m, REML = TRUE)))
+  if (slope) random <- c(random, list(sdSlope = num(sd_sl), correlation = num(cor_is, "the correlation is not defined when a variance is 0")))
+  if (slope) {
+    lr <- catching({
+      mf <- stats::update(m, REML = FALSE)
+      m0 <- suppressMessages(lme4::lmer(stats::update(fixed, . ~ . + (1 | subject)), data = d, REML = FALSE))
+      chi <- max(0, 2 * (as.numeric(stats::logLik(mf)) - as.numeric(stats::logLik(m0))))
+      list(statistic = chi, p = stats::pchisq(chi, 2, lower.tail = FALSE))
+    })
+    warnings <- c(warnings, lr$warnings)
+    random$slopeTest <- if (is.null(lr$value)) list(unavailable = paste("a refit failed:", lr$error)) else list(statistic = num(lr$value$statistic), df = 2L, p = num(lr$value$p))
+  }
+  beta <- lme4::fixef(m)
+  V <- as.matrix(pbkrtest::vcovAdj(m))
+  mm <- function(t, g) stats::model.matrix(fixed[-2], data.frame(time = t, group = factor(g, levels = gids)))[1, ]
+  contrast <- function(L) {
+    est <- sum(L * beta); se <- sqrt(drop(L %*% V %*% L)); df <- pbkrtest::get_Lb_ddf(m, matrix(L, 1))
+    h <- stats::qt(1 - (1 - r$level) / 2, df) * se
+    list(estimate = est, se = se, df = df, t = est / se, p = 2 * stats::pt(-abs(est / se), df), interval = c(est - h, est + h))
+  }
+  row_of <- function(g, L) { cc <- contrast(L); list(id = g, estimate = num(cc$estimate), se = num(cc$se), df = num(cc$df), statistic = num(cc$t), p = num(cc$p), interval = interval(cc$interval)) }
+  slope_L <- function(g) mm(1, g) - mm(0, g)
+  slopes <- lapply(gids, function(g) row_of(g, slope_L(g)))
+  intercepts <- lapply(gids, function(g) row_of(g, mm(0, g)))
+  out <- c(base, list(slopes = slopes, intercepts = intercepts, random = random))
+  pairs <- NULL
+  if (k >= 2L) {
+    pairs <- pairs_holm(gids, function(a, b) {
+      cc <- contrast(slope_L(b) - slope_L(a))
+      list(statistic = num(cc$t), p = 2 * stats::pt(-abs(cc$t), cc$df), df = num(cc$df), estimate = num(cc$estimate), se = num(cc$se), interval = interval(cc$interval))
+    })
+    out$differences <- pairs$rows
+    red <- suppressMessages(lme4::lmer(stats::update(y ~ time + group, if (slope) . ~ . + (time | subject) else . ~ . + (1 | subject)), data = d, REML = TRUE, control = lme4::lmerControl(check.conv.singular = "ignore", optimizer = "bobyqa", optCtrl = list(maxfun = 1e5))))
+    kr <- catching(pbkrtest::KRmodcomp(m, red))
+    warnings <- c(warnings, kr$warnings)
+    if (!is.null(kr$value)) { ft <- kr$value$test["Ftest", ]; out$test <- list(name = "Time x group interaction (Kenward-Roger F test)", statistic = list(name = "F", value = num(ft$stat), df = list(num(ft$ndf), num(ft$ddf))), p = num(ft$p.value)) }
+    else warnings <- c(warnings, paste("the test of the slopes failed:", kr$error))
+  }
+  co <- stats::coef(m)$subject
+  subj <- lapply(levels(d$subject), function(s) {
+    g <- as.character(d$group[match(s, d$subject)])
+    int0 <- sum(mm(0, g) * beta); sl0 <- sum(slope_L(g) * beta)
+    list(group = g, id = sub("^.*/", "", s), n = as.integer(per[[s]]), intercept = num(int0 + (co[s, "(Intercept)"] - beta[["(Intercept)"]])), slope = num(sl0 + if (slope) (co[s, "time"] - beta[["time"]]) else 0))
+  })
+  if (singular) warnings <- c(warnings, "the variance between subjects was estimated as 0 or the correlation as exactly 1 or -1 (a singular fit): the random effects are too much for these data")
+  sm <- paste(utils::capture.output(print(summary(m), correlation = FALSE)), collapse = "\n")
+  out$subjectSlopes <- subj
+  out$warnings <- as.list(unique(c(warnings, pairs$warnings)))
+  out$output <- paste(c(paste("# model:", paste(deparse(form), collapse = " ")), sm, if (!is.null(out$test)) paste(utils::capture.output(print(kr$value)), collapse = "\n"),
+                        if (!is.null(pairs)) paste(c("Slope differences, Kenward-Roger t tests (Holm adjustment over the pairs):", utils::capture.output(print(pairs$printed, row.names = FALSE))), collapse = "\n")), collapse = "\n\n")
+  out
+}
+
+run_growth <- function(r, started) {
+  result <- growth_result(r)
+  reply(if (is.null(result$unavailable)) "ok" else "failed", "growth", list(level = r$level, random = r$random), list(result), started)
 }
 
 # ---- Firth's penalised logistic regression (contract 67, plan item 6.7), written by hand (no package): the likelihood with Jeffreys' penalty, l*(b) = l(b) + 0.5 log|X'WX| (W = diag(p (1 - p))), maximised by the modified score
@@ -3484,10 +4584,10 @@ run_logistic <- function(r, started) {
 # differ, when there are ties, and at most one group for each 5 rows); in each group the events observed, the events expected (the sum of the fitted probabilities), the mean fitted probability and the observed rate with its
 # exact Clopper-Pearson interval. The statistic is the sum over groups of (observed - expected)^2 / (n pbar (1 - pbar)), compared with chi-squared on groups - 2 df (Hosmer and Lemeshow 1980; it is the same as the sum over events
 # and non-events of (O - E)^2 / E). It needs at least 20 rows and 4 groups; an approximate test, whose result depends on the grouping.
-calibration_of <- function(y, p, level) {
+calibration_of <- function(y, p, level, target = 10L) {
   n <- length(y)
   if (n < 20L) return(list(unavailable = sprintf("the Hosmer-Lemeshow test needs at least 20 rows (there are %d)", n)))
-  g <- min(10L, n %/% 5L)
+  g <- min(as.integer(target), n %/% 5L)
   breaks <- unique(stats::quantile(p, probs = seq(0, 1, length.out = g + 1L), names = FALSE))
   if (length(breaks) < 5L) return(list(unavailable = "the fitted probabilities take too few different values to make at least 4 groups"))
   grp <- cut(p, breaks = breaks, include.lowest = TRUE)
@@ -3559,7 +4659,7 @@ run_multiple_logistic <- function(r, started) {
       mcFadden = num(1 - m$deviance / m$null.deviance),
       aic = num(m$aic), deviance = num(m$deviance), nullDeviance = num(m$null.deviance),
       eventsPerPredictor = num(min(n1, n - n1) / p),
-      calibration = calibration_of(d$v1, p_fit, r$level),
+      calibration = calibration_of(d$v1, p_fit, r$level, r$calibration_groups),
       warnings = unique(c(fit$warnings, if (!isTRUE(m$converged)) "the fit did not converge", if (!profiled) "the profile-likelihood intervals could not be made; the intervals are Wald intervals")),
       output = paste(c(paste("#", labels), paste(utils::capture.output(print(s)), collapse = "\n"),
                        paste(c(sprintf("%s confidence intervals (%s):", paste0(100 * r$level, "%"), if (profiled) "profile likelihood" else "Wald"), utils::capture.output(print(ci))), collapse = "\n"),
@@ -3569,7 +4669,7 @@ run_multiple_logistic <- function(r, started) {
     ))
   })()
   reply(if (is.null(result$unavailable)) "ok" else "failed", "multiple_logistic",
-        list(level = r$level, dependent = r$dependent, predictors = as.list(r$predictors)),
+        c(list(level = r$level, dependent = r$dependent, predictors = as.list(r$predictors)), if (r$calibration_groups != 10L) list(calibrationGroups = r$calibration_groups)),
         list(result), started)
 }
 
@@ -3667,6 +4767,83 @@ run_multiple_poisson <- function(r, started) {
         list(result), started)
 }
 
+# ---- Cox regression with several predictors (contract 91, plan item 8.2): the procedure multiple_cox, the request of multiple_lm (input.design "variables", options.level, options.dependent = the time, options.predictors) and
+# options.event, the ID of the variable that holds the event (1) or the censoring (0), neither the time nor a predictor. survival::coxph(Surv(time, event) ~ predictors), Efron ties. One result: `n`, `events`, `censored`,
+# `ties` "efron", `coefficients` (one for each predictor: `estimate` log hazard ratio, `se`, `statistic` z, `p`, `interval` of the log hazard ratio (Wald), `hazardRatio` {value, interval} = exp, `vif`, `lrTest` {statistic, df 1,
+# p}: the likelihood-ratio test of leaving it out (the model is refitted; with one predictor the test of the model)), `tests` (Likelihood ratio, Wald and Score of the model: {name, statistic, df, p}), `logLik`, `nullLogLik`,
+# `aic` (-2 logLik + 2 predictors), `concordance` {value, se}, `proportionalHazards` ({all {statistic, df, p}, byPredictor [{name, statistic, df, p}]} from cox.zph, or {unavailable}). Refused: bad_time (a negative time),
+# bad_event (not 0 or 1), no_events, too_few_events (events not above the predictors), collinear (`aliased`), error.
+run_multiple_cox <- function(r, started) {
+  used <- c(r$dependent, r$predictors, r$event)
+  d <- as.data.frame(stats::setNames(lapply(used, function(id) r$cells[[id]]), paste0("v", seq_along(used))))
+  complete <- stats::complete.cases(d)
+  d <- d[complete, , drop = FALSE]
+  n <- nrow(d); p <- length(r$predictors); ev <- d[[length(used)]]
+  base <- list(id = r$dependent, n = n, incomplete = sum(!complete))
+  result <- (function() {
+    if (any(d$v1 < 0)) return(c(base, list(unavailable = "every time must be 0 or more", unavailableCode = "bad_time")))
+    if (!all(ev %in% c(0, 1))) return(c(base, list(unavailable = "every value of the event variable must be 1 (the event) or 0 (censored)", unavailableCode = "bad_event")))
+    events <- sum(ev)
+    base <- c(base, list(events = events, censored = n - events))
+    if (events == 0) return(c(base, list(unavailable = "no subject had the event (every time is censored)", unavailableCode = "no_events")))
+    if (events <= p) return(c(base, list(unavailable = sprintf("%d event%s cannot fit %d predictor%s", events, if (events == 1) "" else "s", p, if (p == 1L) "" else "s"), unavailableCode = "too_few_events")))
+    vs <- paste0("v", seq_len(p) + 1L)
+    xs <- d[, seq_len(p) + 1L, drop = FALSE]
+    dat <- data.frame(time = d$v1, status = ev, xs)
+    rhs <- function(terms) stats::as.formula(paste("survival::Surv(time, status) ~", paste(terms, collapse = " + ")))
+    fit <- catching(survival::coxph(rhs(vs), data = dat, ties = "efron"))
+    if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
+    m <- fit$value
+    m$call$formula <- rhs(vs)
+    gone <- is.na(stats::coef(m))
+    if (any(gone)) return(c(base, list(unavailable = "a predictor is constant on the complete rows, or a combination of the other predictors, so it has no coefficient of its own", unavailableCode = "collinear", aliased = as.list(r$predictors[gone]))))
+    sm <- summary(m, conf.int = r$level)
+    co <- sm$coefficients; ci <- sm$conf.int
+    z <- stats::qnorm(1 - (1 - r$level) / 2)
+    vif <- vapply(seq_len(p), function(j) {
+      if (p == 1L) return(1)
+      1 / (1 - summary(stats::lm(xs[[j]] ~ ., data = xs[, -j, drop = FALSE]))$r.squared)
+    }, numeric(1))
+    ll <- m$loglik[2]; ll0 <- m$loglik[1]
+    lrj <- vapply(seq_len(p), function(j) {
+      if (p == 1L) return(2 * (ll - ll0))
+      f <- catching(survival::coxph(rhs(vs[-j]), data = dat, ties = "efron"))
+      if (is.null(f$value)) NA_real_ else 2 * (ll - f$value$loglik[2])
+    }, numeric(1))
+    names <- r$predictors
+    coefficients <- lapply(seq_len(p), function(j) list(
+      name = names[j], estimate = num(co[j, "coef"]), se = num(co[j, "se(coef)"]), statistic = num(co[j, "z"]), p = num(co[j, ncol(co)]),
+      interval = interval(co[j, "coef"] + c(-1, 1) * z * co[j, "se(coef)"]),
+      hazardRatio = list(value = num(ci[j, "exp(coef)"]), interval = interval(c(ci[j, 3], ci[j, 4]))),
+      vif = num(vif[j]), lrTest = list(statistic = num(lrj[j]), df = 1L, p = num(stats::pchisq(lrj[j], 1L, lower.tail = FALSE)))))
+    test <- function(name, v) list(name = name, statistic = num(unname(v["test"])), df = num(unname(v["df"])), p = num(unname(v["pvalue"])))
+    # summary() rounds its Wald statistic: b' V^-1 b is made here.
+    wald <- drop(stats::coef(m) %*% solve(stats::vcov(m), stats::coef(m)))
+    zph <- catching(survival::cox.zph(m))
+    ph <- if (is.null(zph$value)) list(unavailable = zph$error) else {
+      tb <- zph$value$table
+      allrow <- tb[nrow(tb), ]
+      list(all = list(statistic = num(unname(allrow[["chisq"]])), df = num(unname(allrow[["df"]])), p = num(unname(allrow[["p"]]))),
+           byPredictor = lapply(seq_len(p), function(j) list(name = names[j], statistic = num(unname(tb[j, "chisq"])), df = num(unname(tb[j, "df"])), p = num(unname(tb[j, "p"])))))
+    }
+    labels <- paste0(c(sprintf("v%d = %s", seq_along(used), used), "ties = efron"), collapse = "; ")
+    c(base, list(
+      ties = "efron", coefficients = coefficients,
+      tests = list(test("Likelihood ratio test", sm$logtest), list(name = "Wald test", statistic = num(wald), df = num(p), p = num(stats::pchisq(wald, p, lower.tail = FALSE))), test("Score (log-rank) test", sm$sctest)),
+      logLik = num(ll), nullLogLik = num(ll0), aic = num(-2 * ll + 2 * p),
+      concordance = list(value = num(unname(sm$concordance[1])), se = num(unname(sm$concordance[2]))),
+      proportionalHazards = ph,
+      warnings = unique(c(fit$warnings, zph$warnings)),
+      output = paste(c(paste("#", labels), paste(utils::capture.output(print(sm)), collapse = "\n"),
+                       if (!is.null(zph$value)) paste(c("Test of proportional hazards (cox.zph):", utils::capture.output(print(zph$value))), collapse = "\n"),
+                       paste(c("Variance inflation factors:", utils::capture.output(print(stats::setNames(vif, vs)))), collapse = "\n")), collapse = "\n\n")
+    ))
+  })()
+  reply(if (is.null(result$unavailable)) "ok" else "failed", "multiple_cox",
+        list(level = r$level, dependent = r$dependent, predictors = as.list(r$predictors), event = r$event),
+        list(result), started)
+}
+
 # ---- Dose-response of proportions (contract 66, plan item 6.6): stats::glm(cbind(r, n - r) ~ x, binomial(link)) of the responders r out of n at each dose x (one row for each dose group), with a logit, probit or complementary
 # log-log link. input.design "variables" (the same rows in each variable) with options.dose, options.responders and options.total (IDs); options.link; options.xAt, an extra response in percent whose dose is given besides 50%.
 # The coefficients with Wald z tests and profile-likelihood intervals (Wald when the profile fails), the odds ratio of one unit (logit link only), the likelihood-ratio test of the slope, the goodness of fit (residual deviance and Pearson
@@ -3690,16 +4867,17 @@ run_dose_proportion <- function(r, started) {
     if (!any(resp > 0 & resp < tot)) return(c(base, list(unavailable = "every group is all or none: the dose separates the responders completely, so the slope runs to infinity and cannot be estimated", unavailableCode = "separation")))
     lk <- stats::make.link(r$link)
     dat <- data.frame(x = x, r = resp, f = tot - resp)
-    fit <- catching(stats::glm(cbind(r, f) ~ x, family = stats::binomial(link = r$link), data = dat))
+    quasi <- isTRUE(r$quasi)
+    fit <- catching(stats::glm(cbind(r, f) ~ x, family = if (quasi) stats::quasibinomial(link = r$link) else stats::binomial(link = r$link), data = dat))
     if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
     m <- fit$value
     s <- summary(m); co <- stats::coef(s)
     if (nrow(co) < 2L) return(c(base, list(unavailable = "R gave no slope", unavailableCode = "error", warnings = fit$warnings)))
     if (any(!is.finite(co[, 2L])) || any(co[, 2L] > 1000)) return(c(base, list(unavailable = "the dose separates the responders (the slope is unbounded), so the fit has no usable estimates", unavailableCode = "separation", warnings = fit$warnings)))
-    prof <- catching(suppressMessages(stats::confint(m, level = r$level)))
+    prof <- if (quasi) list(value = NULL) else catching(suppressMessages(stats::confint(m, level = r$level)))
     profiled <- !is.null(prof$value) && is.matrix(prof$value) && !anyNA(prof$value)
-    ci <- if (profiled) prof$value else stats::confint.default(m, level = r$level)
-    zc <- stats::qnorm(1 - (1 - r$level) / 2)
+    zc <- if (quasi) stats::qt(1 - (1 - r$level) / 2, m$df.residual) else stats::qnorm(1 - (1 - r$level) / 2)
+    ci <- if (profiled) prof$value else if (quasi) cbind(co[, 1L] - zc * co[, 2L], co[, 1L] + zc * co[, 2L]) else stats::confint.default(m, level = r$level)
     b0 <- co[1L, 1L]; b1 <- co[2L, 1L]; vc <- stats::vcov(m)
     if (b1 == 0) return(c(base, list(unavailable = "the slope is exactly 0", unavailableCode = "error")))
     coefficient <- function(i, name) list(name = name, estimate = num(co[i, 1L]), se = num(co[i, 2L]), statistic = num(co[i, 3L]), p = num(co[i, 4L]), interval = interval(ci[i, ]))
@@ -3717,6 +4895,7 @@ run_dose_proportion <- function(r, started) {
     lr <- m$null.deviance - m$deviance
     pear <- sum(stats::residuals(m, type = "pearson")^2)
     dfr <- m$df.residual
+    disp <- if (quasi) s$dispersion else pear / dfr
     rate <- resp / tot
     cp <- function(a, b) c(if (a == 0) 0 else stats::qbeta((1 - r$level) / 2, a, b - a + 1), if (a == b) 1 else stats::qbeta(1 - (1 - r$level) / 2, a + 1, b - a))
     groups <- lapply(seq_len(k), function(i) list(x = x[i], n = tot[i], responders = resp[i], rate = num(rate[i]), interval = interval(cp(resp[i], tot[i]))))
@@ -3731,23 +4910,24 @@ run_dose_proportion <- function(r, started) {
       coefficients = list(coefficient(1L, "Intercept"), coefficient(2L, "Slope")),
       intervalMethod = if (profiled) "profile" else "wald",
       ed = lapply(probs, ed_at),
-      likelihoodRatio = list(statistic = num(lr), df = 1L, p = num(stats::pchisq(lr, 1L, lower.tail = FALSE))),
+      likelihoodRatio = if (quasi) list(statistic = num(lr / disp), df = 1L, df2 = as.integer(dfr), p = num(stats::pf(lr / disp, 1L, dfr, lower.tail = FALSE)), kind = "F") else list(statistic = num(lr), df = 1L, p = num(stats::pchisq(lr, 1L, lower.tail = FALSE))),
       goodnessOfFit = if (dfr > 0L) list(statistic = num(m$deviance), df = as.integer(dfr), p = num(stats::pchisq(m$deviance, dfr, lower.tail = FALSE))) else NULL,
       pearson = if (dfr > 0L) list(statistic = num(pear), df = as.integer(dfr), p = num(stats::pchisq(pear, dfr, lower.tail = FALSE))) else NULL,
-      dispersion = if (dfr > 0L) num(pear / dfr) else NULL,
-      devianceExplained = num(1 - m$deviance / m$null.deviance), aic = num(m$aic),
+      dispersion = if (dfr > 0L) num(disp) else NULL,
+      devianceExplained = num(1 - m$deviance / m$null.deviance), aic = if (quasi) num(NA, "a quasi-binomial fit has no likelihood, so no AIC") else num(m$aic),
       deviance = num(m$deviance), nullDeviance = num(m$null.deviance),
       curve = curve,
-      warnings = unique(c(fit$warnings, if (!isTRUE(m$converged)) "the fit did not converge", if (!profiled) "the profile-likelihood intervals could not be made; the intervals are Wald intervals")),
+      warnings = unique(c(fit$warnings, if (!isTRUE(m$converged)) "the fit did not converge", if (!profiled && !quasi) "the profile-likelihood intervals could not be made; the intervals are Wald intervals")),
       output = paste(c(paste("#", labels), paste(utils::capture.output(print(s)), collapse = "\n"),
                        paste(c(sprintf("%s confidence intervals (%s):", paste0(100 * r$level, "%"), if (profiled) "profile likelihood" else "Wald"), utils::capture.output(print(ci))), collapse = "\n"),
                        paste(vapply(lapply(probs, ed_at), function(e) sprintf("ED%s: dose %s (SE %s, delta method); Fieller %s interval %s", format(100 * e$probability), format(e$value, digits = 6), format(e$se, digits = 4), paste0(100 * r$level, "%"), if (is.numeric(e$interval[[1L]])) paste0("[", format(e$interval[[1L]], digits = 6), ", ", format(e$interval[[2L]], digits = 6), "]") else "unbounded"), ""), collapse = "\n"),
+                       if (quasi) sprintf("Quasi-binomial: dispersion %s (Pearson chi-squared / df), standard errors scaled by its square root; F test of the slope: F %s on 1 and %d df, P = %s; %s intervals use the t quantile %s", format(disp, digits = 6), format(lr / disp, digits = 6), dfr, format(stats::pf(lr / disp, 1, dfr, lower.tail = FALSE), digits = 4), paste0(100 * r$level, "%"), format(zc, digits = 6)),
                        sprintf("Likelihood-ratio test of the slope: chi-squared %s on 1 df, P = %s; goodness of fit: residual deviance %s and Pearson chi-squared %s on %d df, dispersion %s", format(lr, digits = 6), format(stats::pchisq(lr, 1, lower.tail = FALSE), digits = 4), format(m$deviance, digits = 6), format(pear, digits = 6), dfr, if (dfr > 0L) format(pear / dfr, digits = 6) else "not available")), collapse = "\n\n")
     )
-    c(base, Filter(Negate(is.null), out))
+    c(base, if (quasi) list(quasi = TRUE, testKind = "t"), Filter(Negate(is.null), out))
   })()
   reply(if (is.null(result$unavailable)) "ok" else "failed", "dose_proportion",
-        c(list(level = r$level, dose = r$dose, responders = r$responders, total = r$total, link = r$link), if (!is.null(r$xat)) list(xAt = r$xat)),
+        c(list(level = r$level, dose = r$dose, responders = r$responders, total = r$total, link = r$link), if (!is.null(r$xat)) list(xAt = r$xat), if (isTRUE(r$quasi)) list(quasi = TRUE)),
         list(result), started)
 }
 
@@ -4008,6 +5188,17 @@ run_multiple_lm <- function(r, started) {
   d <- d[complete, , drop = FALSE]
   n <- nrow(d)
   p <- length(r$predictors)
+  terms <- r$predictors
+  if (isTRUE(r$interactions)) {
+    # Contract 75: every pair of predictors as a product term, the predictors centred at their means on the complete rows first (so the coefficient of a predictor is its effect at the mean of the others).
+    for (j in seq_len(p)) d[[j + 1L]] <- d[[j + 1L]] - mean(d[[j + 1L]])
+    pr <- utils::combn(p, 2L)
+    for (k in seq_len(ncol(pr))) {
+      d[[paste0("v", p + 1L + k)]] <- d[[pr[1L, k] + 1L]] * d[[pr[2L, k] + 1L]]
+      terms <- c(terms, paste(r$predictors[pr[1L, k]], r$predictors[pr[2L, k]], sep = " \u00d7 "))
+    }
+    p <- length(terms)
+  }
   base <- list(id = r$dependent, n = n, incomplete = sum(!complete))
   result <- (function() {
     k <- p + if (origin) 0L else 1L
@@ -4021,7 +5212,7 @@ run_multiple_lm <- function(r, started) {
     if (is.null(fit$value)) return(c(base, list(unavailable = fit$error, unavailableCode = "error", warnings = fit$warnings)))
     m <- fit$value
     gone <- is.na(if (origin) stats::coef(m) else stats::coef(m)[-1])
-    if (any(gone)) return(c(base, list(unavailable = "a predictor is constant on the complete rows, or a combination of the other predictors, so it has no coefficient of its own", unavailableCode = "collinear", aliased = as.list(r$predictors[gone]))))
+    if (any(gone)) return(c(base, list(unavailable = "a predictor is constant on the complete rows, or a combination of the other predictors, so it has no coefficient of its own", unavailableCode = "collinear", aliased = as.list(terms[gone]))))
     s <- summary(m)
     co <- stats::coef(s)
     ci <- stats::confint(m, level = r$level)
@@ -4031,7 +5222,7 @@ run_multiple_lm <- function(r, started) {
       r2 <- summary(stats::lm(xs[[j]] ~ ., data = xs[, -j, drop = FALSE]))$r.squared
       1 / (1 - r2)
     }, numeric(1))
-    names <- c(if (!origin) "Intercept", r$predictors)
+    names <- c(if (!origin) "Intercept", terms)
     first <- if (origin) 0L else 1L
     coefficients <- lapply(seq_along(names), function(i) {
       j <- i - first
@@ -4042,7 +5233,7 @@ run_multiple_lm <- function(r, started) {
                                 partial = num(co[i, 3] / sqrt(co[i, 3]^2 + m$df.residual)), semipartial = num(co[i, 3] * sqrt((1 - s$r.squared) / m$df.residual))) else list())
     })
     f <- s$fstatistic
-    labels <- paste0(c(sprintf("v%d = %s", seq_along(used), used), if (power != 1) sprintf("v1 fitted as %s", sub("y", "v1", power_label(power), fixed = TRUE)), if (origin) "no intercept (through the origin)"), collapse = "; ")
+    labels <- paste0(c(sprintf("v%d = %s", seq_along(used), used), if (power != 1) sprintf("v1 fitted as %s", sub("y", "v1", power_label(power), fixed = TRUE)), if (origin) "no intercept (through the origin)", if (isTRUE(r$interactions)) "predictors centred at their means; every pair multiplied (interactions)"), collapse = "; ")
     checks <- lm_diagnostics(m, which(complete) - 1L, NULL, do.call(paste, c(unname(as.list(xs)), sep = "\r")), as.matrix(xs), names, level = r$level, with_box_cox = !origin && power == 1)
     beta_text <- if (origin) NULL else {
       sdx <- vapply(xs, stats::sd, numeric(1)); sdy <- stats::sd(d$v1)
@@ -4062,7 +5253,7 @@ run_multiple_lm <- function(r, started) {
     ))
   })()
   reply(if (is.null(result$unavailable)) "ok" else "failed", "multiple_lm",
-        c(list(level = r$level, dependent = r$dependent, predictors = as.list(r$predictors)), if (origin) list(origin = TRUE), if (power != 1) list(power = power)),
+        c(list(level = r$level, dependent = r$dependent, predictors = as.list(r$predictors)), if (origin) list(origin = TRUE), if (power != 1) list(power = power), if (isTRUE(r$interactions)) list(interactions = TRUE)),
         list(result), started)
 }
 
@@ -4169,7 +5360,48 @@ roc_measures_text <- function(label, cutoff, direction, g) {
     sprintf("  likelihood ratios: positive %s, negative %s; Youden J %s", g_num(g$positiveLikelihoodRatio), g_num(g$negativeLikelihoodRatio), g_num(g$youdenJ)))
 }
 
-roc_series <- function(id, x, y, level, direction, cutoff) {
+# The points of the ROC curve of scores s (a higher score goes with the event) and outcomes y: false and true positive rates from (0, 0) to (1, 1), one point for each distinct score.
+roc_points <- function(s, y) {
+  o <- order(-s); ss <- s[o]; ys <- y[o]
+  last <- c(which(diff(ss) != 0), length(ss))
+  list(fpr = c(0, cumsum(ys == 0)[last] / sum(y == 0)), tpr = c(0, cumsum(ys == 1)[last] / sum(y == 1)))
+}
+
+# The area under the polyline of the curve between two false positive rates: each sloping piece clipped to the range (a vertical piece has no width).
+roc_area_between <- function(fpr, tpr, from, to) {
+  total <- 0
+  for (i in seq_len(length(fpr) - 1L)) {
+    x1 <- fpr[i]; x2 <- fpr[i + 1L]
+    if (x2 <= x1) next
+    lo <- max(x1, from); hi <- min(x2, to)
+    if (lo >= hi) next
+    f <- function(x) tpr[i] + (tpr[i + 1L] - tpr[i]) * (x - x1) / (x2 - x1)
+    total <- total + (hi - lo) * (f(lo) + f(hi)) / 2
+  }
+  total
+}
+
+roc_partial <- function(s, y, from, to) {
+  p <- roc_points(s, y)
+  area <- roc_area_between(p$fpr, p$tpr, from, to)
+  lo <- (to - from) * (from + to) / 2
+  c(area = area, standardised = 0.5 * (1 + (area - lo) / ((to - from) - lo)))
+}
+
+roc_partial_auc <- function(s, y, from, to, level, B = 2000L) {
+  est <- roc_partial(s, y, from, to)
+  pos <- which(y == 1); neg <- which(y == 0)
+  kept <- if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) get(".Random.seed", envir = globalenv()) else NULL
+  on.exit(if (is.null(kept)) { if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv()) } else assign(".Random.seed", kept, envir = globalenv()))
+  set.seed(BOOTSTRAP_SEED)
+  boot <- vapply(seq_len(B), function(i) { k <- c(pos[sample.int(length(pos), length(pos), replace = TRUE)], neg[sample.int(length(neg), length(neg), replace = TRUE)]); roc_partial(s[k], y[k], from, to) }, numeric(2))
+  p <- c((1 - level) / 2, 1 - (1 - level) / 2)
+  q <- function(v) as.numeric(stats::quantile(v, p, type = 7, names = FALSE))
+  list(from = num(from), to = num(to), area = num(est[["area"]]), standardised = num(est[["standardised"]]), areaInterval = interval(q(boot[1, ])), standardisedInterval = interval(q(boot[2, ])),
+       replicates = as.integer(B), seed = BOOTSTRAP_SEED)
+}
+
+roc_series <- function(id, x, y, level, direction, cutoff, pauc = NULL) {
   n <- length(x)
   base <- list(id = id, n = n)
   if (n == 0L) return(c(base, list(unavailable = "the series has no pair of score and outcome", unavailableCode = "too_few_points")))
@@ -4219,13 +5451,20 @@ roc_series <- function(id, x, y, level, direction, cutoff) {
                      if (!is.null(at_cut)) paste(roc_measures_text("At the cutoff asked for", cutoff, direction, at_cut), collapse = "\n")), collapse = "\n\n")
   ))
   if (!is.null(at_cut)) out$atCutoff <- c(list(cutoff = num(cutoff)), at_cut)
+  if (!is.null(pauc)) {
+    pa <- roc_partial_auc(s, y, pauc$from, pauc$to, level)
+    out$partialAuc <- pa
+    out$output <- paste0(out$output, sprintf("\n\nPartial AUC, false positive rate %s to %s: area %s (%s%% bootstrap CI %s to %s); standardised (McClish) %s (%s to %s); %d resamples",
+      format(pauc$from), format(pauc$to), format(pa$area, digits = 6), format(100 * level), format(pa$areaInterval[[1]], digits = 6), format(pa$areaInterval[[2]], digits = 6),
+      format(pa$standardised, digits = 6), format(pa$standardisedInterval[[1]], digits = 6), format(pa$standardisedInterval[[2]], digits = 6), pa$replicates))
+  }
   out
 }
 
 run_roc <- function(r, started) {
-  results <- lapply(r$ids, function(id) roc_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$direction, r$cutoff))
+  results <- lapply(r$ids, function(id) roc_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$direction, r$cutoff, r$pauc))
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
-  reply(status_of(done), "roc", c(list(level = r$level, direction = r$direction), if (!is.null(r$cutoff)) list(cutoff = r$cutoff)), results, started)
+  reply(status_of(done), "roc", c(list(level = r$level, direction = r$direction), if (!is.null(r$cutoff)) list(cutoff = r$cutoff), if (!is.null(r$pauc)) list(partialAuc = r$pauc)), results, started)
 }
 
 # ---- Bland-Altman agreement of two methods (contract 47; plan item 5.9). Procedure bland, input.design "xy" as lm: X is the first method (A), each Y series a second method (B) measuring the same samples,
@@ -4236,7 +5475,28 @@ run_roc <- function(r, started) {
 # `points` gives the mean and the difference of each pair on the scale analysed (the logarithms for the ratio) for the plot; SD and the SEs are on that scale too.
 BLAND_SCALES <- c("difference", "ratio")
 
-bland_series <- function(id, x, y, level, scale) {
+# Limits of agreement from a regression on the mean (Bland and Altman 1999): d = a + b m by least squares, then |residual| = c + e m by least squares; the limits are a + b m +- k (c + e m) with
+# k = qnorm(0.975) sqrt(pi / 2) (the mean absolute value of a normal variable is sd sqrt(2 / pi)). Needs 4 or more pairs, a spread of the means and of the differences.
+regression_limits <- function(m, d, ratio, level) {
+  n <- length(m)
+  if (n < 4L) return(list(unavailable = "limits from a regression need 4 or more pairs"))
+  if (!(stats::var(m) > 0)) return(list(unavailable = "every pair has the same mean"))
+  fit <- stats::lm(d ~ m)
+  r <- stats::resid(fit)
+  if (!any(abs(r) > 1e-12 * max(1, max(abs(d))))) return(list(unavailable = "the differences lie exactly on a line of the mean, so there is no spread to estimate"))
+  sp <- stats::lm(abs(r) ~ m)
+  a <- stats::coef(fit); cc <- stats::coef(sp)
+  k <- stats::qnorm(0.975) * sqrt(pi / 2)
+  back <- function(v) if (ratio) exp(v) else v
+  at <- c(min(m), (min(m) + max(m)) / 2, max(m))
+  bias_at <- a[[1]] + a[[2]] * at; sd_at <- cc[[1]] + cc[[2]] * at
+  warn <- if (any(sd_at <= 0)) "the estimated spread is not above 0 over the whole range of the mean, so the limits cross or touch there: the regression of the spread is not reliable for these data" else NULL
+  list(biasLine = list(intercept = num(a[[1]]), slope = num(a[[2]])), spreadLine = list(intercept = num(cc[[1]]), slope = num(cc[[2]])), multiplier = num(k),
+       at = lapply(seq_along(at), function(i) list(mean = num(if (ratio) exp(at[[i]]) else at[[i]]), bias = num(back(bias_at[[i]])), lower = num(back(bias_at[[i]] - k * sd_at[[i]])), upper = num(back(bias_at[[i]] + k * sd_at[[i]])))),
+       warnings = as.list(warn))
+}
+
+bland_series <- function(id, x, y, level, scale, reg = FALSE) {
   n <- length(x)
   base <- list(id = id, n = n)
   if (n < 3L) return(c(base, list(unavailable = "agreement needs 3 or more pairs of values", unavailableCode = "too_few_points")))
@@ -4280,12 +5540,18 @@ bland_series <- function(id, x, y, level, scale) {
     sprintf("Limits of agreement (bias +- %s SD): %s (%s%% CI %s to %s) to %s (%s%% CI %s to %s)", f(k), f(back(lower)), format(100 * level), f(back(ci_lo[1])), f(back(ci_lo[2])), f(back(upper)), format(100 * level), f(back(ci_up[1])), f(back(ci_up[2]))),
     sprintf("Proportional bias, lm(difference ~ mean): slope %s (SE %s, %s%% CI %s to %s), p %s", f(prop$slope), f(prop$slopeSe), format(100 * level), f(prop$slopeInterval[[1]]), f(prop$slopeInterval[[2]]), f(prop$slopeP)),
     if (!is.null(sw) && nzchar(sw$output)) sw$output)
+  rlim <- if (isTRUE(reg)) regression_limits(m, d, ratio, level) else NULL
+  if (!is.null(rlim) && is.null(rlim$unavailable)) {
+    warnings <- c(warnings, unlist(rlim$warnings))
+    lines <- c(lines, sprintf("Limits of agreement from a regression on the mean (Bland and Altman 1999): bias = %s + %s m, spread (mean absolute residual) = %s + %s m, limits = bias +- %s spread%s", f(rlim$biasLine$intercept), f(rlim$biasLine$slope), f(rlim$spreadLine$intercept), f(rlim$spreadLine$slope), f(rlim$multiplier), if (ratio) " (of the logarithms)" else ""),
+               vapply(rlim$at, function(z) sprintf("  at mean %s: bias %s, limits %s to %s", f(z$mean), f(z$bias), f(z$lower), f(z$upper)), character(1)))
+  } else if (!is.null(rlim)) lines <- c(lines, sprintf("Limits from a regression on the mean: no result, %s", rlim$unavailable))
   c(base, list(
     scale = scale, bias = num(back(bias)), biasSe = num(se_b), biasInterval = interval(back(ci_b)), t = test$t, df = n - 1L, p = test$p, sd = num(s),
     lower = num(back(lower)), lowerInterval = interval(back(ci_lo)), upper = num(back(upper)), upperInterval = interval(back(ci_up)), limitSe = num(se_l), multiplier = num(k),
     slope = prop$slope, slopeSe = prop$slopeSe, slopeInterval = prop$slopeInterval, slopeP = prop$slopeP, intercept = prop$intercept,
     normality = normality, points = list(mean = lapply(m, num), difference = lapply(d, num)),
-    warnings = warnings, output = paste(lines, collapse = "\n")))
+    warnings = warnings, output = paste(lines, collapse = "\n")), if (isTRUE(reg)) list(regressionLimits = rlim))
 }
 
 # ---- Lines for the comparison of two methods (contract 48; plan items 5.5 and 5.6), asked for beside the agreement analysis. Both are of the values as they are (never the logarithms of the ratio scale).
@@ -4297,6 +5563,39 @@ bland_series <- function(id, x, y, level, scale) {
 # C = z sqrt(n (n - 1) (2 n + 5) / 18), M1 = round((N - C) / 2) and M2 = N - M1 + 1, and that of the intercept the medians of y - (upper slope) x and y - (lower slope) x. A pair of points with the same X has
 # no slope and is left out (counted in `excluded`). The test of linearity (Cusum) is not given.
 DEMING_MIN_PAIRS <- 3L
+BOOTSTRAP_MIN <- 200L; BOOTSTRAP_MAX <- 10000L; BOOTSTRAP_SEED <- 20261222L; BOOTSTRAP_PB_MAX_PAIRS <- 300L
+
+# The line of the Passing-Bablok regression without its intervals (the resamples of the bootstrap); NA when there is none.
+pb_coef <- function(x, y) {
+  n <- length(x)
+  if (n < 3L) return(c(NA_real_, NA_real_))
+  ij <- which(upper.tri(matrix(0, n, n)), arr.ind = TRUE)
+  dx <- x[ij[, 2]] - x[ij[, 1]]; dy <- y[ij[, 2]] - y[ij[, 1]]
+  s <- dy[dx != 0] / dx[dx != 0]
+  s <- sort(s[s != -1])
+  N <- length(s)
+  if (N < 1L) return(c(NA_real_, NA_real_))
+  K <- sum(s < -1)
+  at <- function(i) if (i >= 1 && i <= N) s[i] else NA_real_
+  slope <- if (N %% 2L == 1L) at((N + 1L) / 2L + K) else mean(c(at(N / 2L + K), at(N / 2L + K + 1L)))
+  if (!is.finite(slope)) return(c(NA_real_, NA_real_))
+  c(stats::median(y - slope * x), slope)
+}
+
+# Percentile bootstrap of a line: B resamples of the pairs of points (a fixed seed, the random stream of the session restored), the 2.5 and 97.5 percentiles (type 7) of the slopes and intercepts that could be fitted.
+bootstrap_line <- function(x, y, coef_fn, level, B) {
+  n <- length(x)
+  kept <- if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) get(".Random.seed", envir = globalenv()) else NULL
+  on.exit(if (is.null(kept)) { if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv()) } else assign(".Random.seed", kept, envir = globalenv()))
+  set.seed(BOOTSTRAP_SEED)
+  est <- vapply(seq_len(B), function(i) { k <- sample.int(n, n, replace = TRUE); coef_fn(x[k], y[k]) }, numeric(2))
+  ok <- colSums(is.na(est)) == 0L
+  used <- sum(ok)
+  if (used < B / 2) return(list(replicates = as.integer(B), used = as.integer(used), unavailable = "fewer than half of the resamples gave a line"))
+  p <- c((1 - level) / 2, 1 - (1 - level) / 2)
+  q <- function(v) as.numeric(stats::quantile(v, p, type = 7, names = FALSE))
+  list(replicates = as.integer(B), used = as.integer(used), seed = BOOTSTRAP_SEED, slopeInterval = interval(q(est[2, ok])), interceptInterval = interval(q(est[1, ok])))
+}
 
 deming_coef <- function(x, y, delta) {
   n <- length(x)
@@ -4325,6 +5624,19 @@ deming_fit <- function(x, y, delta, level) {
                interceptInterval = interval(est[1] + c(-1, 1) * tq * se[1]), slopeInterval = interval(est[2] + c(-1, 1) * tq * se[2]), df = n - 2L))
 }
 
+# The Cusum statistic of linearity (Passing and Bablok 1983; the scores as in the mcr package): a point above the line scores sqrt(below / above), one below it -sqrt(above / below), one on it 0; the points are ordered by their
+# distance along the line, (y + x / slope - intercept) / sqrt(1 + 1 / slope^2); the statistic is the largest absolute cumulative sum, and H divides it by the square root of the number of points scored.
+pb_cusum <- function(x, y, intercept, slope) {
+  res <- y - intercept - slope * x
+  above <- sum(res > 0); below <- sum(res < 0)
+  if (!is.finite(slope) || slope == 0) return(list(unavailable = "the slope is 0"))
+  if (above == 0L || below == 0L) return(list(above = as.integer(above), below = as.integer(below), unavailable = "the points are all on the line or all on one side of it"))
+  score <- ifelse(res > 0, sqrt(below / above), ifelse(res < 0, -sqrt(above / below), 0))
+  along <- (y + x / slope - intercept) / sqrt(1 + 1 / slope^2)
+  mx <- max(abs(cumsum(score[order(along)])))
+  list(above = as.integer(above), below = as.integer(below), max = num(mx), h = num(mx / sqrt(above + below)))
+}
+
 passing_bablok_fit <- function(x, y, level) {
   n <- length(x)
   if (n < 3L) return(list(unavailable = "Passing-Bablok regression needs 3 or more pairs of values"))
@@ -4343,7 +5655,7 @@ passing_bablok_fit <- function(x, y, level) {
   C <- stats::qnorm(1 - (1 - level) / 2) * sqrt(n * (n - 1) * (2 * n + 5) / 18)
   m1 <- round((N - C) / 2); m2 <- N - m1 + 1
   lo <- if (m1 >= 1) at(m1 + K) else NA_real_; hi <- at(m2 + K)
-  out <- list(intercept = num(intercept), slope = num(slope), slopes = N, excluded = excluded, shifted = K)
+  out <- list(intercept = num(intercept), slope = num(slope), slopes = N, excluded = excluded, shifted = K, cusum = pb_cusum(x, y, intercept, slope))
   if (is.finite(lo) && is.finite(hi)) {
     c(out, list(slopeInterval = interval(c(lo, hi)), interceptInterval = interval(c(stats::median(y - hi * x), stats::median(y - lo * x)))))
   } else {
@@ -4357,7 +5669,10 @@ comparison_text <- function(g, level) {
   one <- function(label, r) {
     if (!is.null(r$unavailable)) return(sprintf("%s: no result, %s", label, r$unavailable))
     ci <- function(iv) if (is.null(iv$special) && is.numeric(iv[[1]]) && is.numeric(iv[[2]])) sprintf("%s%% CI %s to %s", format(100 * level), f(iv[[1]]), f(iv[[2]])) else "no interval"
-    sprintf("%s: slope %s (%s), intercept %s (%s)", label, f(r$slope), ci(r$slopeInterval), f(r$intercept), ci(r$interceptInterval))
+    c(sprintf("%s: slope %s (%s), intercept %s (%s)", label, f(r$slope), ci(r$slopeInterval), f(r$intercept), ci(r$interceptInterval)),
+      if (!is.null(r$cusum) && is.null(r$cusum$unavailable)) sprintf("  Cusum test of linearity: %d points above the line, %d below, largest cumulative sum %s, H %s (no P value)", r$cusum$above, r$cusum$below, f(r$cusum$max), f(r$cusum$h)),
+      if (!is.null(r$bootstrap) && is.null(r$bootstrap$unavailable)) sprintf("  bootstrap, %d of %d resamples (percentile): slope %s, intercept %s", r$bootstrap$used, r$bootstrap$replicates, ci(r$bootstrap$slopeInterval), ci(r$bootstrap$interceptInterval))
+      else if (!is.null(r$bootstrap)) sprintf("  bootstrap: no result, %s", r$bootstrap$unavailable))
   }
   c(if (!is.null(g$deming)) one(sprintf("Deming regression, error ratio %s, jackknife", f(g$deming$errorRatio)), g$deming),
     if (!is.null(g$passingBablok)) one(sprintf("Passing-Bablok regression (%d slopes, %d pairs of the same X left out, shifted by %d)", g$passingBablok$slopes %||% 0L, g$passingBablok$excluded %||% 0L, g$passingBablok$shifted %||% 0L), g$passingBablok))
@@ -4366,10 +5681,17 @@ comparison_text <- function(g, level) {
 run_bland <- function(r, started) {
   results <- lapply(r$ids, function(id) {
     x <- r$pairs[[id]]$x; y <- r$pairs[[id]]$y
-    g <- bland_series(id, x, y, r$level, r$scale)
+    g <- bland_series(id, x, y, r$level, r$scale, isTRUE(r$regression_limits))
     if (is.null(r$deming) && !isTRUE(r$passing_bablok)) return(g)
     if (!is.null(r$deming)) g$deming <- deming_fit(x, y, r$deming, r$level)
     if (isTRUE(r$passing_bablok)) g$passingBablok <- passing_bablok_fit(x, y, r$level)
+    if (!is.null(r$bootstrap)) {
+      if (!is.null(g$deming) && is.null(g$deming$unavailable)) g$deming$bootstrap <- bootstrap_line(x, y, function(a, b) deming_coef(a, b, r$deming), r$level, r$bootstrap)
+      if (!is.null(g$passingBablok) && is.null(g$passingBablok$unavailable)) {
+        g$passingBablok$bootstrap <- if (length(x) > BOOTSTRAP_PB_MAX_PAIRS) list(replicates = as.integer(r$bootstrap), unavailable = sprintf("the bootstrap of the Passing-Bablok regression is limited to %d pairs of points (it fits all the slopes of each resample)", BOOTSTRAP_PB_MAX_PAIRS))
+                                     else bootstrap_line(x, y, pb_coef, r$level, r$bootstrap)
+      }
+    }
     g$pairs <- list(a = lapply(x, num), b = lapply(y, num))
     warnings <- character()
     if (!is.null(g$passingBablok$excluded) && g$passingBablok$excluded > 0) warnings <- sprintf("%d pairs of points share their A value, so their slope is undefined and the Passing-Bablok regression leaves them out", g$passingBablok$excluded)
@@ -4378,7 +5700,7 @@ run_bland <- function(r, started) {
     g
   })
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
-  reply(status_of(done), "bland", c(list(level = r$level, scale = r$scale), if (!is.null(r$deming)) list(deming = r$deming), if (isTRUE(r$passing_bablok)) list(passingBablok = TRUE)), results, started)
+  reply(status_of(done), "bland", c(list(level = r$level, scale = r$scale), if (!is.null(r$deming)) list(deming = r$deming), if (isTRUE(r$passing_bablok)) list(passingBablok = TRUE), if (!is.null(r$bootstrap)) list(bootstrap = r$bootstrap), if (isTRUE(r$regression_limits)) list(regressionLimits = TRUE)), results, started)
 }
 
 # ---- Descriptive statistics of each column, in base R (stats only). Percentiles are of type 6 (the (n + 1) p kind);
@@ -4615,13 +5937,19 @@ read_request <- function(b) {
     }
     return(list(procedure = b$procedure, level = as.numeric(level), test = test, ids = ids, values = values, counts = counts))
   }
-  if (identical(b$procedure, "twoway")) {
+  if (b$procedure %in% c("twoway", "nested")) {
+    nested <- identical(b$procedure, "nested")
+    if (nested && (!is.null(o$repeated) || !is.null(o$mixedModel) || !is.null(o$ssType) || !is.null(o$postHoc))) return(problem("options", "nested takes no option but level"))
     ss_type <- o$ssType %||% "III"
     if (!is.character(ss_type) || length(ss_type) != 1L || !(ss_type %in% c("II", "III"))) return(problem("options.ssType", "ssType must be II or III"))
     post_hoc <- o$postHoc %||% "none"
     if (!is.character(post_hoc) || length(post_hoc) != 1L || !(post_hoc %in% c("none", "tukey", "series", "categories"))) return(problem("options.postHoc", "postHoc must be none, tukey, series or categories"))
     repeated <- o$repeated %||% FALSE
     if (!is.logical(repeated) || length(repeated) != 1L || is.na(repeated)) return(problem("options.repeated", "repeated must be true or false"))
+    mixed_model <- o$mixedModel %||% FALSE
+    if (!is.logical(mixed_model) || length(mixed_model) != 1L || is.na(mixed_model)) return(problem("options.mixedModel", "mixedModel must be true or false"))
+    if (mixed_model && !repeated) return(problem("options.mixedModel", "mixedModel needs repeated measures"))
+    if (mixed_model && !identical(post_hoc, "none")) return(problem("options.postHoc", "the comparisons are not offered with the mixed-effects model"))
     if (repeated) {
       if (identical(post_hoc, "tukey")) return(problem("options.postHoc", "Tukey's test is not offered with repeated measures"))
       if (!is.list(input) || !identical(input$design, "mixed")) return(problem("input.design", "the design must be mixed"))
@@ -4637,12 +5965,12 @@ read_request <- function(b) {
         id <- sj$id
         if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% sids) return(problem(sprintf("input.subjects[%d].id", i - 1L), "each subject needs an ID of its own"))
         if (!is.character(sj$column) || length(sj$column) != 1L || !(sj$column %in% cols)) return(problem(sprintf("input.subjects[%d].column", i - 1L), "the column must be one of input.columns"))
-        v <- as_values(sj$values %||% list())
-        if (is.null(v) || length(v) != length(rows)) return(problem(sprintf("input.subjects[%d].values", i - 1L), "each subject needs one finite number for each row"))
+        v <- if (mixed_model) as_cells(sj$values %||% list()) else as_values(sj$values %||% list())
+        if (is.null(v) || length(v) != length(rows) || (mixed_model && all(is.na(v)))) return(problem(sprintf("input.subjects[%d].values", i - 1L), if (mixed_model) "each subject needs one entry for each row (a finite number or null) and at least one number" else "each subject needs one finite number for each row"))
         sids <- c(sids, id); svals[[id]] <- v; scol[[id]] <- sj$column
       }
       if (!all(cols %in% scol)) return(problem("input.subjects", "every column needs at least one subject"))
-      return(list(procedure = "twoway", level = as.numeric(level), repeated = TRUE, post_hoc = post_hoc, rows = rows, cols = cols, subject_ids = sids, subject_values = svals, subject_col = scol[sids]))
+      return(list(procedure = "twoway", level = as.numeric(level), repeated = TRUE, mixed_model = mixed_model, post_hoc = post_hoc, rows = rows, cols = cols, subject_ids = sids, subject_values = svals, subject_col = scol[sids]))
     }
     if (!is.list(input) || !identical(input$design, "twoway")) return(problem("input.design", "the design must be twoway"))
     cells <- input$cells
@@ -4662,7 +5990,7 @@ read_request <- function(b) {
     if (length(rows) < 2L || length(cols) < 2L) return(problem("input.cells", "there must be at least 2 row levels and 2 column levels"))
     key <- paste(cell_row[ids], cell_col[ids])
     if (anyDuplicated(key) || length(ids) != length(rows) * length(cols)) return(problem("input.cells", "every row level needs one cell in every column level"))
-    return(list(procedure = "twoway", level = as.numeric(level), ss_type = ss_type, post_hoc = post_hoc, ids = ids, rows = rows, cols = cols, cell_row = cell_row[ids], cell_col = cell_col[ids], values = values))
+    return(list(procedure = if (nested) "nested" else "twoway", level = as.numeric(level), ss_type = ss_type, post_hoc = post_hoc, ids = ids, rows = rows, cols = cols, cell_row = cell_row[ids], cell_col = cell_col[ids], values = values))
   }
   if (identical(b$procedure, "outliers")) {
     method <- o$method %||% "rout"
@@ -4694,6 +6022,15 @@ read_request <- function(b) {
     mixed <- identical(b$procedure, "rm_mixed")
     post_hoc <- o$postHoc %||% "pairwise"
     if (!is.character(post_hoc) || length(post_hoc) != 1L || !(post_hoc %in% c("pairwise", "none"))) return(problem("options.postHoc", "postHoc must be pairwise or none"))
+    correlation <- o$correlation %||% "compound"
+    if (!is.character(correlation) || length(correlation) != 1L || !(correlation %in% c("compound", "ar1"))) return(problem("options.correlation", "correlation must be compound or ar1"))
+    if (!identical(correlation, "compound") && !mixed) return(problem("options.correlation", "correlation needs the mixed-effects model"))
+    family <- o$family
+    if (!is.null(family)) {
+      if (!is.character(family) || length(family) != 1L || !(family %in% c("binomial", "poisson"))) return(problem("options.family", "family must be binomial or poisson"))
+      if (!mixed) return(problem("options.family", "family needs the mixed-effects model"))
+      if (!identical(correlation, "compound")) return(problem("options.family", "family cannot be combined with options.correlation"))
+    }
     if (!is.list(input) || !identical(input$design, "repeated")) return(problem("input.design", "the design must be repeated"))
     conditions <- input$conditions
     if (!is.list(conditions) || length(conditions) < 2L || length(conditions) > MAX_TABLE_SIDE) return(problem("input.conditions", sprintf("there must be 2 to %d conditions", MAX_TABLE_SIDE)))
@@ -4709,7 +6046,7 @@ read_request <- function(b) {
       ids <- c(ids, id); values[[id]] <- vapply(v, function(x) if (is.null(x)) NA_real_ else as.numeric(x), numeric(1))
     }
     if (length(unique(lengths(values))) != 1L) return(problem("input.conditions", "every condition needs one value for each subject"))
-    return(list(procedure = b$procedure, level = as.numeric(level), post_hoc = post_hoc, ids = ids, values = values))
+    return(list(procedure = b$procedure, level = as.numeric(level), post_hoc = post_hoc, correlation = correlation, family = family, ids = ids, values = values))
   }
   if (identical(b$procedure, "logrank")) {
     weights <- o$weights %||% "logrank"
@@ -4734,7 +6071,9 @@ read_request <- function(b) {
     if (!is.null(reference) && !(is.character(reference) && length(reference) == 1L && reference %in% ids)) return(problem("options.reference", "the reference must be the ID of one of the groups"))
     tau <- o$tau
     if (!is.null(tau) && !(is.numeric(tau) && length(tau) == 1L && is.finite(tau) && tau > 0)) return(problem("options.tau", "tau must be a number above 0"))
-    return(list(procedure = "logrank", level = as.numeric(level), weights = weights, reference = reference, tau = if (is.null(tau)) NULL else as.numeric(tau), ids = ids, times = times, events = events))
+    parametric <- o$parametric
+    if (!is.null(parametric) && !(is.character(parametric) && length(parametric) == 1L && parametric %in% SURVREG_DISTS)) return(problem("options.parametric", paste("parametric must be one of:", paste(SURVREG_DISTS, collapse = ", "))))
+    return(list(procedure = "logrank", level = as.numeric(level), weights = weights, reference = reference, parametric = parametric, tau = if (is.null(tau)) NULL else as.numeric(tau), ids = ids, times = times, events = events))
   }
   if (identical(b$procedure, "table_test")) {
     test <- o$test %||% "fisher"
@@ -4810,6 +6149,7 @@ read_request <- function(b) {
     # The model to compare with (contract 41): its origin and degree; the power of Y is that of the fit.
     compare <- NULL
     if (!is.null(o$compareWith)) {
+      if (identical(weighting, "power")) return(problem("options.compareWith", "a comparison of models is not offered with weights estimated from the data"))
       cw <- o$compareWith
       if (!is.list(cw)) return(problem("options.compareWith", "compareWith must be an object with origin and degree"))
       c_origin <- cw$origin %||% FALSE
@@ -4827,11 +6167,23 @@ read_request <- function(b) {
       if (!identical(o$segmented, TRUE) && !identical(o$segmented, FALSE)) return(problem("options.segmented", "segmented must be true or false"))
       segmented <- o$segmented
     }
+    segmented_at <- o$segmentedAt
+    if (!is.null(segmented_at) && !(is.numeric(segmented_at) && length(segmented_at) == 1L && is.finite(segmented_at))) return(problem("options.segmentedAt", "segmentedAt must be a finite number"))
+    segmented_jump <- o$segmentedJump %||% FALSE
+    if (!is.logical(segmented_jump) || length(segmented_jump) != 1L || is.na(segmented_jump)) return(problem("options.segmentedJump", "segmentedJump must be true or false"))
     smooth <- FALSE
     if (!is.null(o$smooth)) {
       if (!identical(o$smooth, TRUE) && !identical(o$smooth, FALSE)) return(problem("options.smooth", "smooth must be true or false"))
       smooth <- o$smooth
     }
+    smooth_method <- o$smoothMethod %||% "gam"
+    if (!is.character(smooth_method) || length(smooth_method) != 1L || !(smooth_method %in% c("gam", "loess"))) return(problem("options.smoothMethod", "smoothMethod must be gam or loess"))
+    smooth_k <- o$smoothK %||% SMOOTH_K
+    if (!is.numeric(smooth_k) || length(smooth_k) != 1L || is.na(smooth_k) || smooth_k != round(smooth_k) || smooth_k < 4 || smooth_k > 50) return(problem("options.smoothK", "smoothK must be a whole number from 4 to 50"))
+    smooth_span <- o$smoothSpan %||% 0.75
+    if (!is.numeric(smooth_span) || length(smooth_span) != 1L || is.na(smooth_span) || smooth_span < 0.1 || smooth_span > 1) return(problem("options.smoothSpan", "smoothSpan must be from 0.1 to 1"))
+    compare_lines <- o$compareLines %||% FALSE
+    if (!is.logical(compare_lines) || length(compare_lines) != 1L || is.na(compare_lines)) return(problem("options.compareLines", "compareLines must be true or false"))
     quantiles <- NULL
     if (!is.null(o$quantiles)) {
       quantiles <- as_values(o$quantiles)
@@ -4843,7 +6195,43 @@ read_request <- function(b) {
       if (!is.character(o$robust) || length(o$robust) != 1L || !(o$robust %in% ROBUST_PSI)) return(problem("options.robust", "robust must be huber or bisquare"))
       robust <- o$robust
     }
-    return(list(procedure = "lm", level = as.numeric(level), origin = origin, degree = as.integer(degree), power = as.numeric(power), weighting = weighting, compare = compare, unknowns = unknowns$values, robust = robust, quantiles = quantiles, smooth = smooth, segmented = segmented, ids = got$ids, pairs = got$pairs))
+    return(list(procedure = "lm", level = as.numeric(level), origin = origin, degree = as.integer(degree), power = as.numeric(power), weighting = weighting, compare = compare, unknowns = unknowns$values, robust = robust, quantiles = quantiles, smooth = smooth, smooth_method = smooth_method, smooth_k = as.integer(smooth_k), smooth_span = as.numeric(smooth_span), segmented = segmented, segmented_at = if (is.null(segmented_at)) NULL else as.numeric(segmented_at), segmented_jump = segmented_jump, compare_lines = compare_lines, ids = got$ids, pairs = got$pairs))
+  }
+  if (identical(b$procedure, "growth")) {
+    random <- o$random %||% "slope"
+    if (!is.character(random) || length(random) != 1L || !(random %in% c("slope", "intercept"))) return(problem("options.random", "random must be slope or intercept"))
+    if (!is.list(input) || !identical(input$design, "growth")) return(problem("input.design", "the design must be growth"))
+    gr <- input$groups
+    if (!is.list(gr) || length(gr) == 0L) return(request_problem("input.groups", "there must be at least one group"))
+    ids <- character(); groups <- list()
+    for (i in seq_along(gr)) {
+      g <- gr[[i]]
+      id <- g$id
+      if (!is.character(id) || length(id) != 1L || !nzchar(id) || id %in% ids) return(request_problem(sprintf("input.groups[%d].id", i - 1L), "each group needs an ID of its own"))
+      if (!is.list(g$subjects)) return(request_problem(sprintf("input.groups[%d].subjects", i - 1L), "subjects must be a list of {x, y}"))
+      subs <- list()
+      for (j in seq_along(g$subjects)) {
+        s <- g$subjects[[j]]
+        x <- as_values(s$x %||% list()); y <- as_values(s$y %||% list())
+        if (is.null(x) || is.null(y) || length(x) != length(y)) return(request_problem(sprintf("input.groups[%d].subjects[%d]", i - 1L, j - 1L), "x and y must be finite numbers, the same number of each (leave missing values out)"))
+        subs[[j]] <- list(x = x, y = y)
+      }
+      ids <- c(ids, id); groups[[id]] <- subs
+    }
+    return(list(procedure = "growth", level = as.numeric(level), random = random, ids = ids, groups = groups))
+  }
+  if (identical(b$procedure, "nonlinear_mixed")) {
+    model <- o$model
+    if (!is.character(model) || length(model) != 1L || !(model %in% names(NL_PARAMS))) return(problem("options.model", paste("model must be one of:", paste(names(NL_PARAMS), collapse = ", "))))
+    xscale <- o$xScale %||% "conc"
+    if (!is.character(xscale) || length(xscale) != 1L || !(xscale %in% c("conc", "log10"))) return(problem("options.xScale", "xScale must be conc or log10"))
+    random <- unlist(o$random)
+    keys <- nl_params(model, xscale)
+    if (!is.character(random) || length(random) == 0L || anyDuplicated(random) > 0L || !all(random %in% keys)) return(problem("options.random", paste("random must be one or more of the parameters of the curve, each once:", paste(keys, collapse = ", "))))
+    if (!is.list(input) || !identical(input$design, "xy")) return(problem("input.design", "the design must be xy"))
+    got <- read_series(input$series)
+    if (!is.null(got$errors)) return(got)
+    return(list(procedure = "nonlinear_mixed", level = as.numeric(level), model = model, xscale = xscale, random = random, ids = got$ids, pairs = got$pairs))
   }
   if (identical(b$procedure, "nonlinear")) {
     model <- o$model
@@ -4882,6 +6270,7 @@ read_request <- function(b) {
     }
     compare <- NULL
     if (!is.null(o$compareWith)) {
+      if (identical(weighting, "power")) return(problem("options.compareWith", "a comparison of models is not offered with weights estimated from the data"))
       cm <- if (is.list(o$compareWith)) o$compareWith$model else NULL
       if (!is.character(cm) || length(cm) != 1L || !(cm %in% names(NL_PARAMS))) return(problem("options.compareWith.model", paste("model must be one of:", paste(names(NL_PARAMS), collapse = ", "))))
       if (cm == model) return(problem("options.compareWith.model", "the curve to compare with is the curve fitted"))
@@ -4910,6 +6299,15 @@ read_request <- function(b) {
       if (!(a$from < a$to)) return(problem("options.area", "from must be below to"))
       area <- list(from = as.numeric(a$from), to = as.numeric(a$to))
     }
+    quantities <- read_quantities(o$quantities, nl_params(model, xscale))
+    if (!is.null(quantities$errors)) return(quantities)
+    bootstrap <- NULL
+    if (!is.null(o$bootstrap)) {
+      b <- o$bootstrap
+      if (!(is.numeric(b) && length(b) == 1L && is.finite(b) && b == round(b) && b >= BOOTSTRAP_MIN && b <= BOOTSTRAP_NL_MAX)) return(problem("options.bootstrap", sprintf("bootstrap must be a whole number of resamples from %d to %d", BOOTSTRAP_MIN, BOOTSTRAP_NL_MAX)))
+      if (identical(weighting, "power")) return(problem("options.bootstrap", "the bootstrap is not offered with weights estimated from the data"))
+      bootstrap <- as.integer(b)
+    }
     potency <- NULL
     if (!is.null(o$potency)) {
       ref <- if (is.list(o$potency)) o$potency$reference else NULL
@@ -4919,7 +6317,7 @@ read_request <- function(b) {
       if (length(got$ids) < 2L) return(problem("options.potency", "relative potency needs a reference and at least one other series"))
       potency <- list(reference = ref)
     }
-    return(list(procedure = "nonlinear", level = as.numeric(level), model = model, xscale = xscale, ecx = if (is.null(ecx)) NULL else as.numeric(ecx), compare = compare, constraints = constraints, profile = profile, weighting = weighting, unknowns = unknowns$values, potency = potency, area = area, predict = predict, ids = got$ids, pairs = got$pairs))
+    return(list(procedure = "nonlinear", level = as.numeric(level), model = model, xscale = xscale, ecx = if (is.null(ecx)) NULL else as.numeric(ecx), compare = compare, constraints = constraints, profile = profile, weighting = weighting, unknowns = unknowns$values, potency = potency, area = area, quantities = quantities$values, bootstrap = bootstrap, predict = predict, ids = got$ids, pairs = got$pairs))
   }
   if (b$procedure %in% c("logistic", "auc")) {
     xat <- NULL
@@ -4942,10 +6340,12 @@ read_request <- function(b) {
     if (!is.character(direction) || length(direction) != 1L || !(direction %in% ROC_DIRECTIONS)) return(problem("options.direction", "direction must be higher or lower"))
     cutoff <- o$cutoff
     if (!is.null(cutoff) && !(is.numeric(cutoff) && length(cutoff) == 1L && is.finite(cutoff))) return(problem("options.cutoff", "cutoff must be a finite number"))
+    pa <- o$partialAuc
+    if (!is.null(pa) && !(is.list(pa) && is.numeric(pa$from) && is.numeric(pa$to) && length(pa$from) == 1L && length(pa$to) == 1L && is.finite(pa$from) && is.finite(pa$to) && pa$from >= 0 && pa$to <= 1 && pa$from < pa$to)) return(problem("options.partialAuc", "partialAuc must be {from, to}, two numbers with 0 <= from < to <= 1 (a range of the false positive rate)"))
     if (!is.list(input) || !identical(input$design, "xy")) return(problem("input.design", "the design must be xy"))
     got <- read_series(input$series)
     if (!is.null(got$errors)) return(got)
-    return(list(procedure = "roc", level = as.numeric(level), direction = direction, cutoff = if (is.null(cutoff)) NULL else as.numeric(cutoff), ids = got$ids, pairs = got$pairs))
+    return(list(procedure = "roc", pauc = if (is.null(pa)) NULL else list(from = as.numeric(pa$from), to = as.numeric(pa$to)), level = as.numeric(level), direction = direction, cutoff = if (is.null(cutoff)) NULL else as.numeric(cutoff), ids = got$ids, pairs = got$pairs))
   }
   if (identical(b$procedure, "bland")) {
     scale <- o$scale %||% "difference"
@@ -4957,7 +6357,12 @@ read_request <- function(b) {
     if (!is.null(deming) && !(is.numeric(deming) && length(deming) == 1L && is.finite(deming) && deming > 0)) return(problem("options.deming", "deming must be an error ratio above 0"))
     pb <- o$passingBablok
     if (!is.null(pb) && !(is.logical(pb) && length(pb) == 1L && !is.na(pb))) return(problem("options.passingBablok", "passingBablok must be true or false"))
-    return(list(procedure = "bland", level = as.numeric(level), scale = scale, deming = if (is.null(deming)) NULL else as.numeric(deming), passing_bablok = isTRUE(pb), ids = got$ids, pairs = got$pairs))
+    rl <- o$regressionLimits
+    if (!is.null(rl) && !(is.logical(rl) && length(rl) == 1L && !is.na(rl))) return(problem("options.regressionLimits", "regressionLimits must be true or false"))
+    bs <- o$bootstrap
+    if (!is.null(bs) && !(is.numeric(bs) && length(bs) == 1L && is.finite(bs) && bs == round(bs) && bs >= BOOTSTRAP_MIN && bs <= BOOTSTRAP_MAX)) return(problem("options.bootstrap", sprintf("bootstrap must be a whole number of resamples from %d to %d", BOOTSTRAP_MIN, BOOTSTRAP_MAX)))
+    if (!is.null(bs) && is.null(deming) && !isTRUE(pb)) return(problem("options.bootstrap", "bootstrap needs options.deming or options.passingBablok"))
+    return(list(procedure = "bland", level = as.numeric(level), scale = scale, deming = if (is.null(deming)) NULL else as.numeric(deming), passing_bablok = isTRUE(pb), bootstrap = if (is.null(bs)) NULL else as.integer(bs), regression_limits = isTRUE(rl), ids = got$ids, pairs = got$pairs))
   }
   if (identical(b$procedure, "dose_proportion")) {
     if (!is.list(input) || !identical(input$design, "variables")) return(problem("input.design", "the design must be variables"))
@@ -4970,9 +6375,11 @@ read_request <- function(b) {
     if (!is.character(link) || length(link) != 1L || !(link %in% c("logit", "probit", "cloglog"))) return(problem("options.link", "link must be logit, probit or cloglog"))
     xat <- o$xAt
     if (!is.null(xat) && !(is.numeric(xat) && length(xat) == 1L && is.finite(xat) && xat > 0 && xat < 100)) return(problem("options.xAt", "xAt must be a percent above 0 and below 100"))
-    return(list(procedure = "dose_proportion", level = as.numeric(level), dose = ids3$dose, responders = ids3$responders, total = ids3$total, link = link, xat = if (is.null(xat)) NULL else as.numeric(xat), ids = got$ids, cells = got$cells))
+    quasi <- o$quasi
+    if (!is.null(quasi) && !(is.logical(quasi) && length(quasi) == 1L && !is.na(quasi))) return(problem("options.quasi", "quasi must be true or false"))
+    return(list(procedure = "dose_proportion", quasi = isTRUE(quasi), level = as.numeric(level), dose = ids3$dose, responders = ids3$responders, total = ids3$total, link = link, xat = if (is.null(xat)) NULL else as.numeric(xat), ids = got$ids, cells = got$cells))
   }
-  if (b$procedure %in% c("multiple_lm", "multiple_logistic", "multiple_poisson", "multiple_gamma", "multiple_multinomial", "multiple_ordinal")) {
+  if (b$procedure %in% c("multiple_lm", "multiple_logistic", "multiple_poisson", "multiple_gamma", "multiple_multinomial", "multiple_ordinal", "multiple_cox")) {
     if (!is.list(input) || !identical(input$design, "variables")) return(problem("input.design", "the design must be variables"))
     got <- read_variables(input$variables)
     if (!is.null(got$errors)) return(got)
@@ -4982,6 +6389,20 @@ read_request <- function(b) {
     predictors <- unlist(o$predictors %||% list())
     if (!is.character(predictors) || length(predictors) == 0L || anyDuplicated(predictors) > 0L || !all(predictors %in% ids) || dependent %in% predictors)
       return(problem("options.predictors", "predictors must be the IDs of one or more of the other variables, each once"))
+    inter <- o$interactions
+    if (!is.null(inter)) {
+      if (!identical(b$procedure, "multiple_lm")) return(problem("options.interactions", "interactions are offered for the multiple linear regression only"))
+      if (!(is.logical(inter) && length(inter) == 1L && !is.na(inter))) return(problem("options.interactions", "interactions must be true or false"))
+      if (isTRUE(inter) && length(predictors) < 2L) return(problem("options.interactions", "interactions need 2 or more predictors"))
+      if (isTRUE(inter) && isTRUE(o$origin)) return(problem("options.interactions", "interactions are not fitted through the origin"))
+    }
+    if (identical(b$procedure, "multiple_cox")) {
+      if (!is.null(o$origin)) return(problem("options.origin", "a Cox regression has no origin option"))
+      if (!is.null(o$power)) return(problem("options.power", "a Cox regression has no power option"))
+      event <- o$event
+      if (!is.character(event) || length(event) != 1L || !(event %in% ids) || event == dependent || event %in% predictors) return(problem("options.event", "event must be the ID of a variable that is neither the time nor a predictor"))
+      return(list(procedure = "multiple_cox", level = as.numeric(level), dependent = dependent, predictors = predictors, event = event, ids = ids, cells = cells))
+    }
     if (identical(b$procedure, "multiple_ordinal")) {
       if (!is.null(o$origin)) return(problem("options.origin", "an ordinal regression has no origin option"))
       if (!is.null(o$power)) return(problem("options.power", "an ordinal regression has no power option"))
@@ -5011,14 +6432,16 @@ read_request <- function(b) {
     if (identical(b$procedure, "multiple_logistic")) {
       if (!is.null(o$origin)) return(problem("options.origin", "a logistic regression has no origin option"))
       if (!is.null(o$power)) return(problem("options.power", "a logistic regression has no power option"))
-      return(list(procedure = "multiple_logistic", level = as.numeric(level), dependent = dependent, predictors = predictors, ids = ids, cells = cells))
+      cg <- o$calibrationGroups %||% 10L
+      if (!(is.numeric(cg) && length(cg) == 1L && is.finite(cg) && cg == round(cg) && cg >= 4 && cg <= 20)) return(problem("options.calibrationGroups", "calibrationGroups must be a whole number from 4 to 20"))
+      return(list(procedure = "multiple_logistic", level = as.numeric(level), dependent = dependent, predictors = predictors, calibration_groups = as.integer(cg), ids = ids, cells = cells))
     }
     origin <- o$origin %||% FALSE
     if (!is.logical(origin) || length(origin) != 1L || is.na(origin)) return(problem("options.origin", "origin must be true or false"))
     power <- o$power %||% 1
     if (!is.numeric(power) || length(power) != 1L || !(power %in% c(POWERS, 1))) return(problem("options.power", "power must be one of -2, -1, -0.5, 0 (log), 0.5, 1 or 2"))
     if (origin && power != 1) return(problem("options.power", "a power of Y is not offered through the origin"))
-    return(list(procedure = "multiple_lm", level = as.numeric(level), dependent = dependent, predictors = predictors, origin = origin, power = as.numeric(power), ids = ids, cells = cells))
+    return(list(procedure = "multiple_lm", level = as.numeric(level), dependent = dependent, predictors = predictors, origin = origin, power = as.numeric(power), interactions = isTRUE(inter), ids = ids, cells = cells))
   }
   if (identical(b$procedure, "correlation")) {
     method <- o$method %||% "pearson"
@@ -5106,6 +6529,7 @@ provenance <- function(started) {
                                 lme4 = if (has_mixed) as.character(utils::packageVersion("lme4")) else "not installed",
                                 pbkrtest = if (has_mixed) as.character(utils::packageVersion("pbkrtest")) else "not installed",
                                 lmtest = if (has_lmtest) as.character(utils::packageVersion("lmtest")) else "not installed",
+                                nlme = if (has_nlme) as.character(utils::packageVersion("nlme")) else "not installed",
                                 plumber2 = as.character(utils::packageVersion("plumber2")),
                                 jsonlite = as.character(utils::packageVersion("jsonlite")))))
 }
@@ -5165,6 +6589,8 @@ run_request <- function(r) {
   if (identical(r$procedure, "cochran_q")) return(run_cochran_q(r, started))
   if (identical(r$procedure, "logrank")) return(run_logrank(r, started))
   if (identical(r$procedure, "nonlinear")) return(run_nonlinear(r, started))
+  if (identical(r$procedure, "growth")) return(run_growth(r, started))
+  if (identical(r$procedure, "nonlinear_mixed")) return(run_nonlinear_mixed(r, started))
   if (identical(r$procedure, "logistic")) return(run_logistic(r, started))
   if (identical(r$procedure, "multiple_lm")) return(run_multiple_lm(r, started))
   if (identical(r$procedure, "multiple_logistic")) return(run_multiple_logistic(r, started))
@@ -5172,6 +6598,7 @@ run_request <- function(r) {
   if (identical(r$procedure, "multiple_gamma")) return(run_multiple_gamma(r, started))
   if (identical(r$procedure, "multiple_multinomial")) return(run_multiple_multinomial(r, started))
   if (identical(r$procedure, "multiple_ordinal")) return(run_multiple_ordinal(r, started))
+  if (identical(r$procedure, "multiple_cox")) return(run_multiple_cox(r, started))
   if (identical(r$procedure, "dose_proportion")) return(run_dose_proportion(r, started))
   if (identical(r$procedure, "auc")) return(run_auc(r, started))
   if (identical(r$procedure, "roc")) return(run_roc(r, started))
@@ -5181,6 +6608,7 @@ run_request <- function(r) {
   if (identical(r$procedure, "outliers")) return(run_outliers(r, started))
   if (identical(r$procedure, "assumptions")) return(run_assumptions(r, started))
   if (identical(r$procedure, "twoway")) return(run_twoway(r, started))
+  if (identical(r$procedure, "nested")) return(run_nested(r, started))
   if (identical(r$procedure, "proportion_trend")) return(run_proportion_trend(r, started))
   two_group <- r$procedure %in% TWO_GROUP
   correlation <- identical(r$procedure, "correlation")
@@ -5338,7 +6766,7 @@ function(request, response) {
   if (is.null(body)) return(failed(400L, list(list(code = "bad_json", message = "the body is not JSON"))))
   r <- read_request(body)
   if (!is.null(r$errors)) return(failed(if (r$errors[[1]]$code == "protocol") 409L else 400L, r$errors))
-  if (!has_rstatix && !(r$procedure %in% c("descriptive", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "lm", "nonlinear", "logistic", "multiple_lm", "multiple_logistic", "multiple_poisson", "multiple_gamma", "multiple_multinomial", "multiple_ordinal", "dose_proportion", "auc", "roc", "bland", "outliers"))) return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
+  if (!has_rstatix && !(r$procedure %in% c("descriptive", "response_rate", "two_by_two", "table_test", "proportion_trend", "mcnemar", "logrank", "rm_anova", "friedman", "rm_mixed", "assumptions", "twoway", "nested", "lm", "nonlinear", "nonlinear_mixed", "growth", "logistic", "multiple_lm", "multiple_logistic", "multiple_poisson", "multiple_gamma", "multiple_multinomial", "multiple_ordinal", "multiple_cox", "dose_proportion", "auc", "roc", "bland", "outliers"))) return(failed(500L, list(list(code = "no_rstatix", message = "the R package rstatix is not installed on the server"))))
   done <- catching(run_request(r))
   if (is.null(done$value)) return(failed(500L, list(list(code = "r_error", message = done$error))))
   done$value

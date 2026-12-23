@@ -105,6 +105,7 @@ export function logRankRequest(test: LogRankTest, level: number, input: LogRankI
       ...(test.rmstTau === undefined ? {} : { tau: test.rmstTau }),
       // A reference that is no longer a group of the table (the column was removed) is left out: the first group is the reference.
       ...(test.reference !== undefined && input.groups.some((g) => g.id === test.reference) ? { reference: test.reference } : {}),
+      ...(test.parametric === undefined ? {} : { parametric: test.parametric }),
     },
     input: { design: 'survival' as const, groups: input.groups.map((g) => ({ id: g.id, times: g.times, events: g.events })) },
   };

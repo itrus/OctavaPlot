@@ -1,4 +1,4 @@
-import { typedNumber } from '../../../util/typedNumber';
+import { typedNumberList } from '../../../util/typedNumber';
 
 /**
  * The unknowns of a standard curve (contract 49): the measured Y values whose X is read off the fitted curve. They are kept in the settings of the linear and the nonlinear
@@ -15,13 +15,8 @@ export function normalUnknowns(values: unknown): number[] | undefined {
 
 /** The numbers typed in Options: `values` (empty for an empty text), or the reason the text cannot be used. */
 export function parseUnknownsText(text: string): { values: number[]; error?: undefined } | { values?: undefined; error: string } {
-  const tokens = text.split(/[\s;]+/).map((t) => t.replace(/,+$/, '')).filter((t) => t !== '');
-  const values: number[] = [];
-  for (const token of tokens) {
-    const v = typedNumber(token);
-    if (v === null) return { error: `"${token}" is not a number.` };
-    values.push(v);
-  }
+  const { values, error } = typedNumberList(text);
+  if (error !== undefined) return { error };
   if (values.length > MAX_UNKNOWNS) return { error: `At most ${MAX_UNKNOWNS} values.` };
   return { values };
 }

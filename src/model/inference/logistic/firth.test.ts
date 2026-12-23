@@ -4,7 +4,7 @@ import { createExampleProject } from '../../defaults';
 import type { DataTable } from '../../types';
 import { addAnalysis, addDataTable, setLogisticTest } from '../../../state/commands';
 import { parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
-import { FIRTH_BAD67, FIRTH_HOURS67, FIRTH_SEPARATED67, FIRTH_ZERO67, HOURS67, ORDINARY_SEPARATED67, SEPARATED67 } from '../__tests__/contract67Replies';
+import { FIRTH_BAD67, FIRTH_HOURS67, FIRTH_SEPARATED67, FIRTH_ZERO67, HOURS67, ORDINARY_SEPARATED67, SEPARATED67 } from '../__tests__/logisticDoseReplies';
 import { interpretationText } from '../methods';
 import { logisticRScript } from '../rScript';
 import { logisticInput, logisticRequest } from './logistic';

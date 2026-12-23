@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ROC, ROC_CUT, SCORES46 } from '../src/model/inference/__tests__/contract46Replies';
+import { ROC, ROC_CUT, SCORES46 } from '../src/model/inference/__tests__/rocReplies';
 import { openApp, openProject } from './helpers';
 import { pagedPlotJson, rocProjectJson } from './nonlinearProject';
 

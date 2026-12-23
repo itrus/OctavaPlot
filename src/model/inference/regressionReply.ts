@@ -1,10 +1,12 @@
 import { isObj, type Obj } from '../../util/isObj';
-import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from './rReply';
+import { need, num, readCoefficient, readColumn, readNum, readTestReply, ShapeError, str, strings, type Coefficient, type RNum } from './rReply';
 import { readDiagnostics, type FitDiagnostics } from './diagnostics/diagnosticsReply';
 import { readModelComparison, type ModelComparisonResult } from './models/modelComparisonReply';
+import { readVariancePower, type VariancePower } from './models/variancePower';
 import { isWeighting } from './models/weighting';
 import type { FitWeighting } from '../types';
 import { readSegmented, type SegmentedResult } from './segmented/segmentedReply';
+import { readLineComparison } from './lines/lineCompare';
 import { readSmooth, type SmoothResult } from './smooth/smoothReply';
 import { readQuantile, type QuantileResult } from './quantile/quantileReply';
 import { readRobust, type RobustResult } from './robust/robustReply';
@@ -12,15 +14,8 @@ import { readUnknowns, type UnknownsResult } from './unknowns/unknownsReply';
 
 /** Reading the reply of R to a linear regression (protocol 1, procedure "lm", scripts/plumber2.R), on the readers of rReply.ts. */
 
-export interface Coefficient {
-  name: string;
-  estimate: RNum;
-  se: RNum;
-  /** The t statistic of the test of the coefficient against 0, and its P value. */
-  statistic: RNum;
-  p: RNum;
-  interval: RInterval;
-}
+export type { Coefficient };
+export { readCoefficient };
 
 /** A row of the analysis of variance table; the residuals have no F and no P. */
 interface AnovaRow {
@@ -62,6 +57,8 @@ export interface LmResult {
   modelComparison?: ModelComparisonResult;
   /** The X of each measured Y read off the line (contract 49), when unknowns were asked for. */
   unknowns?: UnknownsResult;
+  /** The variance power of weights estimated from the data (contract 68), when asked for. */
+  variancePower?: VariancePower;
   /** The robust refit of the line (contract 53), when asked for. */
   robust?: RobustResult;
   /** The line at chosen quantiles (contract 54), when asked for. */
@@ -76,23 +73,6 @@ export interface LmResult {
   output: string;
 }
 
-const column = (v: unknown, at: string): number[] => {
-  if (!Array.isArray(v)) throw new ShapeError(at);
-  return v.map((x) => readNum(x, at).value);
-};
-
-export function readCoefficient(c: unknown, at: string): Coefficient {
-  if (!isObj(c)) throw new ShapeError(at);
-  return {
-    name: need(str(c.name), `${at}.name`),
-    estimate: readNum(c.estimate, `${at}.estimate`),
-    se: readNum(c.se, `${at}.se`),
-    statistic: readNum(c.statistic, `${at}.statistic`),
-    p: readNum(c.p, `${at}.p`),
-    interval: readInterval(c.interval, `${at}.interval`),
-  };
-}
-
 function readAnovaRow(c: unknown, at: string): AnovaRow {
   if (!isObj(c)) throw new ShapeError(at);
   return { source: need(str(c.source), `${at}.source`), df: need(num(c.df), `${at}.df`), sumSq: readNum(c.sumSq, `${at}.sumSq`), meanSq: readNum(c.meanSq, `${at}.meanSq`), statistic: readNum(c.statistic, `${at}.statistic`), p: readNum(c.p, `${at}.p`) };
@@ -100,12 +80,12 @@ function readAnovaRow(c: unknown, at: string): AnovaRow {
 
 export function readCurve(c: Obj, at: string): LmCurve {
   return {
-    x: column(c.x, `${at}.x`),
-    fit: column(c.fit, `${at}.fit`),
-    confLower: column(c.confLower, `${at}.confLower`),
-    confUpper: column(c.confUpper, `${at}.confUpper`),
-    predLower: column(c.predLower, `${at}.predLower`),
-    predUpper: column(c.predUpper, `${at}.predUpper`),
+    x: readColumn(c.x, `${at}.x`),
+    fit: readColumn(c.fit, `${at}.fit`),
+    confLower: readColumn(c.confLower, `${at}.confLower`),
+    confUpper: readColumn(c.confUpper, `${at}.confUpper`),
+    predLower: readColumn(c.predLower, `${at}.predLower`),
+    predUpper: readColumn(c.predUpper, `${at}.predUpper`),
     from: readNum(c.from, `${at}.from`).value,
     to: readNum(c.to, `${at}.to`).value,
   };
@@ -133,6 +113,8 @@ function readResult(g: unknown, i: number): LmResult {
   if (compared) out.modelComparison = compared;
   const unknowns = readUnknowns(g.unknowns, `${at}.unknowns`);
   if (unknowns) out.unknowns = unknowns;
+  const variance = readVariancePower(g.variancePower, `${at}.variancePower`);
+  if (variance) out.variancePower = variance;
   const robust = readRobust(g.robust, `${at}.robust`);
   if (robust) out.robust = robust;
   const quantile = readQuantile(g.quantile, `${at}.quantile`);
@@ -148,13 +130,19 @@ function readResult(g: unknown, i: number): LmResult {
 }
 
 /** The reply as typed values, or what about its shape this version cannot read. */
-export const readRegressionReply = (reply: unknown) =>
-  readTestReply(reply, ['lm'] as const, (o): { level: number; origin?: true; degree?: number; power?: number; weighting?: FitWeighting; compareWith?: { origin: boolean; degree: number } } => ({
+export function readRegressionReply(reply: unknown) {
+  const read = readRegressionBase(reply);
+  if (!read.ok) return read;
+  return { ok: true as const, reply: { ...read.reply, lineComparison: isObj(reply) ? readLineComparison(reply.lineComparison) : undefined } };
+}
+const readRegressionBase = (reply: unknown) =>
+  readTestReply(reply, ['lm'] as const, (o): { level: number; origin?: true; degree?: number; power?: number; weighting?: FitWeighting; compareWith?: { origin: boolean; degree: number }; compareLines?: true } => ({
     level: need(num(o.level), 'options.level'),
     ...(o.origin === true ? { origin: true as const } : {}),
     ...(typeof o.degree === 'number' && o.degree > 1 ? { degree: o.degree } : {}),
     ...(typeof o.power === 'number' && o.power !== 1 ? { power: o.power } : {}),
     ...(isWeighting(o.weighting) ? { weighting: o.weighting } : {}),
     ...(isObj(o.compareWith) ? { compareWith: { origin: o.compareWith.origin === true, degree: num(o.compareWith.degree) ?? 1 } } : {}),
+    ...(o.compareLines === true ? { compareLines: true as const } : {}),
   }), readResult);
 export type RegressionReply = Extract<ReturnType<typeof readRegressionReply>, { ok: true }>['reply'];

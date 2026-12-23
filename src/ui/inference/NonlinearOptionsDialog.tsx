@@ -3,6 +3,9 @@ import { comparedCurve, constraintsProblem, nonlinearParameters, NONLINEAR_INFO 
 import { parsePercent } from '../../model/inference/logistic/logistic';
 import { normalWeighting, WEIGHTING_CHOICES, weightingAbout } from '../../model/inference/models/weighting';
 import { normalArea } from '../../model/inference/area/area';
+import { parseQuantitiesText, quantitiesToText } from '../../model/inference/quantities/quantities';
+import { BOOTSTRAP_DEFAULT, BOOTSTRAP_MIN, NL_BOOTSTRAP_MAX, normalNlBootstrap } from '../../model/inference/bootstrap/bootstrap';
+import { defaultRandom, normalRandom } from '../../model/inference/nlmixed/nlmixed';
 import { typedNumber } from '../../util/typedNumber';
 import { parseUnknownsText, unknownsToText } from '../../model/inference/unknowns/unknowns';
 import type { FitWeighting, NonlinearModel, NonlinearTest, NonlinearXScale } from '../../model/types';
@@ -32,7 +35,9 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, series
   const [xScale, setXScale] = useState<NonlinearXScale>(test.xScale);
   const [ecxText, setEcxText] = useState(test.ecx === undefined ? '' : String(test.ecx));
   const [compare, setCompare] = useState<NonlinearModel | 'none'>(comparedCurve(test) ?? 'none');
-  const other = compare !== 'none' && compare !== model ? compare : undefined;
+  const [weights, setWeights] = useState<'none' | FitWeighting>(normalWeighting(test.weighting) ?? 'none');
+  // A comparison of curves is not offered with weights estimated from the data (contract 68).
+  const other = compare !== 'none' && compare !== model && weights !== 'power' ? compare : undefined;
   const [rows, setRows] = useState<ConstraintRows>(rowsOf(test.constraints));
   const keys = nonlinearParameters(model, xScale).map((p) => p.key);
   const constraints = constraintsOf(rows, keys);
@@ -42,8 +47,12 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, series
   const [potencyRef, setPotencyRef] = useState<string>(test.potency && series.some((s) => s.id === test.potency?.reference) ? test.potency.reference : 'none');
   const [areaFrom, setAreaFrom] = useState(test.area ? String(test.area.from) : '');
   const [areaTo, setAreaTo] = useState(test.area ? String(test.area.to) : '');
+  const [bootstrapOn, setBootstrapOn] = useState(test.bootstrap !== undefined);
+  const [bootstrapText, setBootstrapText] = useState(String(test.bootstrap ?? BOOTSTRAP_DEFAULT));
+  const [quantitiesText, setQuantitiesText] = useState(quantitiesToText(test.quantities));
   const [predictText, setPredictText] = useState(unknownsToText(test.predict));
-  const [weights, setWeights] = useState<'none' | FitWeighting>(normalWeighting(test.weighting) ?? 'none');
+  const [mixedOn, setMixedOn] = useState(test.mixed !== undefined);
+  const [randomKeys, setRandomKeys] = useState<string[]>(test.mixed?.random ?? []);
   const levelField = useLevelField(level);
   const chosenLevel = levelField.level;
   const [shown, setShown] = useState(display);
@@ -61,31 +70,81 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, series
   const from = typedNumber(areaFrom), to = typedNumber(areaTo);
   const areaError = !areaAsked ? null : from === null || to === null ? 'Both limits must be numbers.' : !(from < to) ? 'The first limit must be below the second.' : null;
   const area = areaAsked && areaError === null ? normalArea({ from, to }) : undefined;
+  const bootstrapBlocked = weights === 'power' ? 'Not offered with weights estimated from the data.' : undefined;
+  const resamples = typedNumber(bootstrapText);
+  const bootstrapError = bootstrapOn && bootstrapBlocked === undefined && normalNlBootstrap(resamples) === undefined ? `The number of resamples must be a whole number from ${BOOTSTRAP_MIN} to ${NL_BOOTSTRAP_MAX}.` : null;
+  const bootstrap = bootstrapOn && bootstrapBlocked === undefined && bootstrapError === null ? normalNlBootstrap(resamples) : undefined;
+  const typedQuantities = parseQuantitiesText(quantitiesText);
+  const quantitiesOk = typedQuantities.error === undefined;
+  const quantities = typedQuantities.values;
   const typedPredict = parseUnknownsText(predictText);
   const predictOk = typedPredict.error === undefined;
   const predict = typedPredict.values && typedPredict.values.length > 0 ? typedPredict.values : undefined;
-  const apply = () => chosenLevel !== null && ecx !== null && problem === null && unknownsOk && predictOk && areaError === null && onApply({ model, xScale, ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(ecx === undefined ? {} : { ecx }), ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(profile ? { profile: true } : {}), ...(weights !== 'none' ? { weighting: weights } : {}) }, chosenLevel, shown);
+  // The random parameters that exist on this curve and scale; at least one is needed (the location parameter is the first choice).
+  const randomChosen = mixedOn ? normalRandom(randomKeys.length === 0 ? [defaultRandom(model, dose ? xScale : 'conc')] : randomKeys, model, dose ? xScale : 'conc') : [];
+  const ready = mixedOn ? chosenLevel !== null : chosenLevel !== null && ecx !== null && problem === null && unknownsOk && predictOk && quantitiesOk && bootstrapError === null && areaError === null;
+  const apply = () => ready && chosenLevel !== null && (mixedOn ? onApply({ model, xScale, mixed: { random: randomChosen } }, chosenLevel, shown) : ecx !== null && onApply({ model, xScale, ...(bootstrap !== undefined ? { bootstrap } : {}), ...(quantities ? { quantities } : {}), ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(ecx === undefined ? {} : { ecx }), ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(profile ? { profile: true } : {}), ...(weights !== 'none' ? { weighting: weights } : {}) }, chosenLevel, shown));
+  const added = (
+    <div className="test-options">
+      <ChoiceSelect
+        label="Relative potency: reference series" name="Reference series of the relative potency" value={potencyRef} onChange={setPotencyRef} disabled={potencyBlocked !== undefined}
+        options={[['none', 'None'], ...series.map((s): readonly [string, string] => [s.id, s.label])]}
+      />
+      <p className="muted small">{potencyBlocked ?? 'Each other series is fitted together with the reference, sharing Bottom, Top and the Hill slope, with its own EC50: the relative potency is EC50 of the reference over EC50 of the series, with an interval and the test of parallelism.'}</p>
+      <TypedField label="Area under the curve: from X (empty = none)" name="Area from X" text={areaFrom} onChange={setAreaFrom} error={areaError} />
+      <TypedField label="Area under the curve: to X" name="Area to X" text={areaTo} onChange={setAreaTo} error={null} />
+      <p className="muted small">The integral of the fitted curve between the two values of X (the X of the fit: the log10 of the concentration on a log scale), with a delta-method interval.</p>
+      <label className="choice-label">
+        <span>Own quantities: name = formula, one per line (optional)</span>
+        <textarea className="test-value" aria-label="Own quantities" rows={3} value={quantitiesText} onChange={(e) => setQuantitiesText(e.target.value)} spellCheck={false} aria-invalid={typedQuantities.error !== undefined} />
+      </label>
+      {typedQuantities.error && <div className="field-error">{typedQuantities.error}</div>}
+      <p className="muted small">A formula in the parameters of the curve ({keys.join(', ')}), numbers, + - * / ^, brackets and exp, log, log10, log2, sqrt, abs, for example Span = top - bottom. Each gets a standard error and an interval by the delta method.</p>
+      <UnknownsField text={predictText} onChange={setPredictText} label="Fitted Y at chosen X (optional)" name="Fitted Y at X" help="The fitted Y at each X typed (the X of the fit: the log10 of the concentration on a log scale), with a confidence interval and the interval of a new measurement." />
+      <UnknownsField text={unknownsText} onChange={setUnknownsText} blocked={unknownsBlocked} />
+    </div>
+  );
   return (
     <AnalysisOptionsDialog
-      title="Nonlinear regression" onRun={apply} onClose={onClose} ready={chosenLevel !== null && ecx !== null && problem === null && unknownsOk && predictOk && areaError === null} display={shown} onDisplay={setShown}
+      title="Nonlinear regression" onRun={apply} onClose={onClose} ready={ready} display={shown} onDisplay={setShown} mainLabel="Curve"
       about={`A curve is fitted by nonlinear least squares (nls in R) to each Y series of ${tableName} on its X column; every replicate is a point of its own, and rows with a missing X or Y are left out. With two or more series each parameter is tested for being the same in all of them.`}
+      tabs={mixedOn ? [] : [{ id: 'added', label: 'Added results', content: added }]}
+      more={
+        <>
+          <LevelInput text={levelField.text} onChange={levelField.setText} />
+          {!mixedOn && (<>
+          <CheckChoice checked={profile} onChange={setProfile}>Also give profile-likelihood intervals of the parameters (confint of the nls fit; asymmetric, they respect the curve)</CheckChoice>
+          <CheckChoice checked={bootstrapOn && bootstrapBlocked === undefined} onChange={setBootstrapOn} disabled={bootstrapBlocked !== undefined}>Bootstrap intervals (percentile and BCa) of the parameters and the own quantities{bootstrapBlocked ? ` — ${bootstrapBlocked}` : ''}</CheckChoice>
+          {bootstrapOn && bootstrapBlocked === undefined && <TypedField label={`Resamples (${BOOTSTRAP_MIN} to ${NL_BOOTSTRAP_MAX}):`} name="Bootstrap resamples" text={bootstrapText} onChange={setBootstrapText} error={bootstrapError} inputMode="numeric" />}
+          </>)}
+        </>
+      }
     >
       <ProcedurePicker info={NONLINEAR_INFO} value={model} onChange={setModel} />
       <p className="muted small">{NONLINEAR_INFO[model].equation}</p>
       <div className="test-options">
-        {scaled && <ChoiceSelect label="X is" name="Scale of X" value={xScale} onChange={setXScale} options={[['conc', 'the concentration (X of 0 or less is left out)'], ['log10', 'the base 10 logarithm of the concentration']]} />}
-        {dose && (
-          <>
-            <TypedField label="Also give the ECx for x = (percent, empty = none)" name="Percent of the effect for the ECx" text={ecxText} onChange={setEcxText} error={ecx === null ? 'The percent must be above 0 and below 100, or empty.' : null} />
-          </>
+        <CheckChoice checked={mixedOn} onChange={setMixedOn}>Mixed-effects model: every Y series is a subject with the same curve; chosen parameters vary between subjects (nlme, maximum likelihood; at least 3 series)</CheckChoice>
+        {mixedOn && (
+          <fieldset className="choice-label">
+            <legend>Parameters that vary between subjects (random effects)</legend>
+            {keys.map((k) => (
+              <CheckChoice key={k} checked={randomChosen.includes(k)} disabled={randomChosen.length === 1 && randomChosen.includes(k)} onChange={(on) => setRandomKeys(on ? [...randomChosen, k] : randomChosen.filter((x) => x !== k))}>{nonlinearParameters(model, xScale).find((p) => p.key === k)?.name ?? k}</CheckChoice>
+            ))}
+          </fieldset>
         )}
+        {mixedOn && <p className="muted small">The others have one value for all the series. A random effect is independent of the others; a parameter whose variation between subjects is about 0 is better left out. The curve is first fitted to all the points together, to start from.</p>}
+      </div>
+      {!mixedOn && <div className="test-options">
+        {scaled && <ChoiceSelect label="X is" name="Scale of X" value={xScale} onChange={setXScale} options={[['conc', 'the concentration (X of 0 or less is left out)'], ['log10', 'the base 10 logarithm of the concentration']]} />}
+        {dose && <TypedField label="Also give the ECx for x = (percent, empty = none)" name="Percent of the effect for the ECx" text={ecxText} onChange={setEcxText} error={ecx === null ? 'The percent must be above 0 and below 100, or empty.' : null} />}
         <p className="muted small">Parameters: free, fixed at a known value, or kept between bounds (nls with the port algorithm).</p>
         <ParameterConstraints model={model} xScale={xScale} rows={rows} onChange={setRows} />
         {problem !== null && <div className="field-error">{problem}</div>}
         <ChoiceSelect
-          label="Compare with" name="Curve to compare with" value={other ?? 'none'} onChange={setCompare}
+          label="Compare with" name="Curve to compare with" value={other ?? 'none'} onChange={setCompare} disabled={weights === 'power'}
           options={[['none', 'No other curve'], ...(Object.keys(NONLINEAR_INFO) as NonlinearModel[]).filter((m) => m !== model).map((m): readonly [NonlinearModel, string] => [m, NONLINEAR_INFO[m].label])]}
         />
+        {weights === 'power' && <p className="muted small">Not offered with weights estimated from the data: each curve would estimate its own θ.</p>}
         {other && (
           <p className="muted small">
             {NONLINEAR_INFO[other].label} is fitted to the same points. When one curve is a special case of the other (three parameters within four, the hyperbola within a dose-response curve of the concentration, growth within decay) the extra sum-of-squares F test decides at 5%; otherwise the smaller AICc. The Akaike weights say how strongly the data support each.
@@ -93,19 +152,7 @@ export function NonlinearOptionsDialog({ test, level, display, tableName, series
         )}
         <ChoiceSelect label="Weights" value={weights} onChange={setWeights} options={WEIGHTING_CHOICES} />
         {weights !== 'none' && <p className="muted small">{weightingAbout(weights)}</p>}
-        <ChoiceSelect
-          label="Relative potency: reference series" name="Reference series of the relative potency" value={potencyRef} onChange={setPotencyRef} disabled={potencyBlocked !== undefined}
-          options={[['none', 'None'], ...series.map((s): readonly [string, string] => [s.id, s.label])]}
-        />
-        <p className="muted small">{potencyBlocked ?? 'Each other series is fitted together with the reference, sharing Bottom, Top and the Hill slope, with its own EC50: the relative potency is EC50 of the reference over EC50 of the series, with an interval and the test of parallelism.'}</p>
-        <TypedField label="Area under the curve: from X (empty = none)" name="Area from X" text={areaFrom} onChange={setAreaFrom} error={areaError} />
-        <TypedField label="Area under the curve: to X" name="Area to X" text={areaTo} onChange={setAreaTo} error={null} />
-        <p className="muted small">The integral of the fitted curve between the two values of X (the X of the fit: the log10 of the concentration on a log scale), with a delta-method interval.</p>
-        <UnknownsField text={predictText} onChange={setPredictText} label="Fitted Y at chosen X (optional)" name="Fitted Y at X" help="The fitted Y at each X typed (the X of the fit: the log10 of the concentration on a log scale), with a confidence interval and the interval of a new measurement." />
-        <UnknownsField text={unknownsText} onChange={setUnknownsText} blocked={unknownsBlocked} />
-        <CheckChoice checked={profile} onChange={setProfile}>Also give profile-likelihood intervals of the parameters (confint of the nls fit; asymmetric, they respect the curve)</CheckChoice>
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
-      </div>
+      </div>}
     </AnalysisOptionsDialog>
   );
 }

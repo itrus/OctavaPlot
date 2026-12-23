@@ -3,7 +3,7 @@ import { createEmptyProject } from '../../defaults';
 import type { Project } from '../../types';
 import { addAnalysis, addDataTable, setNonlinearTest } from '../../../state/commands';
 import { parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
-import { BOUNDED, BOUNDS_FREE, DR42, FIXED_COMPARED, FIXED_ENDS } from '../__tests__/contract42Replies';
+import { BOUNDED, BOUNDS_FREE, DR42, FIXED_COMPARED, FIXED_ENDS } from '../__tests__/curveFitReplies';
 import { nonlinearRScript } from '../rScript';
 import { constraintsProblem, nonlinearParameters, nonlinearRequest, normalConstraints } from './nonlinear';
 import { readNonlinearReply } from './nonlinearReply';

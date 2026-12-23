@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { VARIABLES59 } from '../src/model/inference/__tests__/contract59Replies';
-import { CAL60 } from '../src/model/inference/__tests__/contract60Replies';
+import { VARIABLES59, CAL60 } from '../src/model/inference/__tests__/multipleLogisticReplies';
 import { openApp, openProject } from './helpers';
 import { multipleProjectJson } from './nonlinearProject';
 

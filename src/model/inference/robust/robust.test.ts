@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setRegressionTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { OUTLIER53, ROBUST_BAD53, ROBUST_BISQUARE53, ROBUST_HUBER53, ROBUST_ORIGIN53, ROBUST_POLY53, ROBUST_WEIGHTED53 } from '../__tests__/contract53Replies';
+import { OUTLIER53, ROBUST_BAD53, ROBUST_BISQUARE53, ROBUST_HUBER53, ROBUST_ORIGIN53, ROBUST_POLY53, ROBUST_WEIGHTED53 } from '../__tests__/robustQuantileReplies';
 import { normalRegressionTest, regressionRequest } from '../regression';
 import { readRegressionReply } from '../regressionReply';
 import { regressionRScript } from '../rScript';

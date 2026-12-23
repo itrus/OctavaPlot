@@ -32,6 +32,7 @@ export function CorrelationOptionsDialog({ test, level, display, tableName, tabl
   return (
     <AnalysisOptionsDialog
       title="Correlation" onRun={apply} onClose={onClose} ready={chosenLevel !== null} display={shown} onDisplay={setShown}
+      more={method !== 'kendall' && <LevelInput text={levelField.text} onChange={levelField.setText} />}
       about={tableKind === 'xy' && pairs === 'xy'
         ? `The X column of ${tableName} is correlated with each Y series. A row is one pair; replicates are pooled, each one a point of its own.`
         : `Every ${tableKind === 'column' ? 'column' : 'variable'} of ${tableName} is correlated with every other, on the rows where both have a value; a series with replicates is one value in each row, their mean.`}
@@ -42,7 +43,6 @@ export function CorrelationOptionsDialog({ test, level, display, tableName, tabl
           <ChoiceSelect label="Correlate" value={pairs} onChange={setPairs} options={[['xy', 'X against each Y series'], ['all', 'Every variable against every other (matrix)']]} />
         )}
         <ChoiceSelect label="Sides" value={sides} onChange={setSides} options={labelsOf(CORRELATION_SIDES)} />
-        {method !== 'kendall' && <LevelInput text={levelField.text} onChange={levelField.setText} />}
         {method === 'spearman' && <p className="muted small">The interval of Spearman&apos;s rho is an approximation (Fisher&apos;s z with the Bonett-Wright standard error), not an exact interval.</p>}
         <AdjustSelect value={adjust} onChange={setAdjust} what={`several ${pairs === 'xy' && tableKind === 'xy' ? 'Y series' : 'pairs'}`} />
       </div>

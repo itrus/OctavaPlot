@@ -7,6 +7,7 @@ import type { RNum } from '../rReply';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
 import { ALPHA, exact, fmt, n, pCell, PRECISION_DEFAULT, pct, pText, sheetRows, statText, span, spanExact, type ResultNote } from '../report';
 import { pairCell, pairExact, pairItems, pairLabel, pairNotes } from '../pvalues/pairwise';
+import { parametricFit, parametricItems, parametricMethods, parametricRows } from './parametric';
 
 /** The results of a log-rank test as R sent them, as a sheet and as a report to read: the same formatting as the other tests. */
 
@@ -67,6 +68,7 @@ export function logRankSheet(reply: LogRankReply, labels: Labels, convention: St
         : []),
       ...coxRows(g, ref, labels, row, gap, only, precision, convention),
       ...rmstRows(g, ref, labels, row, gap, only, precision),
+      ...(parametricFit(g.parametric) ? parametricRows(parametricFit(g.parametric) as NonNullable<ReturnType<typeof parametricFit>>, ref, labels, reply.options.level, row, gap, only, precision) : []),
       ...(g.pairwise && g.pairwise.length > 0
         ? [gap('g4'), ...g.pairwise.map((p, i) => row(`pair${i}`, pairLabel(p, labels), only(() => pairCell(p)), only(() => pairExact(p))))]
         : []),
@@ -141,6 +143,7 @@ export function logRankNotes(g: LogRankResult | undefined, input: Pick<LogRankIn
   const cox = g.cox;
   if (cox?.unavailable !== undefined) out.push({ id: g.id, label: 'Cox model', text: `No Cox model: ${cox.unavailable}.` });
   else if (cox?.proportionalHazards.unavailable !== undefined) out.push({ id: g.id, label: 'Cox model', text: `No test of proportional hazards: ${cox.proportionalHazards.unavailable}.` });
+  if (g.parametric && 'unavailable' in g.parametric) out.push({ id: g.id, label: 'Parametric model', text: `No parametric model: ${g.parametric.unavailable}.` });
   const m = g.rmst;
   if (m?.unavailable !== undefined) out.push({ id: g.id, label: 'RMST', text: `No restricted mean survival time: ${m.unavailable}.` });
   else if (m) {
@@ -207,6 +210,8 @@ export function logRankInterpretation(reply: LogRankReply, labels: Labels, headi
       const h = cox.proportionalHazards;
       if (h.unavailable === undefined) items.push([`Proportional hazards: ${h.p.value <= ALPHA ? 'the test rejected proportional hazards' : 'the test did not reject proportional hazards'} (chi-squared(${F(h.df.value)}) = ${F(h.statistic.value)}, ${pText(h.p.value)})${h.p.value <= ALPHA ? '; the hazard ratio is then an average over the follow-up, and the restricted mean survival time may describe the difference better' : ''}.`]);
     }
+    const par = parametricFit(g.parametric);
+    if (par) items.push(...parametricItems(par, referenceOf(g, reply), labels, level, precision));
     const m = g.rmst;
     if (m && m.unavailable === undefined) {
       items.push(r`Restricted mean survival time up to ${F(m.tau.value)}: ${g.groups.map((x) => { const v = m.groups.find((y) => y.id === x.id); return v ? `${labels[x.id] ?? x.id} ${F(v.value.value)} (${pct(m.level)} CI ${F(v.interval[0].value)} to ${F(v.interval[1].value)})` : ''; }).filter((t) => t !== '').join('; ')}.`);
@@ -220,6 +225,7 @@ export function logRankInterpretation(reply: LogRankReply, labels: Labels, headi
     ...(g?.hazardRatio ? [r`The ${b('hazard ratio')} of the other group over the reference group is from a Cox proportional hazards model with the group as its only covariate (${b('coxph')}), with a Wald interval; it assumes the hazards are in proportion over time.`] : []),
     ...(g?.cox ? [r`The ${b('Cox model')} of all the groups has the group as its only factor (${b('coxph')}, Efron's method for ties): the hazard ratio of each group over the first has a Wald interval and test; the model is tested by the likelihood ratio, Wald and score tests, and the assumption of proportional hazards by the test of scaled Schoenfeld residuals (${b('cox.zph')}).`] : []),
     ...(g?.rmst ? [r`The ${b('restricted mean survival time')} (RMST) is the area under the Kaplan-Meier curve up to the time ${b('tau')}: the mean time lived free of the event within that time. Its standard error is the one of ${b('survfit')}; the interval and the test of the difference between a group and the first (independent groups, standard errors added) use the normal distribution.`] : []),
+    ...(parametricFit(g?.parametric) ? [parametricMethods(parametricFit(g?.parametric) as NonNullable<ReturnType<typeof parametricFit>>, level)] : []),
     ...(g?.mantelHaenszel ? [r`The ${b('Mantel-Haenszel hazard ratio')} is exp(-(O - E) / V) from the log-rank statistics of the two groups (O - E: the events of the reference group observed minus expected; V: its variance), with an interval from the square root of V; it is the estimate that Prism calls Mantel-Haenszel (not verified), a one-step estimate close to the Cox ratio when the groups are not far apart.`] : []),
     ...(g?.pairwise ? [r`Every pair of groups was tested in the same way (${weights === 'gehan' ? 'by the Gehan-Breslow-Wilcoxon test' : weights === 'peto' ? 'by the Peto-Peto test' : 'by the log-rank test'}), and the p-values were adjusted by ${b("Holm's method")}.`] : []),
   ];

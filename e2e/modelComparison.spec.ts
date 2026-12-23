@@ -3,7 +3,7 @@ import { createEmptyProject, createXyTable } from '../src/model/defaults';
 import type { DataTable, NonlinearTest, Project, RegressionTest } from '../src/model/types';
 import { addAnalysis, addDataTable, setNonlinearTest, setRegressionTest } from '../src/state/commands';
 import { stringifyProject } from '../src/state/serialize';
-import { EXP41, GROWTH_VS_DECAY, LINE_VS_QUADRATIC, QUAD } from '../src/model/inference/__tests__/contract41Replies';
+import { EXP41, GROWTH_VS_DECAY, LINE_VS_QUADRATIC, QUAD } from '../src/model/inference/__tests__/curveFitReplies';
 import { openApp, openProject } from './helpers';
 
 /**

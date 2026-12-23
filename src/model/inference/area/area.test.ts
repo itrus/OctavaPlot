@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setNonlinearTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { AREA_BAD51, AREA_DR4LOG51, AREA_HYPERBOLA51, AREA_OUTSIDE51, AREA_WEIGHTED51, DR4LOG51, HYPERBOLA51 } from '../__tests__/contract51Replies';
+import { AREA_BAD51, AREA_DR4LOG51, AREA_HYPERBOLA51, AREA_OUTSIDE51, AREA_WEIGHTED51, DR4LOG51, HYPERBOLA51 } from '../__tests__/curveResultReplies';
 import { nonlinearRequest } from '../nonlinear/nonlinear';
 import { readNonlinearReply } from '../nonlinear/nonlinearReply';
 import { nonlinearRScript } from '../rScript';

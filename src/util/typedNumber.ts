@@ -14,3 +14,14 @@ export const typedWhere = (text: string, suits: (v: number) => boolean): number 
 
 /** Like `typedWhere`, but empty text is allowed and gives undefined (the setting is left to R's default or to the automatic choice). */
 export const typedOptional = (text: string, suits: (v: number) => boolean): number | undefined | null => (text.trim() === '' ? undefined : typedWhere(text, suits));
+
+/** The numbers of a list typed in an options window, separated by spaces, semicolons or line breaks (a trailing comma is dropped): the numbers (none for an empty text), or the first word that is not one. */
+export function typedNumberList(text: string): { values: number[]; error?: undefined } | { values?: undefined; error: string } {
+  const values: number[] = [];
+  for (const token of text.split(/[\s;]+/).map((t) => t.replace(/,+$/, '')).filter((t) => t !== '')) {
+    const v = typedNumber(token);
+    if (v === null) return { error: `"${token}" is not a number.` };
+    values.push(v);
+  }
+  return { values };
+}

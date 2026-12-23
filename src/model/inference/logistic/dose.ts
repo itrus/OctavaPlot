@@ -47,7 +47,7 @@ export function doseRequest(test: LogisticTest, level: number, input: DoseInput)
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'dose_proportion' as const,
-    options: { level, dose: c.dose.id, responders: c.responders.id, total: c.total.id, ...(test.link && test.link !== 'logit' ? { link: test.link } : {}), ...(test.xAt !== undefined ? { xAt: test.xAt } : {}) },
+    options: { level, dose: c.dose.id, responders: c.responders.id, total: c.total.id, ...(test.link && test.link !== 'logit' ? { link: test.link } : {}), ...(test.quasi === true ? { quasi: true as const } : {}), ...(test.xAt !== undefined ? { xAt: test.xAt } : {}) },
     input: { design: 'variables' as const, variables: [c.dose, c.responders, c.total].map((v) => ({ id: v.id, values: v.values })) },
   };
 }

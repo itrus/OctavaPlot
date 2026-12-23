@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { normalQuantile } from '../../../stats/special';
-import { BOXCOX_REPLY, BOXCOX_SERIES, STACKLOSS_BOXCOX } from '../__tests__/boxCoxReply';
-import { GROW, GROW_PROFILE, LOG_GROW } from '../__tests__/contract40Replies';
+import { BOXCOX_REPLY, BOXCOX_SERIES, STACKLOSS_BOXCOX, GROW, GROW_PROFILE, LOG_GROW, LM_CHECKS_REPLY, MULTIPLE_CHECKS_REPLY } from '../__tests__/fitGapsReplies';
 import { residualPlots } from '../../../chart/export/residualPlots';
 import { regressionPlotFits } from '../regressionText';
-import { LM_CHECKS_REPLY, MULTIPLE_CHECKS_REPLY } from '../__tests__/checksReplies';
 import { interpretationText } from '../methods';
 import { readMultipleReply } from '../multiple/multipleReply';
 import { multipleInterpretation, multipleSheet } from '../multiple/multipleText';

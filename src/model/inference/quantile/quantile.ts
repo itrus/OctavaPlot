@@ -1,4 +1,4 @@
-import { typedNumber } from '../../../util/typedNumber';
+import { typedNumberList } from '../../../util/typedNumber';
 
 /**
  * The quantile regression of a straight line (contract 54): the line fitted at chosen quantiles (quantreg::rq) beside the least-squares fit. The quantiles are kept in the settings of
@@ -15,12 +15,11 @@ export function normalQuantiles(values: unknown): number[] | undefined {
 
 /** Percentiles typed in Options (numbers above 0 and below 100, separated by spaces, commas or semicolons): the quantiles, or the reason the text cannot be used. */
 export function parseQuantilesText(text: string): { values: number[]; error?: undefined } | { values?: undefined; error: string } {
-  const tokens = text.split(/[\s;]+/).map((t) => t.replace(/,+$/, '')).filter((t) => t !== '');
+  const typed = typedNumberList(text);
+  if (typed.error !== undefined) return { error: typed.error };
   const out: number[] = [];
-  for (const token of tokens) {
-    const v = typedNumber(token);
-    if (v === null) return { error: `"${token}" is not a number.` };
-    if (!(v > 0 && v < 100)) return { error: `${token} is not a percentile: it must be above 0 and below 100.` };
+  for (const v of typed.values) {
+    if (!(v > 0 && v < 100)) return { error: `${v} is not a percentile: it must be above 0 and below 100.` };
     out.push(Number((v / 100).toPrecision(12)));
   }
   const kept = [...new Set(out)];

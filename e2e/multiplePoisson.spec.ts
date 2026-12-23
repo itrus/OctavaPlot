@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { POISSON_OFFSET61, VARIABLES61 } from '../src/model/inference/__tests__/contract61Replies';
+import { POISSON_OFFSET61, VARIABLES61 } from '../src/model/inference/__tests__/multipleFamiliesReplies';
 import { openApp, openProject } from './helpers';
 import { multipleProjectJson } from './nonlinearProject';
 

@@ -3,7 +3,7 @@ import type { Id } from '../../types';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
 import type { RegressionInput } from '../regression';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from '../report';
-import type { RocMeasures, RocProportion, RocReply, RocResult } from './rocReply';
+import type { PartialAuc, RocMeasures, RocProportion, RocReply, RocResult } from './rocReply';
 
 /** The results of a ROC curve as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
 
@@ -33,6 +33,16 @@ export function rocSheet(reply: RocReply, labels: Labels, precision = PRECISION_
     row(`${key}-j`, "Youden's J (sensitivity + specificity - 1)", ok((g) => n(pick(g)?.youdenJ, precision)), ok((g) => exact(pick(g)?.youdenJ)), { indent: true }),
     row(`${key}-counts`, 'True positives, false positives, true negatives, false negatives', ok((g) => { const m = pick(g); return m ? `${m.tp}, ${m.fp}, ${m.tn}, ${m.fn}` : ''; }), undefined, { indent: true }),
   ];
+  const partialRows = (pa: { from: number; to: number }) => {
+    const iv = (v: (g: RocResult) => PartialAuc['areaInterval'] | undefined, ex: boolean) => ok((g) => { const i = v(g); return i && Number.isFinite(i[0].value) ? (ex ? spanExact(i) : span(i, precision)) : ''; });
+    return [
+      gap('g-pauc'),
+      row('pauc', `Partial AUC, false positive rate ${fmt(pa.from, precision)} to ${fmt(pa.to, precision)}`, ok((g) => n(g.partialAuc?.area, precision)), ok((g) => exact(g.partialAuc?.area))),
+      row('pauc-ci', `${level} bootstrap CI`, iv((g) => g.partialAuc?.areaInterval, false), iv((g) => g.partialAuc?.areaInterval, true), { indent: true }),
+      row('pauc-std', 'Standardised partial AUC (McClish; 0.5 = chance, 1 = perfect)', ok((g) => n(g.partialAuc?.standardised, precision)), ok((g) => exact(g.partialAuc?.standardised)), { indent: true }),
+      row('pauc-std-ci', `${level} bootstrap CI`, iv((g) => g.partialAuc?.standardisedInterval, false), iv((g) => g.partialAuc?.standardisedInterval, true), { indent: true }),
+    ];
+  };
   const rows = [
     row('n', 'Number of points', (g) => String(g.n)),
     row('pos', 'Events (Y = 1)', (g) => (g.positives === undefined ? '' : String(g.positives))),
@@ -44,6 +54,7 @@ export function rocSheet(reply: RocReply, labels: Labels, precision = PRECISION_
     row('z', 'z (AUC = 0.5)', ok((g) => (finite(g.z) ? n(g.z, precision) : '')), ok((g) => (finite(g.z) ? exact(g.z) : '')), { indent: true }),
     row('p', 'P value (AUC = 0.5)', ok((g) => (g.p && finite(g.p) ? pCell(g.p.value) : '')), ok((g) => (g.p && finite(g.p) ? exact(g.p) : '')), { indent: true }),
     row('u', 'Mann-Whitney U', ok((g) => n(g.u, precision)), ok((g) => exact(g.u)), { indent: true }),
+    ...(reply.options.partialAuc ? partialRows(reply.options.partialAuc) : []),
     ...measures('best', "Best cutoff by Youden's J", (g) => g.youden),
     ...(reply.options.cutoff !== undefined ? measures('at', `At the cutoff ${fmt(reply.options.cutoff, precision)}`, (g) => g.atCutoff) : []),
   ];
@@ -80,11 +91,13 @@ export function rocInterpretation(reply: RocReply, labels: Labels, heading: stri
     const test = g.p && Number.isFinite(g.p.value) ? `; against 0.5 (no discrimination) z = ${F(g.z?.value ?? NaN)}, ${pText(g.p.value)}, ${g.p.value <= ALPHA ? 'so the score separates the outcomes better than chance' : 'so the score was not shown to separate the outcomes'}` : '';
     const best = `The best cutoff by Youden's J (${F(g.youden.youdenJ.value)}) was ${F(g.youden.cutoff?.value ?? NaN)}: ${higher ? 'a score at or above it' : 'a score at or below it'} is called positive, with ${measuresSentence(g.youden, level, F)}.`;
     const chosen = g.atCutoff ? ` At the cutoff ${F(g.atCutoff.cutoff?.value ?? NaN)}: ${measuresSentence(g.atCutoff, level, F)}.` : '';
-    return r`${name}: ${x} separated ${g.positives ?? 0} events from ${g.negatives ?? 0} non-events with an area under the ROC curve of ${F(auc)}${ci} (${grade}${test}). ${best}${chosen}`;
+    const pa = g.partialAuc ? ` The partial AUC over false positive rates ${F(g.partialAuc.from)} to ${F(g.partialAuc.to)} was ${F(g.partialAuc.area.value)} [${F(g.partialAuc.areaInterval[0].value)}, ${F(g.partialAuc.areaInterval[1].value)}], standardised ${F(g.partialAuc.standardised.value)} [${F(g.partialAuc.standardisedInterval[0].value)}, ${F(g.partialAuc.standardisedInterval[1].value)}] (${level} bootstrap CIs).` : '';
+    return r`${name}: ${x} separated ${g.positives ?? 0} events from ${g.negatives ?? 0} non-events with an area under the ROC curve of ${F(auc)}${ci} (${grade}${test}). ${best}${chosen}${pa}`;
   });
   const methods: Rich[] = [
     r`The ${b('ROC curve')} of each series plots the true positive rate (sensitivity) against the false positive rate (1 − specificity) at every cutoff of the score, where a score ${higher ? 'at or above' : 'at or below'} the cutoff is called positive; each distinct score is a cutoff. The ${b('area under the curve (AUC)')} is the probability that a randomly chosen event has a ${higher ? 'higher' : 'lower'} score than a randomly chosen non-event, ties counting half: it equals the ${b('Mann-Whitney')} statistic U divided by the product of the numbers of events and non-events. Its standard error and ${level} confidence interval (cut to 0 and 1) are ${b("DeLong's")}, from the placement values of each event and non-event, and the z test of an AUC of 0.5 uses that standard error; they need at least two events and two non-events.`,
     r`The ${b('best cutoff')} maximises ${b("Youden's")} J = sensitivity + specificity − 1 over the observed scores (the stricter of equal ones); it is chosen on the same data it is measured on, so its sensitivity and specificity are optimistic and need a second set to confirm. ${b('Sensitivity')}, ${b('specificity')}, the ${b('predictive values')} and the ${b('accuracy')} are proportions with exact ${b('Clopper-Pearson')} ${level} intervals. The predictive values depend on the share of events in these data, which is the study's and not the population's.`,
+    ...(reply.options.partialAuc ? [r`The ${b('partial AUC')} is the area under the curve between two false positive rates (here ${F(reply.options.partialAuc.from)} to ${F(reply.options.partialAuc.to)}, that is a specificity of ${F(1 - reply.options.partialAuc.to)} to ${F(1 - reply.options.partialAuc.from)}), taken exactly on the polyline through the points of the curve. The ${b('standardised')} value of McClish (1989), 0.5 (1 + (area − min) / (max − min)) with min the area under the diagonal over the range and max its width, is 0.5 for a score no better than chance and 1 for a perfect one (formula from the literature, not verified here). The intervals are percentile ${b('bootstrap')} intervals of 2000 resamples of the events and of the non-events separately with a fixed seed; they are approximate, above all for few events.`] : []),
   ];
   return buildInterpretation({ heading, items, tested: [], methods, software: reply.provenance, usesRstatix: false });
 }

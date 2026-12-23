@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { POTENCY50, REF50, TEST50 } from '../src/model/inference/__tests__/contract50Replies';
-import { openApp, openProject } from './helpers';
+import { POTENCY50, REF50, TEST50 } from '../src/model/inference/__tests__/curveResultReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { projectJson } from './nonlinearProject';
 
 /**
@@ -37,9 +37,13 @@ test('relative potency: the reference is chosen in Options, sent with the reques
   await expect(page.getByRole('tab', { name: 'Relative potency' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'Added results');
   await page.getByRole('combobox', { name: 'Reference series of the relative potency' }).selectOption({ index: 1 });
+  await optionsTab(page, 'Curve');
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('1/y');
+  await optionsTab(page, 'Added results');
   await expect(page.getByRole('combobox', { name: 'Reference series of the relative potency' })).toBeDisabled();
+  await optionsTab(page, 'Curve');
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('none');
   await page.getByRole('button', { name: 'Run' }).click();
   await expect.poll(() => sent.length).toBe(2);

@@ -4,7 +4,7 @@ import { addAnalysis, addDataTable, setBlandTest } from '../../../state/commands
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject, createXyTable } from '../../defaults';
 import type { DataTable } from '../../types';
-import { BLAND, BLAND_FLAT, BLAND_PARTIAL, BLAND_RATIO, FLAT47, PAIRS47, SHORT47 } from '../__tests__/contract47Replies';
+import { BLAND, BLAND_FLAT, BLAND_PARTIAL, BLAND_RATIO, FLAT47, PAIRS47, SHORT47 } from '../__tests__/blandReplies';
 import { interpretationText } from '../methods';
 import { blandRScript } from '../rScript';
 import { blandInput, blandRequest, blandTestOf, DEFAULT_BLAND_TEST, normalBlandTest } from './bland';

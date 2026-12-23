@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { MULTI64, VARIABLES64 } from '../src/model/inference/__tests__/contract64Replies';
+import { MULTI64, VARIABLES64 } from '../src/model/inference/__tests__/multipleFamiliesReplies';
 import { openApp, openProject } from './helpers';
 import { multipleProjectJson } from './nonlinearProject';
 

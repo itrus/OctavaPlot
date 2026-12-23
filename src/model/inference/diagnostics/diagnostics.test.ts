@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { regIncBeta, studentTUpperTail } from '../../../stats/special';
 import { createXyTable } from '../../defaults';
 import type { DataTable } from '../../types';
-import { LM_CHECKS_REPLY, LM_CHECKS_X, LM_CHECKS_Y, MULTIPLE_CHECKS_REPLY } from '../__tests__/checksReplies';
+import { LM_CHECKS_REPLY, LM_CHECKS_X, LM_CHECKS_Y, MULTIPLE_CHECKS_REPLY } from '../__tests__/fitGapsReplies';
 import { LM_ORIGIN_REPLY } from '../__tests__/rReplies';
 import { runsByCounting } from '../__tests__/runsByCounting';
 import { interpretationText } from '../methods';

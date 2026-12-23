@@ -90,7 +90,7 @@ function AnalysisThumb({ analysis, project }: { analysis: Analysis; project: Pro
       {analysis.kind === 'multigroup' && <span className="muted">{analysis.multiGroup ? MULTI_GROUP_INFO[multiGroupTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'correlation' && <span className="muted">{analysis.correlation ? CORRELATION_INFO[correlationTestOf(analysis).method].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'matched' && <span className="muted">{analysis.matched ? MATCHED_INFO[matchedTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
-      {analysis.kind === 'twoway' && <span className="muted">{analysis.twoWay ? twoWayTestOf(analysis).repeated ? 'Repeated measures on the categories' : `Type ${twoWayTestOf(analysis).ssType} sums of squares` : 'Settings not chosen yet'}</span>}
+      {analysis.kind === 'twoway' && <span className="muted">{analysis.twoWay ? twoWayTestOf(analysis).nested ? 'Nested replicates' : twoWayTestOf(analysis).repeated ? 'Repeated measures on the categories' : `Type ${twoWayTestOf(analysis).ssType} sums of squares` : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'assumptions' && <span className="muted">{analysis.assumptions ? `Levene about the ${assumptionsTestOf(analysis).center}` : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'repeated' && <span className="muted">{analysis.repeated ? REPEATED_INFO[repeatedTestOf(analysis).procedure].label : 'Settings not chosen yet'}</span>}
       {analysis.kind === 'nonlinear' && <span className="muted">{analysis.nonlinear ? NONLINEAR_INFO[nonlinearTestOf(analysis).model].label : 'Settings not chosen yet'}</span>}

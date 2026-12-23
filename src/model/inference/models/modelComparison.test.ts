@@ -4,7 +4,7 @@ import type { Project } from '../../types';
 import { addAnalysis, addDataTable, setNonlinearTest, setRegressionTest } from '../../../state/commands';
 import { parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { regIncBeta } from '../../../stats/special';
-import { BIND, BIND0, EXP41, GROWTH_VS_DECAY, HYPERBOLA_VS_DR4, LINE_VS_QUADRATIC, LINE_VS_QUADRATIC_ORIGIN, QUAD } from '../__tests__/contract41Replies';
+import { BIND, BIND0, EXP41, GROWTH_VS_DECAY, HYPERBOLA_VS_DR4, LINE_VS_QUADRATIC, LINE_VS_QUADRATIC_ORIGIN, QUAD } from '../__tests__/curveFitReplies';
 import { interpretationText } from '../methods';
 import { nonlinearRequest } from '../nonlinear/nonlinear';
 import { readNonlinearReply } from '../nonlinear/nonlinearReply';

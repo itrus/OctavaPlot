@@ -3,7 +3,7 @@ import { createEmptyProject } from '../../defaults';
 import type { Project } from '../../types';
 import { addAnalysis, addDataTable, setNonlinearTest, setRegressionTest } from '../../../state/commands';
 import { parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
-import { CURVE_COMPARED, CURVE_W, CURVES_W, DR45, DR45_2, LINE45, LINE_COMPARED, LINE_W, LINE_X, POLY_W } from '../__tests__/contract45Replies';
+import { CURVE_COMPARED, CURVE_W, CURVES_W, DR45, DR45_2, LINE45, LINE_COMPARED, LINE_W, LINE_X, POLY_W } from '../__tests__/weightedFitReplies';
 import { interpretationText } from '../methods';
 import { nonlinearRequest } from '../nonlinear/nonlinear';
 import { readNonlinearReply } from '../nonlinear/nonlinearReply';

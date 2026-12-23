@@ -9,12 +9,15 @@ import { sanitizeOrder } from '../model/table/groupOrder';
 import { type ChartStart, createChart, createColumnTable, createContingencyTable, createGroupedTable, createSurvivalTable, createGroup, createXyTable, defaultSummaryFor, nextGroupName, PRESET_KEYS, TYPE_PRESETS } from '../model/defaults';
 import { kindChangeEffects } from '../model/table/tableKind';
 import { analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
+import { normalRandom } from '../model/inference/nlmixed/nlmixed';
 import { comparedCurve, DEFAULT_NONLINEAR_TEST, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
 import { normalWeighting } from '../model/inference/models/weighting';
 import { normalUnknowns } from '../model/inference/unknowns/unknowns';
 import { normalPotency } from '../model/inference/potency/potency';
 import { normalArea } from '../model/inference/area/area';
-import { normalRocTest } from '../model/inference/roc/roc';
+import { normalQuantities } from '../model/inference/quantities/quantities';
+import { normalNlBootstrap } from '../model/inference/bootstrap/bootstrap';
+import { normalRocTest, sameRocTest } from '../model/inference/roc/roc';
 import { normalBlandTest, sameBlandTest } from '../model/inference/bland/bland';
 import { normalRegressionTest, regressionTestOf, regressionTestWritten } from '../model/inference/regression';
 import { normalMultipleTest } from '../model/inference/multiple/multiple';
@@ -833,22 +836,29 @@ export const setAnalysisResult = (id: Id, result: StoredResult): Command => (p) 
 export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'nonlinear' || !(level > 0 && level < 1)) return a;
+    if (test.mixed) {
+      const mixed = { random: normalRandom(test.mixed.random, test.model, test.xScale) };
+      const xScale = NONLINEAR_INFO[test.model].doseResponse ? test.xScale : ('conc' as const);
+      return a.nonlinear?.mixed !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === xScale && JSON.stringify(a.nonlinear.mixed) === JSON.stringify(mixed) ? a : { ...a, nonlinear: { model: test.model, xScale, mixed }, level };
+    }
     const other = comparedCurve(test);
     const constraints = normalConstraints(test);
     const unknowns = normalWeighting(test.weighting) ? undefined : normalUnknowns(test.unknowns);
     const potency = normalWeighting(test.weighting) || constraints || !NONLINEAR_INFO[test.model].doseResponse ? undefined : normalPotency(test.potency);
     const area = normalArea(test.area);
     const predict = normalUnknowns(test.predict);
-    const same = a.nonlinear !== undefined && a.level === level && JSON.stringify(a.nonlinear.predict) === JSON.stringify(predict) && a.nonlinear.area?.from === area?.from && a.nonlinear.area?.to === area?.to && JSON.stringify(a.nonlinear.unknowns) === JSON.stringify(unknowns) && a.nonlinear.potency?.reference === potency?.reference && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
+    const quantities = normalQuantities(test.quantities);
+    const bootstrap = normalWeighting(test.weighting) === 'power' ? undefined : normalNlBootstrap(test.bootstrap);
+    const same = a.nonlinear !== undefined && a.nonlinear.mixed === undefined && a.level === level && JSON.stringify(a.nonlinear.quantities) === JSON.stringify(quantities) && a.nonlinear.bootstrap === bootstrap && JSON.stringify(a.nonlinear.predict) === JSON.stringify(predict) && a.nonlinear.area?.from === area?.from && a.nonlinear.area?.to === area?.to && JSON.stringify(a.nonlinear.unknowns) === JSON.stringify(unknowns) && a.nonlinear.potency?.reference === potency?.reference && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
       && JSON.stringify(a.nonlinear.constraints) === JSON.stringify(constraints) && (a.nonlinear.profile === true) === (test.profile === true) && normalWeighting(a.nonlinear.weighting) === normalWeighting(test.weighting);
-    const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, unknowns: _u, potency: _po, area: _ar, predict: _pd, ...rest } = test;
-    return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(area ? { area } : {}), ...(predict ? { predict } : {}) }, level };
+    const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, unknowns: _u, potency: _po, area: _ar, predict: _pd, quantities: _qn, bootstrap: _bs, ...rest } = test;
+    return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined ? { bootstrap } : {}), ...(predict ? { predict } : {}) }, level };
   });
 
 /** The settings of a logistic regression, from its settings window: the extra probability whose X is given and the confidence level in one step. The same settings again make no undo step, except the first time. */
 export const setLogisticTest = (id: Id, test: LogisticTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
-    if (a.kind !== 'logistic' || !(level > 0 && level < 1) || (test.xAt !== undefined && !(test.xAt > 0 && test.xAt < 100)) || (test.grouped !== undefined && (!test.grouped.responders || !test.grouped.total || test.grouped.responders === test.grouped.total)) || (test.link !== undefined && test.grouped === undefined) || (test.firth === true && test.grouped !== undefined)) return a;
+    if (a.kind !== 'logistic' || !(level > 0 && level < 1) || (test.xAt !== undefined && !(test.xAt > 0 && test.xAt < 100)) || (test.grouped !== undefined && (!test.grouped.responders || !test.grouped.total || test.grouped.responders === test.grouped.total)) || (test.link !== undefined && test.grouped === undefined) || (test.quasi !== undefined && test.grouped === undefined) || (test.firth === true && test.grouped !== undefined)) return a;
     const next = normalLogisticTest(test);
     const same = a.logistic !== undefined && a.level === level && JSON.stringify(normalLogisticTest(a.logistic)) === JSON.stringify(next);
     return same ? a : { ...a, logistic: next, level };
@@ -860,12 +870,13 @@ const normalLogisticTest = (test: LogisticTest): LogisticTest => ({
   ...(test.firth === true && !test.grouped ? { firth: true as const } : {}),
   ...(test.grouped ? { grouped: { responders: test.grouped.responders, total: test.grouped.total } } : {}),
   ...(test.grouped && test.link && test.link !== 'logit' ? { link: test.link } : {}),
+  ...(test.grouped && test.quasi === true ? { quasi: true as const } : {}),
 });
 
 /** The settings of a multiple regression, from its settings window: the variable explained, the predictors, the origin, the power and the confidence level in one step. The same settings again make no undo step, except the first time. */
 export const setMultipleTest = (id: Id, test: MultipleTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
-    if (a.kind !== 'multiple' || !(level > 0 && level < 1) || test.dependent === '' || test.predictors?.includes(test.dependent) || (test.offset !== undefined && (test.offset === test.dependent || test.predictors?.includes(test.offset))) || (test.offset !== undefined && test.poisson !== true) || (test.family !== undefined && test.poisson !== true) || (test.reference !== undefined && (test.multinomial !== true || !Number.isFinite(test.reference)))) return a;
+    if (a.kind !== 'multiple' || !(level > 0 && level < 1) || test.dependent === '' || test.predictors?.includes(test.dependent) || (test.offset !== undefined && (test.offset === test.dependent || test.predictors?.includes(test.offset))) || (test.offset !== undefined && test.poisson !== true) || (test.family !== undefined && test.poisson !== true) || (test.event !== undefined && (test.cox !== true || test.event === test.dependent || test.predictors?.includes(test.event))) || (test.reference !== undefined && (test.multinomial !== true || !Number.isFinite(test.reference)))) return a;
     const next = normalMultipleTest(test);
     const same = a.multiple !== undefined && a.level === level && JSON.stringify(normalMultipleTest(a.multiple)) === JSON.stringify(next);
     return same ? a : { ...a, multiple: next, level };
@@ -917,7 +928,7 @@ export const setRocTest = (id: Id, test: RocTest, level: number): Command => (p)
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'roc' || !(level > 0 && level < 1) || (test.cutoff !== undefined && !Number.isFinite(test.cutoff))) return a;
     const next = normalRocTest(test);
-    const same = a.roc !== undefined && a.level === level && a.roc.direction === next.direction && a.roc.cutoff === next.cutoff;
+    const same = a.roc !== undefined && a.level === level && sameRocTest(a.roc, next);
     return same ? a : { ...a, roc: next, level };
   });
 
@@ -925,7 +936,7 @@ export const setRocTest = (id: Id, test: RocTest, level: number): Command => (p)
 export const setTwoWayTest = (id: Id, test: TwoWayTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'twoway' || !(level > 0 && level < 1)) return a;
-    const same = a.twoWay !== undefined && a.level === level && a.twoWay.ssType === test.ssType && a.twoWay.postHoc === test.postHoc && a.twoWay.repeated === test.repeated;
+    const same = a.twoWay !== undefined && a.level === level && a.twoWay.ssType === test.ssType && a.twoWay.postHoc === test.postHoc && a.twoWay.repeated === test.repeated && (a.twoWay.keepMissing ?? false) === (test.keepMissing ?? false) && (a.twoWay.nested ?? false) === (test.nested ?? false);
     return same ? a : { ...a, twoWay: { ...test }, level };
   });
 
@@ -941,7 +952,7 @@ export const setAssumptionsTest = (id: Id, test: AssumptionsTest, level: number)
 export const setRepeatedTest = (id: Id, test: RepeatedTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'repeated' || !(level > 0 && level < 1)) return a;
-    const same = a.repeated !== undefined && a.level === level && a.repeated.procedure === test.procedure && a.repeated.postHoc === test.postHoc;
+    const same = a.repeated !== undefined && a.level === level && a.repeated.procedure === test.procedure && a.repeated.postHoc === test.postHoc && a.repeated.correlation === test.correlation && a.repeated.family === test.family;
     return same ? a : { ...a, repeated: { ...test }, level };
   });
 
@@ -949,7 +960,7 @@ export const setRepeatedTest = (id: Id, test: RepeatedTest, level: number): Comm
 export const setLogRankTest = (id: Id, test: LogRankTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'logrank' || !(level > 0 && level < 1)) return a;
-    const same = a.logRank !== undefined && a.level === level && a.logRank.weights === test.weights && a.logRank.rmstTau === test.rmstTau && a.logRank.riskStep === test.riskStep && a.logRank.reference === test.reference;
+    const same = a.logRank !== undefined && a.level === level && a.logRank.weights === test.weights && a.logRank.rmstTau === test.rmstTau && a.logRank.riskStep === test.riskStep && a.logRank.reference === test.reference && a.logRank.parametric === test.parametric;
     return same ? a : { ...a, logRank: { ...test }, level };
   });
 

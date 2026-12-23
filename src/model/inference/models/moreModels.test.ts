@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setNonlinearTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { GAUSSIAN57, GAUSSIAN_BOUND57, GAUSSIAN_UNKNOWNS57, GOMPERTZ57, LOGISTIC57, LOGISTIC_DOWN57, LOGISTIC_VS_GOMPERTZ57, POINTS57, SUBSTRATE57, WEIBULL57 } from '../__tests__/contract57Replies';
+import { GAUSSIAN57, GAUSSIAN_BOUND57, GAUSSIAN_UNKNOWNS57, GOMPERTZ57, LOGISTIC57, LOGISTIC_DOWN57, LOGISTIC_VS_GOMPERTZ57, POINTS57, SUBSTRATE57, WEIBULL57 } from '../__tests__/curveFitReplies';
 import { nonlinearParameters, nonlinearRequest, NONLINEAR_INFO } from '../nonlinear/nonlinear';
 import { readNonlinearReply } from '../nonlinear/nonlinearReply';
 import { nonlinearRScript } from '../rScript';

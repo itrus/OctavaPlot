@@ -2,12 +2,20 @@ import { useState, type ReactNode } from 'react';
 import { Modal } from '../dialogs/DialogShell';
 import { DisplayOptions, type DisplayChoice } from './DisplayOptions';
 
+/** A further tab of an Options window, between the first and More: a group of options that go together (the analyses added to the fit, say). */
+export interface OptionTab {
+  id: string;
+  label: string;
+  content: ReactNode;
+}
+
 /**
- * The Options window of an analysis: what the table is read as (`about`), the options that choose the test (`children`) on the first tab, and on the
- * second the less important ones (`more`) above the display options (with the Shapiro-Wilk checkboxes when `shapiro`). Run calls `onRun`; it is
- * disabled, and Enter does nothing, while `ready` is false (a field typed wrong).
+ * The Options window of an analysis: what the table is read as (`about`), the options that choose the test (`children`) on the first tab (named
+ * `mainLabel`, "Test" when not given), then any `tabs` of options that go together, and last the tiny ones (`more`: the confidence level, the seed, the
+ * number of resamples) above the display options (with the Shapiro-Wilk checkboxes when `shapiro`). Run calls `onRun`; it is disabled, and Enter does
+ * nothing, while `ready` is false (a field typed wrong).
  */
-export function AnalysisOptionsDialog({ title, about, ready = true, onRun, onClose, display, onDisplay, shapiro = false, more, children }: {
+export function AnalysisOptionsDialog({ title, about, ready = true, onRun, onClose, display, onDisplay, shapiro = false, mainLabel = 'Test', tabs = [], more, children }: {
   title: string;
   about: ReactNode;
   ready?: boolean;
@@ -16,42 +24,45 @@ export function AnalysisOptionsDialog({ title, about, ready = true, onRun, onClo
   display: DisplayChoice;
   onDisplay: (next: DisplayChoice) => void;
   shapiro?: boolean;
+  mainLabel?: string;
+  tabs?: ReadonlyArray<OptionTab>;
   more?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <Modal title={title} confirmLabel="Run" onConfirm={onRun} onClose={onClose} confirmDisabled={!ready}>
       <p className="muted">{about}</p>
-      <OptionTabs more={
-        <div className="test-options">
-          {more}
-          <DisplayOptions value={display} onChange={onDisplay} shapiro={shapiro} />
-        </div>
-      }>
-        {children}
-      </OptionTabs>
+      <OptionTabs
+        tabs={[
+          { id: 'main', label: mainLabel, content: children },
+          ...tabs,
+          { id: 'more', label: 'More', content: (
+            <div className="test-options">
+              {more}
+              <DisplayOptions value={display} onChange={onDisplay} shapiro={shapiro} />
+            </div>
+          ) },
+        ]}
+      />
     </Modal>
   );
 }
 
-/**
- * The body of the Options window of an analysis in two tabs: the options that choose the test (`children`) and the less important ones
- * (`more`: what is shown, the digits, the seed of a bootstrap and so on), so that the first tab stays short.
- */
-function OptionTabs({ more, children }: { more: ReactNode; children: ReactNode }) {
-  const [tab, setTab] = useState<'main' | 'more'>('main');
-  const tabs = [['main', 'Test'], ['more', 'More']] as const;
+/** The body of the Options window of an analysis in tabs, so that the first one stays short. */
+function OptionTabs({ tabs }: { tabs: ReadonlyArray<OptionTab> }) {
+  const [tab, setTab] = useState(tabs[0].id);
+  const shown = tabs.find((t) => t.id === tab) ?? tabs[0];
   return (
     <>
       <div className="format-tabs" role="tablist" aria-label="Options">
-        {tabs.map(([id, label]) => (
-          <button key={id} type="button" role="tab" id={`option-tab-${id}`} aria-selected={tab === id} aria-controls="option-tab-panel" className={`format-tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>
+        {tabs.map(({ id, label }) => (
+          <button key={id} type="button" role="tab" id={`option-tab-${id}`} aria-selected={shown.id === id} aria-controls="option-tab-panel" className={`format-tab${shown.id === id ? ' active' : ''}`} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
       </div>
-      <div id="option-tab-panel" role="tabpanel" aria-labelledby={`option-tab-${tab}`}>
-        {tab === 'main' ? children : more}
+      <div id="option-tab-panel" role="tabpanel" aria-labelledby={`option-tab-${shown.id}`}>
+        {shown.content}
       </div>
     </>
   );

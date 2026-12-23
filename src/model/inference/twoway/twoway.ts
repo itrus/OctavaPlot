@@ -45,7 +45,8 @@ interface TwoWaySubject {
   /** The ID of its series (its group). */
   column: Id;
   label: string;
-  values: number[];
+  /** In the order of the categories; null where the subject has no value (only when the subjects with missing values are kept). */
+  values: Array<number | null>;
 }
 
 export interface TwoWayInput {
@@ -63,7 +64,7 @@ export interface TwoWayInput {
 
 const refused = (refusal: string, notes: string[] = []): TwoWayInput => ({ cells: [], rows: [], columns: [], notes, refusal });
 
-export function twoWayInput(source: DataTable, repeated = false): TwoWayInput {
+export function twoWayInput(source: DataTable, repeated = false, keepMissing = false): TwoWayInput {
   if (source.kind !== 'grouped') return refused('A two-way ANOVA needs a grouped table: the categories (rows) are one factor, the series the other, and the replicates the values.');
   const g = groupedAsColumns(source);
   if (g.refusal || !g.table) return refused(g.refusal ?? 'This grouped table cannot be analysed.');
@@ -82,7 +83,7 @@ export function twoWayInput(source: DataTable, repeated = false): TwoWayInput {
   const empty = cells.filter((c) => c.values.length === 0);
   if (empty.length > 0) return refused(`Every category needs values in every series for a two-way ANOVA; ${empty.length === 1 ? 'this cell has none' : 'these cells have none'}: ${empty.slice(0, 5).map((c) => c.label).join('; ')}${empty.length > 5 ? '; …' : ''}.`);
   if (!repeated && cells.every((c) => c.values.length < 2)) return refused('A two-way ANOVA needs replicates: at least one cell must have 2 or more values to estimate the error.');
-  if (repeated) return repeatedInput(g.table.groups, cells, rows, columns);
+  if (repeated) return repeatedInput(g.table.groups, cells, rows, columns, keepMissing);
   const notes: string[] = [];
   const sizes = new Set(cells.map((c) => c.values.length));
   if (sizes.size > 1) notes.push('The cells have different numbers of values (an unbalanced design): the sums of squares depend on their type, set in Options.');
@@ -91,28 +92,36 @@ export function twoWayInput(source: DataTable, repeated = false): TwoWayInput {
 
 /**
  * Repeated measures on the categories (a mixed design): the replicates of a series are its subjects, each measured in every category, so a subject is the
- * k-th replicate of a series in every category. A subject with a value missing in some category is left out (counted); the series are the groups of subjects.
+ * k-th replicate of a series in every category. A subject with a value missing in some category is left out (counted), or with keepMissing kept with the values it has
+ * (the mixed-effects model); the series are the groups of subjects.
  */
-function repeatedInput(groups: DataTable['groups'], cells: TwoWayCell[], rows: TwoWayInput['rows'], columns: TwoWayInput['columns']): TwoWayInput {
+function repeatedInput(groups: DataTable['groups'], cells: TwoWayCell[], rows: TwoWayInput['rows'], columns: TwoWayInput['columns'], keepMissing: boolean): TwoWayInput {
   const byCell = new Map(groups.map((g) => [g.id, scanColumn(g).cells]));
   const subjects: TwoWaySubject[] = [];
   let dropped = 0;
+  let kept = 0;
+  let absent = 0;
   for (const c of columns) {
     const replicates = Math.max(0, ...rows.map((r) => byCell.get(`${r.id}${CELL_SEP}${c.id}`)?.length ?? 0));
     for (let k = 0; k < replicates; k += 1) {
       const values = rows.map((r) => byCell.get(`${r.id}${CELL_SEP}${c.id}`)?.[k] ?? null);
       if (values.every((v) => v === null)) continue;
       if (values.some((v) => v === null)) {
-        dropped += 1;
-        continue;
+        if (!keepMissing) {
+          dropped += 1;
+          continue;
+        }
+        kept += 1;
+        absent += values.filter((v) => v === null).length;
       }
-      subjects.push({ id: `${c.id}#${k + 1}`, column: c.id, label: `${c.label}: subject ${k + 1}`, values: values as number[] });
+      subjects.push({ id: `${c.id}#${k + 1}`, column: c.id, label: `${c.label}: subject ${k + 1}`, values });
     }
   }
   const notes: string[] = [];
   if (dropped > 0) notes.push(`${dropped} ${dropped === 1 ? 'subject' : 'subjects'} with a value missing in some category ${dropped === 1 ? 'was' : 'were'} left out (every replicate of a series is a subject measured in every category).`);
+  if (kept > 0) notes.push(`${kept} ${kept === 1 ? 'subject' : 'subjects'} with values missing ${kept === 1 ? 'was' : 'were'} kept with the values ${kept === 1 ? 'it has' : 'they have'} (${absent} ${absent === 1 ? 'value' : 'values'} missing in all), by a mixed-effects model.`);
   const none = columns.filter((c) => !subjects.some((s) => s.column === c.id)).map((c) => c.label);
-  if (none.length > 0) return { ...refused(`Every series needs at least one subject measured in every category; ${none.join(', ')} ${none.length === 1 ? 'has' : 'have'} none.`, notes), rows, columns };
+  if (none.length > 0) return { ...refused(`Every series needs at least one subject ${keepMissing ? 'with a value' : 'measured in every category'}; ${none.join(', ')} ${none.length === 1 ? 'has' : 'have'} none.`, notes), rows, columns };
   if (subjects.length <= columns.length) return { ...refused('A mixed design needs more subjects than series: at least one series needs 2 subjects (replicates), each measured in every category.', notes), rows, columns };
   if (new Set(subjects.map((s) => s.column).map((c) => subjects.filter((x) => x.column === c).length)).size > 1) notes.push('The series have different numbers of subjects (an unbalanced design): the sums of squares are of type III.');
   return { cells, subjects, rows, columns, notes, refusal: null };
@@ -124,7 +133,7 @@ export function twoWayRequest(test: TwoWayTest, level: number, input: TwoWayInpu
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'twoway' as const,
-    options: { level, ssType: test.ssType, postHoc: test.postHoc, ...(test.repeated ? { repeated: true as const } : {}) },
+    options: { level, ssType: test.ssType, postHoc: test.repeated && test.keepMissing ? ('none' as const) : test.postHoc, ...(test.repeated ? { repeated: true as const } : {}), ...(test.repeated && test.keepMissing ? { mixedModel: true as const } : {}) },
     input: test.repeated && input.subjects
       ? { design: 'mixed' as const, rows: input.rows.map((r) => r.id), columns: input.columns.map((c) => c.id), subjects: input.subjects.map((s) => ({ id: s.id, column: s.column, values: s.values })) }
       : { design: 'twoway' as const, cells: input.cells.map((c) => ({ id: c.id, row: c.row, column: c.column, values: c.values })) },

@@ -4,8 +4,7 @@ import { addAnalysis, addDataTable, setBlandTest } from '../../../state/commands
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject, createXyTable } from '../../defaults';
 import type { DataTable } from '../../types';
-import { DEMING248, FALLING48, LINES48, LINES_FALLING48, LINES_PARTIAL48, LINES_TIES48, TIES48 } from '../__tests__/contract48Replies';
-import { PAIRS47 } from '../__tests__/contract47Replies';
+import { DEMING248, FALLING48, LINES48, LINES_FALLING48, LINES_PARTIAL48, LINES_TIES48, TIES48, PAIRS47 } from '../__tests__/blandReplies';
 import { interpretationText } from '../methods';
 import { blandRScript } from '../rScript';
 import { blandInput, blandRequest, normalBlandTest, sameBlandTest } from './bland';
@@ -200,7 +199,7 @@ describe('the sheet and the words', () => {
     expect(text).toContain('Deming WE. Statistical adjustment of data');
     expect(text).toContain('Passing H, Bablok W.');
     expect(text).toContain('leave-one-out jackknife');
-    expect(text).toContain('The test of linearity (Cusum) is not given');
+    expect(text).toContain('without a P value');
     const plain = interpretationText(blandInterpretation(read(LINES_FALLING48), labels, 'x', { xLabel: 'Method A' }, 4));
     expect(plain).toContain('No Passing-Bablok regression: most of the slopes are below -1');
   });

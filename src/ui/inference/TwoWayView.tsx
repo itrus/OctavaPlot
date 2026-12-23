@@ -14,6 +14,7 @@ import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
+import { NestedView } from './nested/NestedView';
 
 /**
  * The two-way ANOVA of a grouped table, calculated by R like the other analyses: the effects of the categories and of the series and their interaction,
@@ -21,15 +22,21 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
  * for in a window before the first run; Options… opens it again. The tabs and the commands are the shared RAnalysisView. Nothing of a run is stored in
  * the project.
  */
-export function TwoWayView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
+export function TwoWayView(props: { analysisId: string; onContent?: ContentOut }) {
+  // Nested replicates (a choice in Options) have a view of their own, with another reply.
+  const { analysis } = useAnalysisBase(props.analysisId);
+  return analysis?.twoWay?.nested === true ? <NestedView {...props} /> : <ClassicTwoWayView {...props} />;
+}
+
+function ClassicTwoWayView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, convention, precision } = useAnalysisBase(analysisId);
   const test = analysis ? twoWayTestOf(analysis) : null;
 
-  const input = useMemo(() => (table ? twoWayInput(table, test?.repeated ?? false) : null), [table, test?.repeated]);
+  const input = useMemo(() => (table ? twoWayInput(table, test?.repeated ?? false, test?.keepMissing === true) : null), [table, test?.repeated, test?.keepMissing]);
   const request = useMemo(
     // The options are compared by value: twoWayTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? twoWayRequest(test, analysis.level, input) : null),
-    [configured, test?.ssType, test?.postHoc, test?.repeated, analysis?.level, input],
+    [configured, test?.ssType, test?.postHoc, test?.repeated, test?.keepMissing, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readTwoWayReply(r.shown)), [r.shown]);

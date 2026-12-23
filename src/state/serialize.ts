@@ -1,3 +1,4 @@
+import { normalRandom } from '../model/inference/nlmixed/nlmixed';
 import { checkSettings } from '../model/options/settingSchema';
 import { CHART_SCHEMA, STYLE_SCHEMA } from '../model/project/chartSchema';
 import { ANNOTATION_LINE_SPACING, CHART_PX_MAX, createChart, DEFAULT_STYLE, DEFAULT_SURVIVAL, TYPE_PRESETS } from '../model/defaults';
@@ -23,11 +24,14 @@ import { highlightOf } from '../model/project/highlight';
 import { FILE_FORMAT, FILE_VERSION, migrateRead, migrateShape, upgradeToCurrent } from './migrate';
 import { DEFAULT_ONE_SAMPLE_TEST } from '../model/inference/oneSample';
 import { isWeighting } from '../model/inference/models/weighting';
+import { normalSegmentedAt, normalSmoothK, normalSmoothSpan } from '../model/inference/regressionSettings';
 import { normalUnknowns } from '../model/inference/unknowns/unknowns';
 import { normalRobust } from '../model/inference/robust/robust';
 import { normalQuantiles } from '../model/inference/quantile/quantile';
 import { normalPotency } from '../model/inference/potency/potency';
 import { normalArea } from '../model/inference/area/area';
+import { normalQuantities } from '../model/inference/quantities/quantities';
+import { normalNlBootstrap } from '../model/inference/bootstrap/bootstrap';
 import { MAX_POLYNOMIAL_DEGREE, normalRegressionTest, regressionTestWritten, Y_POWERS } from '../model/inference/regression';
 import { DEFAULT_TWO_GROUP_TEST } from '../model/inference/twoGroup';
 import { DEFAULT_MULTI_GROUP_TEST, MULTI_GROUP_INFO } from '../model/inference/multiGroup';
@@ -37,14 +41,15 @@ import { hasResultTexts } from '../model/project/layoutResults';
 import { DEFAULT_MATCHED_TEST } from '../model/inference/matched';
 import { DEFAULT_NONLINEAR_TEST, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
 import { DEFAULT_AUC_TEST } from '../model/inference/auc/auc';
-import { DEFAULT_ROC_TEST } from '../model/inference/roc/roc';
-import { DEFAULT_BLAND_TEST } from '../model/inference/bland/bland';
+import { DEFAULT_ROC_TEST, validPartialRange } from '../model/inference/roc/roc';
+import { keptCalibrationGroups } from '../model/inference/multiple/multiple';
+import { DEFAULT_BLAND_TEST, normalBootstrap } from '../model/inference/bland/bland';
 import { DEFAULT_OUTLIERS_TEST } from '../model/inference/outliers/outliers';
 import { DEFAULT_LOGRANK_TEST } from '../model/inference/survival/logrank';
 import { DEFAULT_REPEATED_TEST } from '../model/inference/repeated/repeated';
 import { DEFAULT_ASSUMPTIONS_TEST } from '../model/inference/assumptions/assumptions';
 import { DEFAULT_TWO_WAY_TEST } from '../model/inference/twoway/twoway';
-import type { RegressionTest, Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, RocTest, BlandTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
+import type { RegressionTest, Analysis, AnalysisKind, Chart, ChartLayer, Drawing, DrawingPoint, LineEnd, LineStyle, Layout, ChartType, OneSampleTest, TestSides, TwoGroupTest, MultiGroupTest, CorrelationTest, ContingencyTest, MatchedTest, LogRankTest, NonlinearTest, LogisticTest, MultipleTest, AucTest, RocTest, BlandTest, OutliersTest, RepeatedTest, AssumptionsTest, TwoWayTest, PAdjust, SurvivalOptions, SurvivalDistribution, DataTable, Id, Project, ResultStat, SummarySpec } from '../model/types';
 import { clamp, isHex } from '../model/sanitize';
 import { isPrecision } from '../model/inference/report';
 import { isStarsConvention } from '../model/inference/display';
@@ -169,11 +174,23 @@ function parseMatchedTest(raw: unknown, path: string, notes: string[]): MatchedT
 /** The settings of a two-way ANOVA; a setting that cannot be read takes its default, with a note. */
 function parseTwoWayTest(raw: unknown, path: string, notes: string[]): TwoWayTest {
   const { pick } = testReader(raw, DEFAULT_TWO_WAY_TEST, path, notes);
-  return {
+  const test: TwoWayTest = {
     ssType: pick('ssType', oneOf<TwoWayTest['ssType']>('II', 'III')),
     postHoc: pick('postHoc', oneOf<TwoWayTest['postHoc']>('none', 'tukey', 'series', 'categories')),
     repeated: pick('repeated', (v): v is boolean => typeof v === 'boolean'),
   };
+  const nest = isObj(raw) ? raw.nested : undefined;
+  if (nest !== undefined) {
+    if (nest !== true) notes.push(`${path}.nested could not be read (true); the two-way ANOVA is used.`);
+    else if (test.repeated) notes.push(`${path}.nested was left out: it does not go with repeated measures.`);
+    else return { ...test, postHoc: 'none', nested: true };
+  }
+  const keep = isObj(raw) ? raw.keepMissing : undefined;
+  if (keep === undefined) return test;
+  if (keep !== true) notes.push(`${path}.keepMissing could not be read (true); the subjects with missing values are left out.`);
+  else if (!test.repeated) notes.push(`${path}.keepMissing was left out: it needs repeated measures.`);
+  else return { ...test, postHoc: 'none', keepMissing: true };
+  return test;
 }
 
 /** The settings of the assumption checks; a setting that cannot be read takes its default, with a note. */
@@ -196,10 +213,24 @@ function parseOutliersTest(raw: unknown, path: string, notes: string[]): Outlier
 /** The settings of a repeated-measures analysis; a setting that cannot be read takes its default, with a note. */
 function parseRepeatedTest(raw: unknown, path: string, notes: string[]): RepeatedTest {
   const { pick } = testReader(raw, DEFAULT_REPEATED_TEST, path, notes);
-  return {
+  const test: RepeatedTest = {
     procedure: pick('procedure', oneOf<RepeatedTest['procedure']>('rm_anova', 'friedman', 'rm_mixed')),
     postHoc: pick('postHoc', oneOf<RepeatedTest['postHoc']>('pairwise', 'none')),
   };
+  const cor = isObj(raw) ? raw.correlation : undefined;
+  const fam = isObj(raw) ? raw.family : undefined;
+  let out = test;
+  if (fam !== undefined) {
+    if (fam !== 'binomial' && fam !== 'poisson') notes.push(`${path}.family could not be read (binomial or poisson); the values are taken as numbers with a normal error.`);
+    else if (test.procedure !== 'rm_mixed') notes.push(`${path}.family was left out: it needs the mixed-effects model.`);
+    else out = { ...test, family: fam };
+  }
+  if (cor === undefined) return out;
+  if (cor !== 'ar1') notes.push(`${path}.correlation could not be read (ar1); the random intercept is used.`);
+  else if (test.procedure !== 'rm_mixed') notes.push(`${path}.correlation was left out: it needs the mixed-effects model.`);
+  else if (out.family !== undefined) notes.push(`${path}.correlation was left out: it cannot be combined with family.`);
+  else return { ...out, correlation: 'ar1' };
+  return out;
 }
 
 /** The settings of a nonlinear regression; a setting that cannot be read takes its default, with a note (an ECx outside 0 to 100 is left out). */
@@ -208,7 +239,7 @@ function parseNonlinearTest(raw: unknown, path: string, notes: string[]): Nonlin
   const ecx = isObj(raw) ? raw.ecx : undefined;
   const okEcx = typeof ecx === 'number' && Number.isFinite(ecx) && ecx > 0 && ecx < 100;
   if (ecx !== undefined && !okEcx) notes.push(`${path}.ecx had an invalid value and was left out.`);
-  const model = pick('model', oneOf<NonlinearTest['model']>('dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull'));
+  const model = pick('model', oneOf<NonlinearTest['model']>('dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'));
   // The curve to compare with (since 21 December 2026): another curve, or none.
   const cw = isObj(raw) ? raw.compareWith : undefined;
   const okCompare = typeof cw === 'string' && Object.prototype.hasOwnProperty.call(NONLINEAR_INFO, cw) && cw !== model;
@@ -235,7 +266,7 @@ function parseNonlinearTest(raw: unknown, path: string, notes: string[]): Nonlin
   if (pf !== undefined && typeof pf !== 'boolean') notes.push(`${path}.profile could not be read (true or false); the intervals are not profiled.`);
   // Fixed weights (since 21 December 2026): one of the four, or none.
   const wg = isObj(raw) ? raw.weighting : undefined;
-  if (wg !== undefined && !isWeighting(wg)) notes.push(`${path}.weighting could not be read (1/y, 1/y2, 1/x or 1/x2); the fit is not weighted.`);
+  if (wg !== undefined && !isWeighting(wg)) notes.push(`${path}.weighting could not be read (1/y, 1/y2, 1/x, 1/x2 or power); the fit is not weighted.`);
   // Unknowns of a standard curve (since 22 December 2026): finite numbers, not with weights.
   const uk = isObj(raw) ? raw.unknowns : undefined;
   const unknowns = normalUnknowns(uk);
@@ -249,10 +280,27 @@ function parseNonlinearTest(raw: unknown, path: string, notes: string[]): Nonlin
   const ar = isObj(raw) ? raw.area : undefined;
   const area = normalArea(ar);
   if (ar !== undefined && !area) notes.push(`${path}.area could not be read (finite from and to, from below to); no area is given.`);
+  const qn = isObj(raw) ? raw.quantities : undefined;
+  const quantities = normalQuantities(qn);
+  if (qn !== undefined && !quantities) notes.push(`${path}.quantities could not be read (1 to 5 entries with a name and a formula); no own quantities are given.`);
+  const bs = isObj(raw) ? raw.bootstrap : undefined;
+  const bootstrap = normalNlBootstrap(bs);
+  if (bs !== undefined && bootstrap === undefined) notes.push(`${path}.bootstrap could not be read (a whole number from 200 to 5000); no bootstrap is run.`);
+  if (bootstrap !== undefined && wg === 'power') notes.push(`${path}.bootstrap was left out: it is not offered with weights estimated from the data.`);
   const pd = isObj(raw) ? raw.predict : undefined;
   const predict = normalUnknowns(pd);
   if (pd !== undefined && !predict) notes.push(`${path}.predict could not be read (1 to 1000 finite numbers); no Y is read at chosen X.`);
-  return { model, xScale, ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(potency ? { potency } : {}), ...(okEcx ? { ecx } : {}), ...(okCompare ? { compareWith: cw as NonlinearTest['model'] } : {}), ...(constraints ? { constraints } : {}), ...(pf === true ? { profile: true } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(unknowns && !isWeighting(wg) ? { unknowns } : {}) };
+  // A nonlinear mixed-effects model (since 24 December 2026): the parameters that vary between subjects; the other analysis options do not apply to it.
+  const mx = isObj(raw) ? raw.mixed : undefined;
+  if (mx !== undefined) {
+    const given = isObj(mx) && Array.isArray(mx.random) ? mx.random.filter((k): k is string => typeof k === 'string') : [];
+    const random = normalRandom(given, model, xScale);
+    if (!isObj(mx) || !Array.isArray(mx.random) || given.some((k) => !random.includes(k))) notes.push(`${path}.mixed.random could not be read in full (parameters of the curve); the parameters kept are ${random.join(', ')}.`);
+    const dropped = ['compareWith', 'constraints', 'profile', 'weighting', 'unknowns', 'potency', 'area', 'quantities', 'bootstrap', 'predict', 'ecx'].filter((k) => isObj(raw) && raw[k] !== undefined);
+    if (dropped.length > 0) notes.push(`${path} has a mixed-effects model, which has no ${dropped.join(', ')}; they were left out.`);
+    return { model, xScale, mixed: { random } };
+  }
+  return { model, xScale, ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined && wg !== 'power' ? { bootstrap } : {}), ...(potency ? { potency } : {}), ...(okEcx ? { ecx } : {}), ...(okCompare ? { compareWith: cw as NonlinearTest['model'] } : {}), ...(constraints ? { constraints } : {}), ...(pf === true ? { profile: true } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(unknowns && !isWeighting(wg) ? { unknowns } : {}) };
 }
 
 /** The settings of a logistic regression; an extra probability outside 0 to 100 is left out, with a note. */
@@ -271,7 +319,10 @@ function parseLogisticTest(raw: unknown, path: string, notes: string[]): Logisti
   if (raw.link !== undefined && raw.link !== 'logit' && !link) notes.push(`${path}.link had an invalid value and was left out.`);
   if (raw.firth !== undefined && typeof raw.firth !== 'boolean') notes.push(`${path}.firth could not be read and was left out.`);
   const firth = raw.firth === true && !grouped;
-  return { ...(ok ? { xAt } : {}), ...(firth ? { firth: true } : {}), ...(grouped ? { grouped } : {}), ...(grouped && link ? { link } : {}) };
+  if (raw.quasi !== undefined && typeof raw.quasi !== 'boolean') notes.push(`${path}.quasi could not be read and was left out.`);
+  else if (raw.quasi === true && !grouped) notes.push(`${path}.quasi was left out: it is for grouped data.`);
+  const quasi = raw.quasi === true && !!grouped;
+  return { ...(ok ? { xAt } : {}), ...(firth ? { firth: true } : {}), ...(grouped ? { grouped } : {}), ...(grouped && link ? { link } : {}), ...(quasi ? { quasi: true as const } : {}) };
 }
 
 /**
@@ -324,6 +375,15 @@ function parseMultipleTest(raw: unknown, path: string, notes: string[]): Multipl
     notes.push(`${path}.origin and power were left out: an ordinal regression has neither.`);
     power = 1;
   }
+  const cox = !logistic && !poisson && !gamma && !multinomial && !ordinal && raw.cox === true;
+  if (raw.cox !== undefined && typeof raw.cox !== 'boolean') notes.push(`${path}.cox could not be read (true or false); the model is least squares.`);
+  if (cox && (origin || power !== 1)) {
+    notes.push(`${path}.origin and power were left out: a Cox regression has neither.`);
+    power = 1;
+  }
+  const event = cox && typeof raw.event === 'string' && raw.event !== '' && raw.event !== dependent ? raw.event : undefined;
+  if (raw.event !== undefined && !cox) notes.push(`${path}.event was left out: it is for a Cox regression.`);
+  else if (cox && event === undefined) notes.push(`${path}.event could not be read (the ID of the variable that holds the event, not the time); choose it in Options.`);
   const reference = multinomial && typeof raw.reference === 'number' && Number.isFinite(raw.reference) ? raw.reference : undefined;
   if (raw.reference !== undefined && reference === undefined) notes.push(`${path}.reference ${multinomial ? 'could not be read (a number: a value of the variable explained); the smallest value is the reference' : 'was left out: it is for a multinomial regression'}.`);
   const offset = poisson && typeof raw.offset === 'string' && raw.offset !== '' && raw.offset !== dependent ? raw.offset : undefined;
@@ -331,15 +391,22 @@ function parseMultipleTest(raw: unknown, path: string, notes: string[]): Multipl
   else if (poisson && raw.offset !== undefined && offset === undefined) notes.push(`${path}.offset could not be read (the ID of a variable that is not the one explained); the counts are not offset.`);
   const family: 'quasipoisson' | 'negbin' | undefined = poisson && raw.family === 'quasipoisson' ? 'quasipoisson' : poisson && raw.family === 'negbin' ? 'negbin' : undefined;
   if (raw.family !== undefined && raw.family !== 'poisson' && family === undefined) notes.push(`${path}.family ${poisson ? 'could not be read (quasipoisson or negbin); the counts are Poisson' : 'was left out: it is for a Poisson regression'}.`);
-  const extra = logistic ? { logistic: true as const } : gamma ? { gamma: true as const } : multinomial ? { multinomial: true as const, ...(reference !== undefined ? { reference } : {}) } : ordinal ? { ordinal: true as const } : poisson ? { poisson: true as const, ...(offset ? { offset } : {}), ...(family ? { family } : {}) } : { ...(origin ? { origin: true as const } : {}), ...(power !== 1 ? { power } : {}) };
+  const cgRaw = raw.calibrationGroups;
+  const cg = logistic ? keptCalibrationGroups(cgRaw) : undefined;
+  if (cgRaw !== undefined && !(logistic && (cg !== undefined || cgRaw === 10))) notes.push(`${path}.calibrationGroups ${logistic ? 'could not be read (a whole number from 4 to 20); ten groups are used' : 'was left out: it is for a logistic regression'}.`);
+  const extra = logistic ? { logistic: true as const, ...(cg !== undefined ? { calibrationGroups: cg } : {}) } : gamma ? { gamma: true as const } : multinomial ? { multinomial: true as const, ...(reference !== undefined ? { reference } : {}) } : ordinal ? { ordinal: true as const } : cox ? { cox: true as const, ...(event ? { event } : {}) } : poisson ? { poisson: true as const, ...(offset ? { offset } : {}), ...(family ? { family } : {}) } : { ...(origin ? { origin: true as const } : {}), ...(power !== 1 ? { power } : {}) };
+  const plain = !logistic && !poisson && !gamma && !multinomial && !ordinal && !cox;
+  if (raw.interactions !== undefined && raw.interactions !== true && raw.interactions !== false) notes.push(`${path}.interactions could not be read (true or false); there are no interactions.`);
+  if (raw.interactions === true && (!plain || origin)) notes.push(`${path}.interactions was left out: it is for a least-squares fit with an intercept.`);
+  const inter = raw.interactions === true && plain && !origin ? { interactions: true as const } : {};
   const p = raw.predictors;
-  if (p === undefined) return { dependent, ...extra };
+  if (p === undefined) return { dependent, ...extra, ...inter };
   const predictors = Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string' && x !== '' && x !== dependent) : [];
   if (!Array.isArray(p) || predictors.length === 0 || predictors.length !== p.length || new Set(predictors).size !== predictors.length) {
     notes.push(`${path}.predictors could not be read; every other variable is a predictor.`);
-    return { dependent, ...extra };
+    return { dependent, ...extra, ...inter };
   }
-  return { dependent, predictors, ...extra };
+  return { dependent, predictors, ...extra, ...inter };
 }
 
 /**
@@ -372,7 +439,7 @@ function parseRegressionTest(raw: unknown, path: string, notes: string[]): { reg
     else notes.push(`${path}.compareWith could not be read (an origin and a degree from 1 to ${MAX_POLYNOMIAL_DEGREE}); no model is compared.`);
   }
   const wg = raw.weighting;
-  if (wg !== undefined && !isWeighting(wg)) notes.push(`${path}.weighting could not be read (1/y, 1/y2, 1/x or 1/x2); the fit is not weighted.`);
+  if (wg !== undefined && !isWeighting(wg)) notes.push(`${path}.weighting could not be read (1/y, 1/y2, 1/x, 1/x2 or power); the fit is not weighted.`);
   const uk = raw.unknowns;
   const unknowns = normalUnknowns(uk);
   if (uk !== undefined && !unknowns) notes.push(`${path}.unknowns could not be read (1 to 1000 finite numbers); no unknowns are read off the line.`);
@@ -381,14 +448,34 @@ function parseRegressionTest(raw: unknown, path: string, notes: string[]): { reg
   if (rb !== undefined && !robust) notes.push(`${path}.robust could not be read (huber or bisquare); no robust fit is made.`);
   const sm = raw.smooth;
   if (sm !== undefined && sm !== true) notes.push(`${path}.smooth could not be read (true); no smooth trend is made.`);
+  const smoothMethod = raw.smoothMethod === 'loess' ? ('loess' as const) : undefined;
+  if (raw.smoothMethod !== undefined && smoothMethod === undefined) notes.push(`${path}.smoothMethod could not be read (loess); the spline is used.`);
+  const smoothK = normalSmoothK(raw.smoothK);
+  if (raw.smoothK !== undefined && smoothK === undefined) notes.push(`${path}.smoothK could not be read (a whole number from 4 to 50); k = 10 is used.`);
+  const smoothSpan = normalSmoothSpan(raw.smoothSpan);
+  if (raw.smoothSpan !== undefined && smoothSpan === undefined) notes.push(`${path}.smoothSpan could not be read (0.1 to 1); the span 0.75 is used.`);
   const sg = raw.segmented;
   if (sg !== undefined && sg !== true) notes.push(`${path}.segmented could not be read (true); no segmented regression is made.`);
+  const segmentedAt = normalSegmentedAt(raw.segmentedAt);
+  if (raw.segmentedAt !== undefined && segmentedAt === undefined) notes.push(`${path}.segmentedAt could not be read (a number); the breakpoint is searched.`);
+  if (raw.segmentedJump !== undefined && raw.segmentedJump !== true) notes.push(`${path}.segmentedJump could not be read (true); no jump is fitted.`);
+  if (raw.compareLines !== undefined && raw.compareLines !== true) notes.push(`${path}.compareLines could not be read (true); the lines are not compared.`);
   const qs = raw.quantiles;
   const quantiles = normalQuantiles(qs);
   if (qs !== undefined && !quantiles) notes.push(`${path}.quantiles could not be read (1 to 9 numbers above 0 and below 1); no quantile regression is made.`);
-  const test = normalRegressionTest({ origin, ...(sm === true ? { smooth: true as const } : {}), ...(sg === true ? { segmented: true as const } : {}), ...(quantiles ? { quantiles } : {}), ...(robust ? { robust } : {}), ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(compareWith ? { compareWith } : {}), ...(unknowns ? { unknowns } : {}) });
+  // Growth curves (since 24 December 2026): the random effects; no other option goes with them.
+  const gw = raw.growth;
+  const growth = isObj(gw) && (gw.random === 'slope' || gw.random === 'intercept') ? { random: gw.random as 'slope' | 'intercept' } : undefined;
+  if (gw !== undefined && !growth) notes.push(`${path}.growth could not be read (random: slope or intercept); no growth curves are fitted.`);
+  if (growth) {
+    const dropped = Object.keys(raw).filter((k) => k !== 'growth' && !(k === 'origin' && raw.origin !== true));
+    if (dropped.length > 0) notes.push(`${path} has growth curves, which have no ${dropped.join(', ')}; they were left out.`);
+    return { regression: { origin: false, growth } };
+  }
+  const test = normalRegressionTest({ origin, ...(raw.compareLines === true ? { compareLines: true as const } : {}), ...(sm === true ? { smooth: true as const, ...(smoothMethod ? { smoothMethod } : {}), ...(smoothK !== undefined ? { smoothK } : {}), ...(smoothSpan !== undefined ? { smoothSpan } : {}) } : {}), ...(sg === true ? { segmented: true as const, ...(segmentedAt !== undefined ? { segmentedAt } : {}), ...(raw.segmentedJump === true ? { segmentedJump: true as const } : {}) } : {}), ...(quantiles ? { quantiles } : {}), ...(robust ? { robust } : {}), ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(compareWith ? { compareWith } : {}), ...(unknowns ? { unknowns } : {}) });
   if (sm === true && !test.smooth) notes.push(`${path}.smooth was left out: a smooth trend is not made from a weighted fit.`);
   if (sg === true && !test.segmented) notes.push(`${path}.segmented was left out: a segmented regression is not made from a weighted fit.`);
+  if (raw.compareLines === true && !test.compareLines) notes.push(`${path}.compareLines was left out: lines are compared for a straight line with an intercept, fitted to Y as it is, without weights.`);
   if (quantiles && !test.quantiles) notes.push(`${path}.quantiles was left out: a quantile regression is for a straight line fitted to Y as it is, without weights.`);
   if (robust && !test.robust) notes.push(`${path}.robust was left out: a robust fit is for a straight line fitted to Y as it is, without weights.`);
   if (unknowns && !test.unknowns) notes.push(`${path}.unknowns was left out: unknowns are read off a straight line fitted to Y as it is, without weights.`);
@@ -415,6 +502,16 @@ function parseBlandTest(raw: unknown, path: string, notes: string[]): BlandTest 
     if (r.passingBablok === true) out.passingBablok = true;
     else if (r.passingBablok !== false) notes.push(`${path}.passingBablok had an invalid value and was left out.`);
   }
+  if (r.regressionLimits !== undefined) {
+    if (r.regressionLimits === true) out.regressionLimits = true;
+    else if (r.regressionLimits !== false) notes.push(`${path}.regressionLimits had an invalid value and was left out.`);
+  }
+  if (r.bootstrap !== undefined) {
+    const k = normalBootstrap(r.bootstrap);
+    if (k === undefined) notes.push(`${path}.bootstrap had an invalid value (a whole number from 200 to 10000) and was left out.`);
+    else if (out.deming === undefined && out.passingBablok !== true) notes.push(`${path}.bootstrap was left out: it gives intervals to the Deming or Passing-Bablok regression, and neither is asked for.`);
+    else out.bootstrap = k;
+  }
   return out;
 }
 
@@ -425,10 +522,21 @@ function parseRocTest(raw: unknown, path: string, notes: string[]): RocTest {
   const cutoff = isObj(raw) ? raw.cutoff : undefined;
   const ok = typeof cutoff === 'number' && Number.isFinite(cutoff);
   if (cutoff !== undefined && !ok) notes.push(`${path}.cutoff had an invalid value and was left out.`);
-  return { direction, ...(ok ? { cutoff } : {}) };
+  const pa = isObj(raw) ? raw.partialAuc : undefined;
+  const paOk = isObj(pa) && validPartialRange({ from: pa.from, to: pa.to });
+  if (pa !== undefined && !paOk) notes.push(`${path}.partialAuc had an invalid value and was left out.`);
+  return { direction, ...(ok ? { cutoff } : {}), ...(paOk ? { partialAuc: { from: pa.from as number, to: pa.to as number } } : {}) };
 }
 
 /** The settings of a log-rank analysis; a setting that cannot be read takes its default, with a note. */
+/** The parametric survival model of a log-rank analysis: one of the four distributions, or left out with a note. */
+function readParametric(raw: unknown, path: string, notes: string[]): { parametric?: SurvivalDistribution } {
+  if (!isObj(raw) || raw.parametric === undefined) return {};
+  if (raw.parametric === 'weibull' || raw.parametric === 'lognormal' || raw.parametric === 'loglogistic' || raw.parametric === 'exponential') return { parametric: raw.parametric };
+  notes.push(`${path}.parametric had an invalid value and was left out.`);
+  return {};
+}
+
 function parseLogRankTest(raw: unknown, path: string, notes: string[]): LogRankTest {
   const { pick } = testReader(raw, DEFAULT_LOGRANK_TEST, path, notes);
   const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -438,7 +546,7 @@ function parseLogRankTest(raw: unknown, path: string, notes: string[]): LogRankT
     notes.push(`${path}.${key} had an invalid value and was left out.`);
     return {};
   };
-  return { weights: pick('weights', oneOf<LogRankTest['weights']>('logrank', 'peto', 'gehan', 'trend')), ...read('rmstTau'), ...read('riskStep'), ...(isObj(raw) && typeof raw.reference === 'string' && raw.reference !== '' ? { reference: raw.reference } : {}) };
+  return { weights: pick('weights', oneOf<LogRankTest['weights']>('logrank', 'peto', 'gehan', 'trend')), ...read('rmstTau'), ...read('riskStep'), ...readParametric(raw, path, notes), ...(isObj(raw) && typeof raw.reference === 'string' && raw.reference !== '' ? { reference: raw.reference } : {}) };
 }
 
 /** The settings of a contingency analysis; a setting that cannot be read takes its default, with a note (a response that is not an ID is left out). */

@@ -9,6 +9,7 @@ import type { NonlinearReply, NonlinearResult } from './nonlinearReply';
 import { checkSheetRows, checksMethods, checksNotes, checksSentence, pointsSheets, xyPointName, type PointsTable } from '../diagnostics/diagnosticsText';
 import { residualPlotFits } from '../diagnostics/residualPlotData';
 import { comparisonMethods, comparisonNotes, comparisonSentence, comparisonSheetRows } from '../models/modelComparisonText';
+import { variancePowerNotes, variancePowerSentence, variancePowerSheetRows } from '../models/variancePower';
 import { weightingMethods, weightingName } from '../models/weighting';
 import type { RegressionInput } from '../regression';
 
@@ -69,6 +70,8 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
   });
   const checks = checkSheetRows(cols, (c) => (c.result && c.result.unavailable === undefined ? c.result.diagnostics : undefined), precision);
   if (checks.length > 0) rows.push(gap('g-checks'), ...checks);
+  const variance = variancePowerSheetRows(cols, (c) => (c.result && c.result.unavailable === undefined ? c.result.variancePower : undefined), precision);
+  if (variance.length > 0) rows.push(gap('g-variance'), ...variance);
   const models = comparisonSheetRows(cols, (c) => (c.result && c.result.unavailable === undefined ? c.result.modelComparison : undefined), precision);
   if (models.length > 0) rows.push(gap('g-models'), ...models);
   if (compared) {
@@ -77,6 +80,11 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
       const only = (f: () => string) => (col: Col) => (col.result ? '' : f());
       rows.push(row(`cmp${i}`, i === reply.comparison.length - 1 ? 'One curve for all: F (df1, df2)' : `Same ${c.parameter} in all: F (df1, df2)`, only(() => (c.statistic ? `${n(c.statistic, precision)} (${c.df1}, ${c.df2})` : '')), only(() => exact(c.statistic))));
       rows.push(row(`cmp${i}p`, 'P value', only(() => (c.p ? pCell(c.p.value) : c.unavailable ? 'NA' : '')), only(() => exact(c.p)), { indent: true }));
+      // The fit that shares the parameter, as a result of its own (contract 69): the value the series have in common.
+      (c.shared?.parameters ?? []).filter((q) => q.series === undefined).forEach((q, j) => {
+        rows.push(row(`cmp${i}s${j}`, `Shared ${q.name}: estimate (SE)`, only(() => `${n(q.estimate, precision)} (${n(q.se, precision)})`), only(() => exact(q.estimate)), { indent: true }));
+        rows.push(row(`cmp${i}s${j}ci`, `${level} CI`, only(() => span(q.interval, precision)), only(() => spanExact(q.interval)), { indent: true }));
+      });
     });
   }
   return { corner: NONLINEAR_INFO[reply.options.model].label + (reply.options.weighting === undefined ? '' : `, weighted ${weightingName(reply.options.weighting)}`), columns: cols.map((c) => ({ id: c.id, label: c.label })), rows };
@@ -110,7 +118,7 @@ export function nonlinearNotes(g: NonlinearResult, labels: Labels, reply: Nonlin
   }
   if (g.unavailable === undefined && g.df !== undefined && g.df < 3) out.push({ id: g.id, label, text: `Only ${g.df} degrees of freedom are left: the intervals are wide and the fit may not be reliable.` });
   out.push(...checksNotes(g.id, label, g.diagnostics, g.unavailable === undefined));
-  if (g.unavailable === undefined) out.push(...comparisonNotes(g.id, label, g.modelComparison));
+  if (g.unavailable === undefined) out.push(...variancePowerNotes(g.id, label, g.variancePower), ...comparisonNotes(g.id, label, g.modelComparison));
   if (g === reply.results.find((x) => x.unavailable === undefined)) {
     for (const c of reply.comparison) if (c.unavailable) out.push({ id: 'comparison', label: 'Comparison', text: `${c.parameter}: no test, because ${c.unavailable}.` });
   }
@@ -139,9 +147,12 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
       if (!c.statistic || !c.p || c.df1 === undefined) continue;
       const all = c === reply.comparison[reply.comparison.length - 1];
       const differs = c.p.value <= ALPHA;
+      // The fit that shares the parameter, as a result of its own (contract 69): the common value, when the test did not reject sharing it.
+      const common = (c.shared?.parameters ?? []).filter((q) => q.series === undefined).map((q) => ({ name: q.name, value: `${F(q.estimate.value)} (${level} CI [${F(q.interval[0].value)}, ${F(q.interval[1].value)}])` }));
+      const shared = differs || common.length === 0 ? '' : all ? ` The common curve: ${common.map((q) => `${q.name} = ${q.value}`).join('; ')}.` : ` The common ${c.parameter} was ${common[0].value}.`;
       items.push([all
-        ? `${differs ? 'One curve did not fit all the series' : 'One curve could not be rejected for all the series'}: F(${c.df1}, ${c.df2}) = ${F(c.statistic.value)}, ${pText(c.p.value)}.`
-        : `The ${c.parameter} ${differs ? 'differed statistically significantly among the series' : 'did not differ statistically significantly among the series'} (F(${c.df1}, ${c.df2}) = ${F(c.statistic.value)}, ${pText(c.p.value)}).`]);
+        ? `${differs ? 'One curve did not fit all the series' : 'One curve could not be rejected for all the series'}: F(${c.df1}, ${c.df2}) = ${F(c.statistic.value)}, ${pText(c.p.value)}.${shared}`
+        : `The ${c.parameter} ${differs ? 'differed statistically significantly among the series' : 'did not differ statistically significantly among the series'} (F(${c.df1}, ${c.df2}) = ${F(c.statistic.value)}, ${pText(c.p.value)}).${shared}`]);
     }
   }
   const x = input.xLabel || 'X';
@@ -149,7 +160,7 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
     r`A ${b('nonlinear regression')} of Y on ${x} was fitted to each series by least squares with ${b('nls')}: ${b(info.label)}, ${info.equation}${reply.options.model === 'dr3' ? ' (the Hill slope was fixed at 1, or at -1 when Y falls with X, as the trend of the data showed)' : ''}. ${input.pooled ? 'Every replicate was a point of its own. ' : ''}Points with a missing X or Y were left out${reply.options.model === 'dr4' || reply.options.model === 'dr3' ? (reply.options.xScale === 'log10' ? '; X was taken as the base 10 logarithm of the concentration, so the curve has a LogEC50 and the EC50 is 10 to its power' : '; X was the concentration, and points with an X of 0 or less were left out') : ''}. The starting values come from the data (the extremes of Y and the X halfway between them); if the first start did not converge other starts and the port algorithm with bounds were tried.`,
     ...(reply.options.weighting !== undefined ? [weightingMethods(reply.options.weighting)] : []),
     r`The ${b('coefficients')} are given with their asymptotic standard errors and ${level} confidence intervals (t distribution); the ${b('derived quantities')} (EC50 from LogEC50, the span, ECx, half-life or doubling time) have intervals by the ${b('delta method')} or by transforming the ends of the interval of a coefficient. ${b('R²')} is 1 minus the residual sum of squares over the total sum of squares. The ${b('curve')} on a graph, with its confidence and prediction bands, comes from the same fit by the delta method.`,
-    ...(done >= 2 ? [r`With more than one series, the ${b('extra sum-of-squares F test')} compares, for each parameter, a fit that shares it among the series (the others kept separate) with the separate fits: F = ((SS shared - SS separate) / (df shared - df separate)) / (SS separate / df separate). A small P value says the parameter is not the same; the last test shares all of them (one curve for all).`] : []),
+    ...(done >= 2 ? [r`With more than one series, the ${b('extra sum-of-squares F test')} compares, for each parameter, a fit that shares it among the series (the others kept separate) with the separate fits: F = ((SS shared - SS separate) / (df shared - df separate)) / (SS separate / df separate). A small P value says the parameter is not the same; the last test shares all of them (one curve for all). Each of these fits is a result of its own: the ${b('common value')} of the shared parameter (or parameters) is given with its standard error and interval from that fit, as the sheet shows; a parameter that the test rejected has a common value that describes no series well, so the Interpretation gives it only when the test did not reject it.`] : []),
     ...(reply.results.some((g) => g.fixed.some((f) => f.byUser) || g.bounds.length > 0)
       ? [r`Some parameters were ${b('constrained')}: a ${b('fixed')} parameter was written into the formula as a constant (the fit has one parameter fewer and one degree of freedom more), and a ${b('bounded')} one was kept between its bounds by the port algorithm of nls. A parameter that ends at a bound has no reliable standard error or interval (they assume it was free), and a constrained fit cannot fit better than the free one: a poor fit with a parameter at a bound says the bound is wrong or the model does not suit the data. EC50 and Kd are kept above 0.`]
       : []),
@@ -168,7 +179,8 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
   // The comparison with the second curve, when the analysis asked for one (contract 41).
   const compared = reply.results.flatMap((g) => (g.unavailable === undefined && g.modelComparison ? [comparisonSentence(labels[g.id] ?? g.id, g.modelComparison, precision, reply.options.constraints !== undefined)] : []));
   if (compared.length > 0) methods.push(comparisonMethods());
-  const after = [...(compared.length > 0 ? [{ heading: 'Comparison of models', items: compared }] : []), ...(checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [])];
+  const weights = reply.results.flatMap((g) => (g.unavailable === undefined && g.variancePower ? [variancePowerSentence(labels[g.id] ?? g.id, g.variancePower, level, precision)] : []));
+  const after = [...(weights.length > 0 ? [{ heading: 'Estimated weights', items: weights }] : []), ...(compared.length > 0 ? [{ heading: 'Comparison of models', items: compared }] : []), ...(checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [])];
   return buildInterpretation({ heading, items, after, tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
 }
 

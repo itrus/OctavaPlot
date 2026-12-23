@@ -7,7 +7,7 @@ import type { Project } from '../model/types';
 import { createEmptyProject } from '../model/defaults';
 import type { Command } from './commands';
 import { freeLayout, removeFreePanel, setLayoutResult } from './commands';
-import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, setNonlinearTest, setLogisticTest, setMultipleTest, setAucTest, setOutliersTest, setLogRankTest, setRepeatedTest, setAssumptionsTest, setTwoWayTest, duplicateAnalysis } from './commands';
+import { addDataTable, addGroup, addRows, composeCommands, patchStyle, pasteMatrix, removeGroup, setCells, setRowTitles, addAnalysis, setTwoGroupTest, addChart, addLayout, removeChart, removeItems, removeTable, deletionEffects, noEffects, setOneSampleTest, setMultiGroupTest, setCorrelationTest, setContingencyTest, setMatchedTest, setNonlinearTest, setRegressionTest, setLogisticTest, setMultipleTest, setAucTest, setOutliersTest, setLogRankTest, setRepeatedTest, setAssumptionsTest, setTwoWayTest, duplicateAnalysis } from './commands';
 import { historyReducer, initialHistory, type HistoryState } from './history';
 
 const setup = () => {
@@ -617,12 +617,30 @@ describe('matched binary outcomes', () => {
     expect(addAnalysis('as', 'sv', 'assumptions')(addDataTable('sv', 'survival', { sample: true })(createExampleProject())).analyses).toBeUndefined();
   });
 
+  it('take the nested-replicates setting of a two-way ANOVA in one step', () => {
+    const base = addAnalysis('tw', 'gr', 'twoway')(addDataTable('gr', 'grouped', { sample: true })(createExampleProject()));
+    const plain = setTwoWayTest('tw', { ssType: 'III', postHoc: 'none', repeated: false }, 0.95)(base);
+    const nested = setTwoWayTest('tw', { ssType: 'III', postHoc: 'none', repeated: false, nested: true }, 0.95)(plain);
+    expect(nested).not.toBe(plain);
+    expect(nested.analyses?.[0].twoWay?.nested).toBe(true);
+    expect(setTwoWayTest('tw', { ssType: 'III', postHoc: 'none', repeated: false, nested: true }, 0.95)(nested)).toBe(nested);
+  });
+
   it('take the settings of a repeated-measures analysis in one step; the same settings again do not make a step', () => {
     const base = addAnalysis('rp', 'cl', 'repeated')(addDataTable('cl', 'column', { sample: true })(createExampleProject()));
     const first = setRepeatedTest('rp', { procedure: 'friedman', postHoc: 'none' }, 0.9)(base);
     expect(first.analyses?.[0]).toMatchObject({ kind: 'repeated', repeated: { procedure: 'friedman', postHoc: 'none' }, level: 0.9 });
     expect(setRepeatedTest('rp', { procedure: 'friedman', postHoc: 'none' }, 0.9)(first)).toBe(first);
     expect(setRepeatedTest('rp', { procedure: 'friedman', postHoc: 'pairwise' }, 0.9)(first)).not.toBe(first);
+    const mixed = setRepeatedTest('rp', { procedure: 'rm_mixed', postHoc: 'none' }, 0.9)(base);
+    const ar1 = setRepeatedTest('rp', { procedure: 'rm_mixed', postHoc: 'none', correlation: 'ar1' }, 0.9)(mixed);
+    expect(ar1).not.toBe(mixed);
+    expect(ar1.analyses?.[0].repeated?.correlation).toBe('ar1');
+    expect(setRepeatedTest('rp', { procedure: 'rm_mixed', postHoc: 'none', correlation: 'ar1' }, 0.9)(ar1)).toBe(ar1);
+    const glmm = setRepeatedTest('rp', { procedure: 'rm_mixed', postHoc: 'none', family: 'poisson' }, 0.9)(ar1);
+    expect(glmm).not.toBe(ar1);
+    expect(glmm.analyses?.[0].repeated).toEqual({ procedure: 'rm_mixed', postHoc: 'none', family: 'poisson' });
+    expect(setRepeatedTest('rp', { procedure: 'rm_mixed', postHoc: 'none', family: 'poisson' }, 0.9)(glmm)).toBe(glmm);
     expect(addAnalysis('rp', 'xy', 'repeated')(addDataTable('xy', 'xy', { sample: true })(createExampleProject())).analyses).toBeUndefined();
   });
 
@@ -634,6 +652,27 @@ describe('matched binary outcomes', () => {
     expect(setNonlinearTest('nl', { model: 'dr4', xScale: 'log10' }, 0.9)(first)).not.toBe(first);
     expect(setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', ecx: 80 }, 1)(first)).toBe(first);
     expect(addAnalysis('nl', 'sv', 'nonlinear')(addDataTable('sv', 'survival', { sample: true })(createExampleProject())).analyses).toBeUndefined();
+  });
+
+  it('take the growth curves of a linear regression: only the random effects are kept; the same settings again do not make a step', () => {
+    const xy = addAnalysis('rg', 'xy', 'regression')(addDataTable('xy', 'xy', { sample: true })(createExampleProject()));
+    const classic = setRegressionTest('rg', { origin: true, degree: 2, weighting: '1/y' }, 0.9)(xy);
+    const growth = setRegressionTest('rg', { origin: true, degree: 2, growth: { random: 'intercept' } }, 0.9)(classic);
+    expect(growth.analyses?.[0].regression).toEqual({ origin: false, growth: { random: 'intercept' } });
+    expect(setRegressionTest('rg', { origin: false, growth: { random: 'intercept' } }, 0.9)(growth)).toBe(growth);
+    expect(setRegressionTest('rg', { origin: false, growth: { random: 'x' as 'slope' } }, 0.9)(growth).analyses?.[0].regression).toEqual({ origin: false, growth: { random: 'slope' } });
+    expect(setRegressionTest('rg', { origin: false }, 0.9)(growth).analyses?.[0].regression).toBeUndefined();
+  });
+
+  it('take the mixed-effects model of a nonlinear regression: only the curve and the random parameters are kept; the same settings again do not make a step', () => {
+    const xy = addAnalysis('nl', 'xy', 'nonlinear')(addDataTable('xy', 'xy', { sample: true })(createExampleProject()));
+    const classic = setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', ecx: 80, profile: true, weighting: '1/y' }, 0.9)(xy);
+    const mixed = setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', ecx: 80, mixed: { random: ['top', 'nope', 'top'] } }, 0.9)(classic);
+    expect(mixed.analyses?.[0].nonlinear).toEqual({ model: 'dr4', xScale: 'log10', mixed: { random: ['top'] } });
+    expect(setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', mixed: { random: ['top'] } }, 0.9)(mixed)).toBe(mixed);
+    expect(setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', mixed: { random: ['nope'] } }, 0.9)(mixed).analyses?.[0].nonlinear?.mixed).toEqual({ random: ['logec50'] });
+    const back = setNonlinearTest('nl', { model: 'dr4', xScale: 'log10', ecx: 80 }, 0.9)(mixed);
+    expect(back.analyses?.[0].nonlinear).toEqual({ model: 'dr4', xScale: 'log10', ecx: 80 });
   });
 
   it('take the settings of a logistic regression, a multiple regression and an area under the curve in one step; the same settings again do not make a step', () => {
@@ -670,6 +709,11 @@ describe('matched binary outcomes', () => {
     expect(setLogRankTest('lr', { weights: 'peto' }, 0.9)(first)).toBe(first);
     expect(setLogRankTest('lr', { weights: 'logrank' }, 0.9)(first)).not.toBe(first);
     expect(setLogRankTest('lr', { weights: 'peto' }, 1)(first)).toBe(first);
+    const weibull = setLogRankTest('lr', { weights: 'peto', parametric: 'weibull' }, 0.9)(first);
+    expect(weibull).not.toBe(first);
+    expect(weibull.analyses?.[0]).toMatchObject({ logRank: { parametric: 'weibull' } });
+    expect(setLogRankTest('lr', { weights: 'peto', parametric: 'weibull' }, 0.9)(weibull)).toBe(weibull);
+    expect(setLogRankTest('lr', { weights: 'peto', parametric: 'lognormal' }, 0.9)(weibull)).not.toBe(weibull);
     const chosen = setLogRankTest('lr', { weights: 'gehan', reference: 'col-b', rmstTau: 5 }, 0.9)(first);
     expect(chosen.analyses?.[0]).toMatchObject({ logRank: { weights: 'gehan', reference: 'col-b', rmstTau: 5 } });
     expect(setLogRankTest('lr', { weights: 'gehan', reference: 'col-b', rmstTau: 5 }, 0.9)(chosen)).toBe(chosen);

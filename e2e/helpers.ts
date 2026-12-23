@@ -65,3 +65,7 @@ export async function menuItem(page: Page, menu: string, item: string | RegExp):
   await page.getByRole('menubar').getByRole('menuitem', { name: menu, exact: true }).click();
   await page.getByRole('menu', { name: menu }).getByRole('menuitem', { name: item }).click();
 }
+
+/** Opens a tab of the Options window of an analysis (Model, Added analyses, More ...): `optionsTab(page, 'More')`. */
+export const optionsTab = (page: Page, name: string): Promise<void> =>
+  page.getByRole('dialog').getByRole('tab', { name, exact: true }).click();

@@ -5,6 +5,8 @@ import { normalWeighting } from '../models/weighting';
 import { normalUnknowns } from '../unknowns/unknowns';
 import { potencyFor } from '../potency/potency';
 import { normalArea } from '../area/area';
+import { normalQuantities } from '../quantities/quantities';
+import { normalNlBootstrap } from '../bootstrap/bootstrap';
 
 /**
  * The input of a nonlinear regression of an XY table, and the request sent to R (protocol 1, procedure "nonlinear"): the pairs are those of
@@ -77,6 +79,18 @@ export const NONLINEAR_INFO: Record<NonlinearModel, { label: string; about: stri
     equation: 'Y = Asymptote - Drop * exp(-exp(Lrc) * X^Pwr)',
     doseResponse: false,
   },
+  twoPhase: {
+    label: 'Two-phase decay',
+    about: 'A fall in two phases, a fast and a slow one, to a plateau; the fast rate is the slow rate plus dK (above 0), so the phases are not swapped. Gives both rates, half-lives and the percent fast. A rise to a plateau is the one-phase association: use the exponential decay (the same equation, K above 0)',
+    equation: 'Y = Plateau + SpanFast * exp(-(Kslow + dK) * X) + SpanSlow * exp(-Kslow * X)',
+    doseResponse: false,
+  },
+  twoSite: {
+    label: 'Two-site binding',
+    about: 'Two hyperbolas added: a high-affinity site (Bmax1, Kd1) and a lower-affinity one (Bmax2, Kd2 = Kd1 + dKd, dKd above 0); gives Kd2 and the total Bmax. Needs many points over a wide range of X; X from 0 up',
+    equation: 'Y = Bmax1 * X / (Kd1 + X) + Bmax2 * X / (Kd1 + dKd + X)',
+    doseResponse: false,
+  },
 };
 
 /** The settings of a nonlinear regression, with the defaults where it has none (an analysis of another kind has none). */
@@ -105,6 +119,8 @@ export function nonlinearParameters(model: NonlinearModel, xScale: NonlinearTest
     case 'gaussian': return [{ key: 'amp', name: 'Amplitude' }, { key: 'mu', name: 'Mean' }, { key: 'sdev', name: 'SD' }];
     case 'substrate': return [{ key: 'vmax', name: 'Vmax' }, { key: 'km', name: 'Km' }, { key: 'ki', name: 'Ki (inhibition)' }];
     case 'weibull': return [{ key: 'asym', name: 'Asymptote' }, { key: 'drop', name: 'Drop' }, { key: 'lrc', name: 'Lrc (log rate)' }, { key: 'pwr', name: 'Pwr' }];
+    case 'twoPhase': return [{ key: 'plateau', name: 'Plateau' }, { key: 'afast', name: 'Span fast' }, { key: 'aslow', name: 'Span slow' }, { key: 'kslow', name: 'K slow' }, { key: 'dk', name: 'K fast - K slow' }];
+    case 'twoSite': return [{ key: 'bmax1', name: 'Bmax1 (high affinity)' }, { key: 'kd1', name: 'Kd1 (high affinity)' }, { key: 'bmax2', name: 'Bmax2' }, { key: 'dkd', name: 'Kd2 - Kd1' }];
   }
 }
 
@@ -145,8 +161,8 @@ export function constraintsProblem(test: Pick<NonlinearTest, 'model' | 'xScale' 
 }
 
 /** The curve to compare with (contract 41), or undefined when there is none or it is the curve fitted. */
-export const comparedCurve = (test: Pick<NonlinearTest, 'model' | 'compareWith'>): NonlinearModel | undefined =>
-  test.compareWith !== undefined && test.compareWith !== test.model && Object.prototype.hasOwnProperty.call(NONLINEAR_INFO, test.compareWith) ? test.compareWith : undefined;
+export const comparedCurve = (test: Pick<NonlinearTest, 'model' | 'compareWith'> & Partial<Pick<NonlinearTest, 'weighting'>>): NonlinearModel | undefined =>
+  test.weighting !== 'power' && test.compareWith !== undefined && test.compareWith !== test.model && Object.prototype.hasOwnProperty.call(NONLINEAR_INFO, test.compareWith) ? test.compareWith : undefined;
 
 /** The request of protocol 1 (null when the table is refused). The scale of X matters when either curve is a dose-response curve. */
 export function nonlinearRequest(test: NonlinearTest, level: number, input: NonlinearInput) {
@@ -159,7 +175,7 @@ export function nonlinearRequest(test: NonlinearTest, level: number, input: Nonl
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'nonlinear' as const,
-    options: { level, model: test.model, xScale: scaled ? test.xScale : ('conc' as const), ...(dose && test.ecx !== undefined ? { ecx: test.ecx } : {}), ...(other ? { compareWith: { model: other } } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(!normalWeighting(test.weighting) && normalUnknowns(test.unknowns) ? { unknowns: normalUnknowns(test.unknowns) } : {}), ...(potency ? { potency } : {}), ...(normalArea(test.area) ? { area: normalArea(test.area) } : {}), ...(normalUnknowns(test.predict) ? { predict: normalUnknowns(test.predict) } : {}) },
+    options: { level, model: test.model, xScale: scaled ? test.xScale : ('conc' as const), ...(dose && test.ecx !== undefined ? { ecx: test.ecx } : {}), ...(other ? { compareWith: { model: other } } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(!normalWeighting(test.weighting) && normalUnknowns(test.unknowns) ? { unknowns: normalUnknowns(test.unknowns) } : {}), ...(potency ? { potency } : {}), ...(normalArea(test.area) ? { area: normalArea(test.area) } : {}), ...(normalQuantities(test.quantities) ? { quantities: normalQuantities(test.quantities) } : {}), ...(normalNlBootstrap(test.bootstrap) !== undefined && normalWeighting(test.weighting) !== 'power' ? { bootstrap: normalNlBootstrap(test.bootstrap) } : {}), ...(normalUnknowns(test.predict) ? { predict: normalUnknowns(test.predict) } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

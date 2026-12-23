@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { PROFILE_FREE } from '../src/model/inference/__tests__/contract43Replies';
-import { DR42 } from '../src/model/inference/__tests__/contract42Replies';
-import { openApp, openProject } from './helpers';
+import { PROFILE_FREE, DR42 } from '../src/model/inference/__tests__/curveFitReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { projectJson } from './nonlinearProject';
 
 /**
@@ -31,6 +30,7 @@ test('profile intervals in the Options: the request asks for them, the sheet sho
   expect(sent[0].options).not.toHaveProperty('profile');
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'More');
   await page.getByRole('checkbox', { name: /profile-likelihood intervals/ }).check();
   await page.getByRole('button', { name: 'Run' }).click();
   const sheet = page.getByRole('table').first();
@@ -45,6 +45,7 @@ test('profile intervals in the Options: the request asks for them, the sheet sho
 
   // The choice is kept.
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'More');
   await expect(page.getByRole('checkbox', { name: /profile-likelihood intervals/ })).toBeChecked();
   expect(errors).toEqual([]);
 });

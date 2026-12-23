@@ -6,6 +6,8 @@ import { readNonlinearReply } from '../../model/inference/nonlinear/nonlinearRep
 import { nonlinearInterpretation, nonlinearNotes, nonlinearPlotFits, nonlinearPointsSheets, nonlinearSheet } from '../../model/inference/nonlinear/nonlinearText';
 import { predictTables } from '../../model/inference/predict/predictText';
 import { areaNotes, areaTables } from '../../model/inference/area/areaText';
+import { quantitiesNotes, quantitiesTables } from '../../model/inference/quantities/quantitiesText';
+import { bootstrapNotes, bootstrapTables } from '../../model/inference/bootstrap/bootstrapText';
 import { potencyNotes, potencyTables } from '../../model/inference/potency/potencyText';
 import { unknownsNotes, unknownsTables } from '../../model/inference/unknowns/unknownsText';
 import { nonlinearRScript } from '../../model/inference/rScript';
@@ -20,6 +22,7 @@ import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
+import { NlMixedView } from './nlmixed/NlMixedView';
 
 /**
  * The nonlinear regression of an XY table, calculated by R like the other analyses (stats::nls): a curve fitted to each Y series, with its
@@ -27,7 +30,13 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
  * Whenever its table or its options change, it is run again and the results follow. The options are asked for in a window before the first run;
  * Options… opens it again. The tabs and the commands are the shared RAnalysisView. A graph can draw the fitted curve (see useFitRun).
  */
-export function NonlinearView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
+export function NonlinearView(props: { analysisId: string; onContent?: ContentOut }) {
+  // A mixed-effects model (a choice in Options) has a view of its own, with another reply.
+  const { analysis } = useAnalysisBase(props.analysisId);
+  return analysis?.nonlinear?.mixed !== undefined ? <NlMixedView {...props} /> : <ClassicNonlinearView {...props} />;
+}
+
+function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, convention, precision } = useAnalysisBase(analysisId);
   const test = analysis ? nonlinearTestOf(analysis) : null;
 
@@ -35,7 +44,7 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
   const request = useMemo(
     // The options are compared by value: nonlinearTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? nonlinearRequest(test, analysis.level, input) : null),
-    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, JSON.stringify(test?.unknowns), test?.potency?.reference, test?.area?.from, test?.area?.to, JSON.stringify(test?.predict), analysis?.level, input],
+    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, JSON.stringify(test?.unknowns), test?.potency?.reference, test?.area?.from, test?.area?.to, JSON.stringify(test?.quantities), test?.bootstrap, JSON.stringify(test?.predict), analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readNonlinearReply(r.shown)), [r.shown]);
@@ -54,7 +63,7 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
         ? 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised) and by the standard error without the point (studentised), its leverage, and how much the curve changes without it (Cook\'s distance, DFFITS, the covariance ratio, DFBETAS), all on the tangent plane of the curve: approximations. "Influential by" names the measures past the rules of R\'s influence.measures.'
         : 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised, with the leverage of the tangent plane) and its leverage: how much the curve at the point depends on its own Y. "High leverage" marks a leverage above 3k/n (k parameters, n points).',
       residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
-      tables: [...predictTables(reply.results, labels, reply.options.level, reply.options.weighting !== undefined, precision), ...areaTables(reply.results, labels, reply.options.level, precision), ...potencyTables(reply.potency, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, false, precision)],
+      tables: [...predictTables(reply.results, labels, reply.options.level, reply.options.weighting !== undefined, precision), ...areaTables(reply.results, labels, reply.options.level, precision), ...quantitiesTables(reply.results, labels, reply.options.level, precision), ...bootstrapTables(reply.results, labels, reply.options.level, precision), ...potencyTables(reply.potency, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, false, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not fit a curve to any series. The notes below say why.' : undefined,
@@ -65,6 +74,8 @@ export function NonlinearView({ analysisId, onContent }: { analysisId: string; o
         ...unknownsNotes(reply.results, labels),
         ...potencyNotes(reply.potency, labels),
         ...areaNotes(reply.results, labels),
+        ...quantitiesNotes(reply.results, labels),
+        ...bootstrapNotes(reply.results, labels),
       ],
     };
   }, [read, labels, precision, request, table, input]);

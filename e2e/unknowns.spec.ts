@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { HYPERBOLA49, HYPERBOLA_UNKNOWNS49, LINE49, LINE_UNKNOWNS49 } from '../src/model/inference/__tests__/contract49Replies';
-import { openApp, openProject } from './helpers';
+import { HYPERBOLA49, HYPERBOLA_UNKNOWNS49, LINE49, LINE_UNKNOWNS49 } from '../src/model/inference/__tests__/unknownsReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { projectJson, regressionProjectJson } from './nonlinearProject';
 
 /**
@@ -38,6 +38,7 @@ test('unknowns of a line: typed in Options, sent with the request, and shown on 
   await expect(page.getByRole('tab', { name: 'Unknowns' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'Added analyses');
   await page.getByRole('textbox', { name: 'Unknowns' }).fill('5 1 13 8.5 abc');
   await expect(page.getByText('"abc" is not a number.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run' })).toBeDisabled();
@@ -54,8 +55,11 @@ test('unknowns of a line: typed in Options, sent with the request, and shown on 
   await expect(page.getByText(/2 values lie outside the range of the curve/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'Added analyses');
   await expect(page.getByRole('textbox', { name: 'Unknowns' })).toHaveValue('5\n1\n13\n8.5');
+  await optionsTab(page, 'Model');
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('1/x');
+  await optionsTab(page, 'Added analyses');
   await expect(page.getByRole('textbox', { name: 'Unknowns' })).toBeDisabled();
   await expect(page.getByText(/Not read off a weighted fit/)).toBeVisible();
   expect(errors).toEqual([]);

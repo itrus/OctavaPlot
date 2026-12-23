@@ -3,7 +3,7 @@ import type { Id } from '../../types';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
 import type { RegressionInput } from '../regression';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from '../report';
-import type { BlandReply, BlandResult, DemingResult, PassingBablokResult } from './blandReply';
+import type { BlandReply, BlandResult, BootstrapResult, DemingResult, PassingBablokResult } from './blandReply';
 
 /** The results of a Bland-Altman analysis as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
 
@@ -11,7 +11,7 @@ type Labels = Record<Id, string>;
 
 const finite = (v: { value: number } | undefined) => v !== undefined && Number.isFinite(v.value);
 const has = (g: BlandResult) => g.unavailable === undefined;
-type Line = DemingResult | PassingBablokResult;
+type Line = (DemingResult | PassingBablokResult) & { bootstrap?: BootstrapResult };
 const lineOk = (l: Line | undefined) => l !== undefined && l.unavailable === undefined;
 const finiteSpan = (v: Line['slopeInterval']) => v !== undefined && Number.isFinite(v[0].value) && Number.isFinite(v[1].value);
 /** Whether an interval holds a value: "yes" or "no", or "" when there is no interval. */
@@ -58,6 +58,35 @@ export function blandSheet(reply: BlandReply, labels: Labels, precision = PRECIS
   const liExact = (pick: (g: BlandResult) => Line | undefined, v: (l: Line) => Line['slopeInterval']) => (g: BlandResult) => { const l = pick(g); const x = l && lineOk(l) ? v(l) : undefined; return x && Number.isFinite(x[0].value) ? spanExact(x) : ''; };
   const slopeOf = (l: Line) => l.slope, interceptOf = (l: Line) => l.intercept;
   const slopeCi = (l: Line) => l.slopeInterval, interceptCi = (l: Line) => l.interceptInterval;
+  const boot = reply.options.bootstrap;
+  const bootRows = (key: string, pick: (g: BlandResult) => Line | undefined) => {
+    const at = (g: BlandResult, v: (b: NonNullable<Line['bootstrap']>) => Line['slopeInterval']) => { const l = pick(g); const x = l && lineOk(l) && l.bootstrap?.unavailable === undefined ? v(l.bootstrap!) : undefined; return x; };
+    const cell = (v: (b: NonNullable<Line['bootstrap']>) => Line['slopeInterval']) => (g: BlandResult) => { const x = at(g, v); return x && Number.isFinite(x[0].value) ? span(x, precision) : ''; };
+    const cellExact = (v: (b: NonNullable<Line['bootstrap']>) => Line['slopeInterval']) => (g: BlandResult) => { const x = at(g, v); return x && Number.isFinite(x[0].value) ? spanExact(x) : ''; };
+    return boot === undefined ? [] : [
+      row(`${key}-slope-boot`, `${level} bootstrap CI of the slope (${boot} resamples)`, cell((x) => x.slopeInterval), cellExact((x) => x.slopeInterval), { indent: true }),
+      row(`${key}-intercept-boot`, `${level} bootstrap CI of the intercept`, cell((x) => x.interceptInterval), cellExact((x) => x.interceptInterval), { indent: true }),
+    ];
+  };
+  if (reply.options.regressionLimits) {
+    const rl = (g: BlandResult) => (has(g) && g.regressionLimits?.unavailable === undefined ? g.regressionLimits : undefined);
+    const lineCell = (pick: (r: NonNullable<ReturnType<typeof rl>>) => { intercept: { value: number }; slope: { value: number } } | undefined, ex = false) => (g: BlandResult) => {
+      const l = rl(g) && pick(rl(g)!);
+      return l && Number.isFinite(l.intercept.value) && Number.isFinite(l.slope.value) ? `${ex ? l.intercept.value : fmt(l.intercept.value, precision)} ${l.slope.value < 0 ? '−' : '+'} ${ex ? Math.abs(l.slope.value) : fmt(Math.abs(l.slope.value), precision)} × mean` : '';
+    };
+    const at = (i: number, ex = false) => (g: BlandResult) => {
+      const z = rl(g)?.at?.[i];
+      return z && finite(z.lower) && finite(z.upper) ? `${ex ? exact(z.lower) : n(z.lower, precision)} to ${ex ? exact(z.upper) : n(z.upper, precision)} (bias ${ex ? exact(z.bias) : n(z.bias, precision)}, mean ${ex ? exact(z.mean) : n(z.mean, precision)})` : '';
+    };
+    rows.push(
+      gap('g-rl'),
+      row('rl-bias', ratio ? 'Regression limits: bias line (log difference = a + b × log mean)' : 'Regression limits: bias line (difference = a + b × mean)', lineCell((r) => r.biasLine), lineCell((r) => r.biasLine, true)),
+      row('rl-spread', 'Spread line (mean absolute residual = c + e × mean)', lineCell((r) => r.spreadLine), lineCell((r) => r.spreadLine, true), { indent: true }),
+      row('rl-min', `Limits at the smallest ${ratio ? 'geometric ' : ''}mean`, at(0), at(0, true), { indent: true }),
+      row('rl-mid', `Limits at the middle ${ratio ? 'geometric ' : ''}mean`, at(1), at(1, true), { indent: true }),
+      row('rl-max', `Limits at the largest ${ratio ? 'geometric ' : ''}mean`, at(2), at(2, true), { indent: true }),
+    );
+  }
   if (deming !== undefined) {
     const d = (g: BlandResult) => g.deming;
     rows.push(
@@ -68,6 +97,7 @@ export function blandSheet(reply: BlandReply, labels: Labels, precision = PRECIS
       row('dem-intercept', 'Deming regression: intercept', lv(d, interceptOf), lvExact(d, interceptOf)),
       row('dem-intercept-ci', `${level} CI (jackknife)`, li(d, interceptCi), liExact(d, interceptCi), { indent: true }),
       row('dem-intercept-0', 'Interval holds 0', (g) => holds(g.deming?.interceptInterval, 0), undefined, { indent: true }),
+      ...bootRows('dem', d),
     );
   }
   if (reply.options.passingBablok) {
@@ -80,6 +110,10 @@ export function blandSheet(reply: BlandReply, labels: Labels, precision = PRECIS
       row('pb-intercept', 'Passing-Bablok regression: intercept', lv(p, interceptOf), lvExact(p, interceptOf)),
       row('pb-intercept-ci', `${level} CI`, li(p, interceptCi), liExact(p, interceptCi), { indent: true }),
       row('pb-intercept-0', 'Interval holds 0', (g) => holds(g.passingBablok?.interceptInterval, 0), undefined, { indent: true }),
+      ...bootRows('pb', p),
+      row('pb-cusum-n', 'Cusum test of linearity: points above / below the line', (g) => (g.passingBablok?.cusum?.above !== undefined && g.passingBablok.cusum.max !== undefined ? `${g.passingBablok.cusum.above} / ${g.passingBablok.cusum.below}` : ''), undefined, { indent: true }),
+      row('pb-cusum', 'Cusum: largest absolute cumulative sum', (g) => { const c = g.passingBablok?.cusum; return c && finite(c.max) ? n(c.max, precision) : ''; }, (g) => { const c = g.passingBablok?.cusum; return c && finite(c.max) ? exact(c.max!) : ''; }, { indent: true }),
+      row('pb-cusum-h', 'Cusum: H (that over the square root of the points scored)', (g) => { const c = g.passingBablok?.cusum; return c && finite(c.h) ? n(c.h, precision) : ''; }, (g) => { const c = g.passingBablok?.cusum; return c && finite(c.h) ? exact(c.h!) : ''; }, { indent: true }),
       row('pb-slopes', 'Slopes used (pairs of points with the same A left out)', (g) => (g.passingBablok?.slopes !== undefined ? `${g.passingBablok.slopes} (${g.passingBablok.excluded ?? 0})` : '')),
     );
   }
@@ -94,6 +128,12 @@ export function blandNotes(g: BlandResult, labels: Labels): ResultNote[] {
   for (const w of g.warnings) out.push({ id: g.id, label, text: `${w.replace(/\s+/g, ' ')}.`.replace(/^./, (c) => c.toUpperCase()) });
   if (g.deming?.unavailable) out.push({ id: g.id, label, text: `No Deming regression: ${g.deming.unavailable}.` });
   if (g.passingBablok?.unavailable) out.push({ id: g.id, label, text: `No Passing-Bablok regression: ${g.passingBablok.unavailable}.` });
+  if (g.passingBablok?.cusum?.unavailable && lineOk(g.passingBablok)) out.push({ id: g.id, label, text: `No Cusum statistic of linearity: ${g.passingBablok.cusum.unavailable}.` });
+  if (g.passingBablok?.cusum?.max !== undefined) out.push({ id: g.id, label, text: 'The Cusum statistic of linearity is shown without a P value: the larger H is, the more the points run in long stretches on one side of the line (a bend). The published critical value of the test has not been added.' });
+  if (g.regressionLimits?.unavailable) out.push({ id: g.id, label, text: `No limits from a regression on the mean: ${g.regressionLimits.unavailable}.` });
+  for (const w of g.regressionLimits?.warnings ?? []) out.push({ id: g.id, label, text: `${w.replace(/^./, (c) => c.toUpperCase())}.` });
+  if (g.deming?.bootstrap?.unavailable) out.push({ id: g.id, label, text: `No bootstrap intervals for the Deming regression: ${g.deming.bootstrap.unavailable}.` });
+  if (g.passingBablok?.bootstrap?.unavailable) out.push({ id: g.id, label, text: `No bootstrap intervals for the Passing-Bablok regression: ${g.passingBablok.bootstrap.unavailable}.` });
   if (lineOk(g.deming) && g.deming?.slopeInterval && !finiteSpan(g.deming.slopeInterval)) out.push({ id: g.id, label, text: 'The Deming regression has no interval: a fit without one pair has no slope, so the jackknife has no standard error.' });
   if (lineOk(g.passingBablok) && g.passingBablok?.slopeInterval && !finiteSpan(g.passingBablok.slopeInterval)) out.push({ id: g.id, label, text: 'The Passing-Bablok regression has no interval: there are too few pairs of values.' });
   if (has(g) && g.normality?.unavailable) out.push({ id: g.id, label, text: `No test of normality of the differences: ${g.normality.unavailable}.` });
@@ -141,8 +181,14 @@ export function blandInterpretation(reply: BlandReply, labels: Labels, heading: 
   if (reply.options.deming !== undefined) {
     methods.push(r`The ${b('Deming regression')} fits a line to B on A that allows for measurement error in both methods, given the ratio of the error variance of B to that of A (here ${F(reply.options.deming)}; 1 is orthogonal regression). Its standard errors and ${level} intervals are by the leave-one-out jackknife, with the t distribution on n − 2 degrees of freedom. If the interval of the slope holds 1 and that of the intercept holds 0, the two methods agree within the error of the measurement; the result depends on the error ratio chosen.`);
   }
+  if (reply.options.regressionLimits) {
+    methods.push(r`The ${b('limits of agreement from a regression on the mean')} (Bland and Altman 1999) allow the bias and the spread of the differences to change with the size of the measurement: the difference is regressed on the mean of the pair, the absolute residuals are regressed on the mean, and the limits are the bias line ± 1.96 √(π/2) times the spread line (1.96 √(π/2) = 2.456, because the mean absolute value of a normal variable is its SD times √(2/π)). They are lines in the plot, not a pair of flat limits, and have no interval here${ratio ? '; on the ratio scale the lines are of the logarithms and the values at a mean are given back as ratios' : ''}.`);
+  }
+  if (reply.options.bootstrap !== undefined) {
+    methods.push(r`The ${b('bootstrap')} intervals resample the pairs of points ${reply.options.bootstrap} times (with replacement, from a fixed seed, so a run repeats), refit the line each time, and take the ${level} percentile interval of the slopes and of the intercepts; a resample that gives no line is left out. They need no assumption about the distribution of the errors, and are shown beside the intervals above.`);
+  }
   if (reply.options.passingBablok) {
-    methods.push(r`The ${b('Passing-Bablok regression')} takes the slope as the median of the slopes of all pairs of points (slopes of exactly −1 left out, the median shifted by the number of slopes below −1), and the intercept as the median of B − slope × A; the intervals come from the ranks of the slopes, as published. It makes no assumption about the distribution of the errors and is little moved by outliers, but it assumes the two methods are positively related. A pair of points with the same A value has no slope and is left out. The test of linearity (Cusum) is not given.`);
+    methods.push(r`The ${b('Passing-Bablok regression')} takes the slope as the median of the slopes of all pairs of points (slopes of exactly −1 left out, the median shifted by the number of slopes below −1), and the intercept as the median of B − slope × A; the intervals come from the ranks of the slopes, as published. It makes no assumption about the distribution of the errors and is little moved by outliers, but it assumes the two methods are positively related. A pair of points with the same A value has no slope and is left out. The Cusum statistic of linearity (the largest absolute cumulative sum of the scores of the points, ordered along the line: +√(below/above) above the line, −√(above/below) below it) is given with H, without a P value.`);
   }
   return buildInterpretation({ heading, items, tested: [], methods, software: reply.provenance, usesRstatix: false });
 }

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { residualPlots } from '../../../chart/export/residualPlots';
 import { normalQuantile, regIncBeta, studentTUpperTail } from '../../../stats/special';
-import { EXP_SERIES, NLS_INFLUENCE } from '../__tests__/contract40Replies';
-import { NL_CHECKS_REPLY, NL_CHECKS_X, NL_CHECKS_Y } from '../__tests__/nonlinearChecksReply';
+import { EXP_SERIES, NLS_INFLUENCE, NL_CHECKS_REPLY, NL_CHECKS_X, NL_CHECKS_Y } from '../__tests__/fitGapsReplies';
 import { runsByCounting } from '../__tests__/runsByCounting';
 import { interpretationText } from '../methods';
 import { nonlinearRequest } from '../nonlinear/nonlinear';

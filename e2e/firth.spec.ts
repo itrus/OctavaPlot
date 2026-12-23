@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { FIRTH_SEPARATED67, SEPARATED67 } from '../src/model/inference/__tests__/contract67Replies';
+import { FIRTH_SEPARATED67, SEPARATED67 } from '../src/model/inference/__tests__/logisticDoseReplies';
 import { openApp, openProject } from './helpers';
 import { logisticProjectJson } from './nonlinearProject';
 

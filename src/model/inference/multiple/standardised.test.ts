@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BETA58, BETA_LOG58, BETA_ORIGIN58 } from '../__tests__/contract58Replies';
+import { BETA58, BETA_LOG58, BETA_ORIGIN58 } from '../__tests__/multipleReplies';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
 import { multipleInterpretation, multipleSheet } from './multipleText';

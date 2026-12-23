@@ -3,7 +3,7 @@ import { addAnalysis, addDataTable, setRegressionTest } from '../../../state/com
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { smoothPlot } from '../../../chart/export/smoothPlot';
 import { createExampleProject } from '../../defaults';
-import { SMOOTH_BAD55, SMOOTH_FEW55, SMOOTH_LINE55, SMOOTH_WAVE55, SMOOTH_WEIGHTED55, WAVE55 } from '../__tests__/contract55Replies';
+import { SMOOTH_BAD55, SMOOTH_FEW55, SMOOTH_LINE55, SMOOTH_WAVE55, SMOOTH_WEIGHTED55, WAVE55 } from '../__tests__/trendReplies';
 import { normalRegressionTest, regressionRequest } from '../regression';
 import { readRegressionReply } from '../regressionReply';
 import { regressionRScript } from '../rScript';

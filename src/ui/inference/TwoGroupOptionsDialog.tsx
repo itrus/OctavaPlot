@@ -55,6 +55,7 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped
       about={grouped ? `In each category of ${tableName} the first two series are compared, the first minus the second, with their replicates as the values; each value must be an independent unit (or, for paired groups, replicate by replicate).` : `The first two columns of ${tableName} are compared, the first minus the second; each value must be an independent unit (or, for paired groups, a row is one pair).`}
       more={
         <>
+          <LevelInput text={levelField.text} onChange={levelField.setText} />
           {!grouped && procedure !== 'paired_sign_test' && <CheckChoice checked={estimation} onChange={setEstimation}>Estimation plot tab (difference of means, or of the pairs, with a BCa bootstrap interval)</CheckChoice>}
           <SeedField text={seedField.text} onChange={seedField.setText} global={globalSeed} />
         </>
@@ -79,7 +80,6 @@ export function TwoGroupOptionsDialog({ test, level, display, tableName, grouped
           <CheckChoice checked={hedges} onChange={setHedges}>Hedges&apos; g (Cohen&apos;s d with the small-sample correction) instead of Cohen&apos;s d</CheckChoice>
         )}
         <ChoiceSelect label="Sides" value={sides} onChange={setSides} options={labelsOf(TWO_GROUP_SIDES)} />
-        <LevelInput text={levelField.text} onChange={levelField.setText} />
       </div>
     </AnalysisOptionsDialog>
   );

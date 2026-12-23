@@ -4,7 +4,7 @@ import { parseProject, stringifyProject } from '../../../state/serialize';
 import { addAnalysis, addDataTable, setRocTest } from '../../../state/commands';
 import { createExampleProject, createXyTable } from '../../defaults';
 import type { DataTable } from '../../types';
-import { NO_EVENT46, ROC, ROC_CUT, ROC_LOWER, ROC_PARTIAL, SCORES46 } from '../__tests__/contract46Replies';
+import { NO_EVENT46, ROC, ROC_CUT, ROC_LOWER, ROC_PARTIAL, SCORES46 } from '../__tests__/rocReplies';
 import { interpretationText } from '../methods';
 import { rocRScript } from '../rScript';
 import { DEFAULT_ROC_TEST, normalRocTest, rocInput, rocRequest, rocTestOf } from './roc';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setNonlinearTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { DR4LOG52, HYPERBOLA52, PREDICT_BAD52, PREDICT_CONC0_52, PREDICT_DR4LOG52, PREDICT_HYPERBOLA52, PREDICT_WEIGHTED52 } from '../__tests__/contract52Replies';
+import { DR4LOG52, HYPERBOLA52, PREDICT_BAD52, PREDICT_CONC0_52, PREDICT_DR4LOG52, PREDICT_HYPERBOLA52, PREDICT_WEIGHTED52 } from '../__tests__/curveResultReplies';
 import { nonlinearRequest } from '../nonlinear/nonlinear';
 import { readNonlinearReply } from '../nonlinear/nonlinearReply';
 import { nonlinearRScript } from '../rScript';

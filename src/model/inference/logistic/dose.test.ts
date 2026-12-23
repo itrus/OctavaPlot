@@ -5,7 +5,7 @@ import { addAnalysis, addDataTable, setLogisticTest } from '../../../state/comma
 import { parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
 import { dosePlot } from '../../../chart/export/dosePlot';
-import { DOSE66, DOSE_BAD_LINK66, DOSE_CLOGLOG66, DOSE_FEW66, DOSE_NONE66, DOSE_NOTCOUNT66, DOSE_PROBIT66, DOSE_SAME66, DOSE_SEPARATED66 } from '../__tests__/contract66Replies';
+import { DOSE66, DOSE_BAD_LINK66, DOSE_CLOGLOG66, DOSE_FEW66, DOSE_NONE66, DOSE_NOTCOUNT66, DOSE_PROBIT66, DOSE_SAME66, DOSE_SEPARATED66 } from '../__tests__/logisticDoseReplies';
 import { interpretationText } from '../methods';
 import { doseRScript } from '../rScript';
 import { defaultGrouped, doseChoice, doseInput, doseRequest } from './dose';

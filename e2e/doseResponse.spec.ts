@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DOSE_PROBIT66, VARIABLES66 } from '../src/model/inference/__tests__/contract66Replies';
+import { DOSE_PROBIT66, VARIABLES66 } from '../src/model/inference/__tests__/logisticDoseReplies';
 import { openApp, openProject } from './helpers';
 import { logisticProjectJson } from './nonlinearProject';
 

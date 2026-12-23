@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setMultipleTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { POISSON61, POISSON_ALIASED61, POISSON_BAD_OFFSET61, POISSON_NOT_COUNT61, POISSON_OFFSET61, POISSON_ZEROS61, VARIABLES61 } from '../__tests__/contract61Replies';
+import { POISSON61, POISSON_ALIASED61, POISSON_BAD_OFFSET61, POISSON_NOT_COUNT61, POISSON_OFFSET61, POISSON_ZEROS61, VARIABLES61 } from '../__tests__/multipleFamiliesReplies';
 import { interpretationText } from '../methods';
 import { multipleChoice, multipleRequest, normalMultipleTest } from './multiple';
 import { multipleRScript } from '../rScript';

@@ -6,9 +6,12 @@ import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnostics
 import { readModelComparison, type ModelComparisonResult } from '../models/modelComparisonReply';
 import { readPredicted, type PredictedResult } from '../predict/predictReply';
 import { readArea, type AreaResult } from '../area/areaReply';
+import { readQuantities, type QuantityResult } from '../quantities/quantitiesReply';
+import { readBootstrap, type BootstrapResult } from '../bootstrap/bootstrapReply';
 import { readPotency } from '../potency/potencyReply';
 import { readUnknowns, type UnknownsResult } from '../unknowns/unknownsReply';
 import { isWeighting } from '../models/weighting';
+import { readVariancePower, type VariancePower } from '../models/variancePower';
 
 /** Reading the reply of R to a nonlinear regression (protocol 1, procedure "nonlinear", scripts/plumber2.R), on the readers of rReply.ts and regressionReply.ts. */
 
@@ -58,6 +61,8 @@ export interface NonlinearResult {
   fixed: Fixed[];
   /** The parameters bounded in the Options (contract 42; empty before it and when none is). */
   bounds: Bound[];
+  /** The variance power of weights estimated from the data (contract 68), when asked for. */
+  variancePower?: VariancePower;
   coefficients: Coefficient[];
   derived: Derived[];
   sumSq?: RNum;
@@ -75,6 +80,10 @@ export interface NonlinearResult {
   unknowns?: UnknownsResult;
   /** The area under the fitted curve between two X (contract 51), when asked for. */
   area?: AreaResult;
+  /** The own quantities, formulas in the parameters, with delta-method intervals (contract 81), when asked for. */
+  quantities?: QuantityResult[];
+  /** Bootstrap intervals of the parameters and the own quantities (contract 82), when asked for. */
+  bootstrap?: BootstrapResult;
   /** The fitted Y at the chosen X (contract 52), when asked for. */
   predicted?: PredictedResult;
   unavailable?: string;
@@ -83,9 +92,31 @@ export interface NonlinearResult {
   output: string;
 }
 
+/** A parameter of the fit that shares a parameter among the series (contract 69): the shared one has no `series`; the others are the value of that series. */
+interface SharedParameter {
+  key: string;
+  name: string;
+  series?: string;
+  estimate: RNum;
+  se: RNum;
+  statistic: RNum;
+  p: RNum;
+  interval: RInterval;
+}
+
+/** The fit of the series together with a parameter (or all of them) shared, the one the F test used, as a result of its own (contract 69). */
+interface SharedFit {
+  df: number;
+  sumSq: RNum;
+  sigma: RNum;
+  parameters: SharedParameter[];
+}
+
 /** The F test of one parameter (or all of them) being the same in all the series. */
-interface ComparisonRow {
+export interface ComparisonRow {
   parameter: string;
+  /** The fit that shares the parameter (absent in a reply from before contract 69). */
+  shared?: SharedFit;
   sumSqShared?: RNum;
   sumSqSeparate?: RNum;
   df1?: number;
@@ -138,7 +169,7 @@ function readResult(g: unknown, i: number): NonlinearResult {
     output: str(g.output) ?? '',
   };
   if (typeof g.df === 'number') out.df = g.df;
-  const model = (['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull'] as const).find((m) => m === g.model);
+  const model = (['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'] as const).find((m) => m === g.model);
   if (model) out.model = model;
   if (typeof g.formula === 'string') out.formula = g.formula;
   for (const k of ['sumSq', 'rSquared', 'adjustedRSquared', 'sigma'] as const) if (g[k] !== undefined) out[k] = readNum(g[k], `${at}.${k}`);
@@ -146,12 +177,18 @@ function readResult(g: unknown, i: number): NonlinearResult {
   if (g.profile !== undefined) out.profile = readProfile(g.profile, `${at}.profile`);
   const diagnostics = readDiagnostics(g.diagnostics, `${at}.diagnostics`);
   if (diagnostics) out.diagnostics = diagnostics;
+  const variance = readVariancePower(g.variancePower, `${at}.variancePower`);
+  if (variance) out.variancePower = variance;
   const compared = readModelComparison(g.modelComparison, `${at}.modelComparison`);
   if (compared) out.modelComparison = compared;
   const unknowns = readUnknowns(g.unknowns, `${at}.unknowns`);
   if (unknowns) out.unknowns = unknowns;
   const area = readArea(g.area, `${at}.area`);
   if (area) out.area = area;
+  const quantities = readQuantities(g.quantities, `${at}.quantities`);
+  if (quantities) out.quantities = quantities;
+  const bootstrap = readBootstrap(g.bootstrap, `${at}.bootstrap`);
+  if (bootstrap) out.bootstrap = bootstrap;
   const predicted = readPredicted(g.predicted, `${at}.predicted`);
   if (predicted) out.predicted = predicted;
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
@@ -160,12 +197,31 @@ function readResult(g: unknown, i: number): NonlinearResult {
   return out;
 }
 
+function readShared(v: unknown, at: string): SharedFit | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v)) throw new ShapeError(at);
+  return {
+    df: need(num(v.df), `${at}.df`),
+    sumSq: readNum(v.sumSq, `${at}.sumSq`),
+    sigma: readNum(v.sigma, `${at}.sigma`),
+    parameters: (Array.isArray(v.parameters) ? v.parameters : []).map((p, k): SharedParameter => {
+      const pa = `${at}.parameters[${k}]`;
+      if (!isObj(p)) throw new ShapeError(pa);
+      return {
+        key: need(str(p.key), `${pa}.key`), name: need(str(p.name), `${pa}.name`), ...(typeof p.series === 'string' ? { series: p.series } : {}),
+        estimate: readNum(p.estimate, `${pa}.estimate`), se: readNum(p.se, `${pa}.se`), statistic: readNum(p.statistic, `${pa}.statistic`), p: readNum(p.p, `${pa}.p`), interval: readInterval(p.interval, `${pa}.interval`),
+      };
+    }),
+  };
+}
+
 function readComparison(v: unknown): ComparisonRow[] {
   if (!isObj(v)) return [];
   return (Array.isArray(v.rows) ? v.rows : []).map((x, k): ComparisonRow => {
     const at = `comparison.rows[${k}]`;
     if (!isObj(x)) throw new ShapeError(at);
-    const row: ComparisonRow = { parameter: need(str(x.parameter), `${at}.parameter`) };
+    const shared = readShared(x.shared, `${at}.shared`);
+    const row: ComparisonRow = { parameter: need(str(x.parameter), `${at}.parameter`), ...(shared ? { shared } : {}) };
     if (typeof x.unavailable === 'string') return { ...row, unavailable: x.unavailable };
     return { ...row, sumSqShared: readNum(x.sumSqShared, `${at}.sumSqShared`), sumSqSeparate: readNum(x.sumSqSeparate, `${at}.sumSqSeparate`), df1: need(num(x.df1), `${at}.df1`), df2: need(num(x.df2), `${at}.df2`), statistic: readNum(x.statistic, `${at}.statistic`), p: readNum(x.p, `${at}.p`) };
   });
@@ -181,7 +237,7 @@ function readConstraints(c: Record<string, unknown>): Record<string, ParameterCo
   return out;
 }
 
-const MODELS: readonly NonlinearModel[] = ['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull'];
+const MODELS: readonly NonlinearModel[] = ['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'];
 const SCALES: readonly NonlinearXScale[] = ['conc', 'log10'];
 
 /** The reply as typed values, or what about its shape this version cannot read. */

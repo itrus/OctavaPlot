@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setMultipleTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { ORD65, ORD_ALIASED65, ORD_MANY65, ORD_NONPROP65, ORD_ONE65, ORD_ORIGIN65, ORD_TWO65, VARIABLES65 } from '../__tests__/contract65Replies';
+import { ORD65, ORD_ALIASED65, ORD_MANY65, ORD_NONPROP65, ORD_ONE65, ORD_ORIGIN65, ORD_TWO65, VARIABLES65 } from '../__tests__/multipleFamiliesReplies';
 import { interpretationText } from '../methods';
 import { multipleRScript } from '../rScript';
 import { multipleRequest, normalMultipleTest } from './multiple';

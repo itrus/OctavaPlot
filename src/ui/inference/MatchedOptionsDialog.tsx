@@ -32,18 +32,14 @@ export function MatchedOptionsDialog({ test, level, display, tableName, tableKin
   return (
     <AnalysisOptionsDialog
       title="Matched binary outcomes" onRun={apply} onClose={onClose} ready={chosenLevel !== null} display={shown} onDisplay={setShown}
+      more={procedure === 'mcnemar' && <LevelInput text={levelField.text} onChange={levelField.setText} />}
       about={counts
         ? `${tableName} is read as a 2 × 2 table of pair counts: its first two rows are the result under the first condition and its first two columns the result under the second; the first row and the first column are the outcome, the second row and the second column are no outcome. Cell (outcome, outcome) holds the pairs with the outcome under both conditions.`
         : `In ${tableName} each column is a condition and each row a subject; write 1 where the subject has the outcome and 0 where it does not. ${procedure === 'mcnemar' ? 'The first two columns are compared.' : 'Every column with values is compared.'} A subject with a value missing under a condition is left out.`}
     >
       {counts ? <ProcedurePicker info={{ mcnemar: MATCHED_INFO.mcnemar }} value="mcnemar" onChange={setProcedure} /> : <ProcedurePicker info={MATCHED_INFO} value={procedure} onChange={setProcedure} />}
       <div className="test-options">
-        {procedure === 'mcnemar' && (
-          <>
-            <ChoiceSelect label="Test" value={kind} onChange={setKind} options={labelsOf(MCNEMAR_TEST_INFO)} />
-            <LevelInput text={levelField.text} onChange={levelField.setText} />
-          </>
-        )}
+        {procedure === 'mcnemar' && <ChoiceSelect label="Test" value={kind} onChange={setKind} options={labelsOf(MCNEMAR_TEST_INFO)} />}
       </div>
     </AnalysisOptionsDialog>
   );

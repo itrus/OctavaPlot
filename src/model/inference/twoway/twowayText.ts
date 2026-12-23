@@ -24,15 +24,16 @@ type Col = { id: string; label: string; term: TwoWayTerm | undefined; kind: 'ter
 
 export function twoWaySheet(reply: TwoWayReply, labels: Labels, convention: StarsConvention = 'four', precision = PRECISION_DEFAULT): Sheet {
   const g = reply.results[0];
-  const corner = g?.design === 'mixed' ? 'Two-way ANOVA, repeated measures' : 'Two-way ANOVA';
+  const corner = g?.model ? 'Two-way mixed-effects model' : g?.design === 'mixed' ? 'Two-way ANOVA, repeated measures' : 'Two-way ANOVA';
   if (!g || g.anova.unavailable !== undefined) return { corner, columns: [], rows: [] };
   const a = g.anova;
   const mixed = g.design === 'mixed';
+  const model = g.model;
   const names = mixed ? MIXED_SHEET_NAME : TERM_NAME;
   const cols: Col[] = [
     ...a.terms.map((t) => ({ id: t.term, label: names[t.term], term: t, kind: 'term' as const })),
     ...(a.subjects ? [{ id: 'subjects', label: 'Subjects', term: undefined, kind: 'subjects' as const }] : []),
-    { id: 'residuals', label: 'Residuals', term: undefined, kind: 'residuals' },
+    ...(model ? [] : [{ id: 'residuals', label: 'Residuals', term: undefined, kind: 'residuals' as const }]),
     { id: 'value', label: 'Value', term: undefined, kind: 'other' },
   ];
   const { row, gap } = sheetRows(cols);
@@ -56,18 +57,26 @@ export function twoWaySheet(reply: TwoWayReply, labels: Labels, convention: Star
     corner,
     columns: cols.map((c) => ({ id: c.id, label: c.label })),
     rows: [
-      row('ss', `Sum of squares (type ${a.ssType})`, by((t) => n(t.ss, precision), (e) => num(e.ss)), by((t) => exact(t.ss))),
+      ...(model ? [] : [row('ss', `Sum of squares (type ${a.ssType})`, by((t) => n(t.ss, precision), (e) => num(e.ss)), by((t) => exact(t.ss)))]),
       row('df', 'df', by((t) => n(t.df, precision), (e) => num(e.df))),
-      ...(mixed ? [row('dfe', 'df (error)', by((t) => n(t.dfError, precision)))] : []),
-      row('ms', 'Mean square', by((t) => n(t.ms, precision), (e) => num(e.ms)), by((t) => exact(t.ms))),
+      ...(mixed ? [row('dfe', model ? 'df (error, Kenward-Roger)' : 'df (error)', by((t) => n(t.dfError, precision)))] : []),
+      ...(model ? [] : [row('ms', 'Mean square', by((t) => n(t.ms, precision), (e) => num(e.ms)), by((t) => exact(t.ms)))]),
       row('f', 'F', by((t) => n(t.f, precision)), by((t) => exact(t.f))),
       row('p', 'P value', by((t) => pCell(t.p.value)), by((t) => exact(t.p))),
       ...(gg ? [row('ggp', 'P value, Greenhouse-Geisser', by((t) => (t.within ? corrected(gg, t.term === 'row' ? 'row' : 'interaction') : '')))] : []),
       ...(hf ? [row('hfp', 'P value, Huynh-Feldt', by((t) => (t.within ? corrected(hf, t.term === 'row' ? 'row' : 'interaction') : '')))] : []),
       ...(convention === 'none' ? [] : [row('stars', 'P value summary', by((t) => stars(t.p.value, convention)))]),
       gap('g1'),
-      row('peta', 'Partial eta squared', by((t) => n(t.partialEtaSquared, precision)), by((t) => exact(t.partialEtaSquared))),
-      row('eta', 'Eta squared', by((t) => n(t.etaSquared, precision)), by((t) => exact(t.etaSquared))),
+      ...(model
+        ? [
+            row('sdsub', 'SD between subjects', other(() => n(model.sdSubjects, precision)), other(() => exact(model.sdSubjects))),
+            row('sdres', 'SD within subjects (residual)', other(() => n(model.sdResidual, precision)), other(() => exact(model.sdResidual))),
+            row('icc', 'Intraclass correlation (ICC)', other(() => n(model.icc, precision)), other(() => exact(model.icc))),
+          ]
+        : [
+            row('peta', 'Partial eta squared', by((t) => n(t.partialEtaSquared, precision)), by((t) => exact(t.partialEtaSquared))),
+            row('eta', 'Eta squared', by((t) => n(t.etaSquared, precision)), by((t) => exact(t.etaSquared))),
+          ]),
       ...(sph || gg ? [gap('g5')] : []),
       ...(sph ? [row('mauchly', "Mauchly's W", other(() => n(sph.W, precision)), other(() => exact(sph.W))), row('mauchlyp', "Mauchly's test, P value", other(() => pCell(sph.p.value)), other(() => exact(sph.p)))] : []),
       ...(gg ? [row('gge', 'Greenhouse-Geisser epsilon', other(() => n(gg.epsilon, precision)), other(() => exact(gg.epsilon)))] : []),
@@ -111,12 +120,13 @@ export function twoWayInterpretation(reply: TwoWayReply, labels: Labels, heading
       const names = mixed ? MIXED_NAME : TERM_NAME;
       for (const t of a.terms) {
         const significant = t.p.value <= ALPHA;
-        items.push([`${names[t.term]}: the ${t.term === 'interaction' ? 'interaction' : 'effect'} ${significant ? 'was' : 'was not'} statistically significant (F(${F(t.df.value)}, ${F(t.dfError.value)}) = ${F(t.f.value)}, ${pText(t.p.value)}; partial eta squared = ${F(t.partialEtaSquared.value)}).`]);
+        items.push([`${names[t.term]}: the ${t.term === 'interaction' ? 'interaction' : 'effect'} ${significant ? 'was' : 'was not'} statistically significant (F(${F(t.df.value)}, ${F(t.dfError.value)}) = ${F(t.f.value)}, ${pText(t.p.value)}${g.model ? '' : `; partial eta squared = ${F(t.partialEtaSquared.value)}`}).`]);
       }
       const inter = a.terms.find((t) => t.term === 'interaction');
       if (inter && inter.p.value <= ALPHA) items.push(['Because the interaction was statistically significant, the effect of each factor depends on the level of the other; the main effects should be read with care.']);
     } else items.push([`No ANOVA, because ${g.anova.unavailable}.`]);
-    if (mixed) {
+    if (g.model) items.push([`The model kept ${g.model.subjects} subjects and ${g.model.values} values (${g.model.missing} missing): the SD between subjects was ${F(g.model.sdSubjects.value)}, the residual SD ${F(g.model.sdResidual.value)}, and the intraclass correlation ${F(g.model.icc.value)}.`]);
+    if (mixed && !g.model) {
       const sph = g.sphericity;
       if (sph && sph.unavailable === undefined) {
         const gg = g.greenhouseGeisser && g.greenhouseGeisser.unavailable === undefined ? g.greenhouseGeisser : undefined;
@@ -132,7 +142,11 @@ export function twoWayInterpretation(reply: TwoWayReply, labels: Labels, heading
   }
   const type = reply.options.ssType;
   const post = reply.options.postHoc;
-  const methods: Rich[] = mixed
+  const methods: Rich[] = g?.model
+    ? [
+        r`The values were analysed by a ${b('mixed-effects model')} (${b('lmer')}, restricted maximum likelihood) with the categories, the series and their interaction as fixed effects (sum-to-zero contrasts) and a random intercept for each subject, so the subjects that miss some values keep the values they have. Each effect was tested by the ${b('Kenward-Roger')} F test (${b('KRmodcomp')}), which adjusts the denominator degrees of freedom for the small sample; with complete data it equals the F test of the classical mixed ANOVA. The model assumes the same correlation between any two categories of a subject (compound symmetry) and does not test sphericity.`,
+      ]
+    : mixed
     ? [
         r`The values were analysed by a ${b('two-way analysis of variance with repeated measures')} (a mixed design): the series are the ${b('between-subjects')} factor (each replicate is a subject belonging to one series) and the categories the ${b('within-subjects')} factor (every subject is measured in every category)${g?.balanced === false ? ', with different numbers of subjects in the series' : ''}. The groups are tested on the means of the subjects against the variation between subjects; the categories and the interaction against the residual variation within subjects (type III sums of squares: the categories are tested on the unweighted mean of the series). The partial eta squared is SS / (SS + SS(error)).`,
         r`${b("Mauchly's test")} (${b('mauchly.test')}) tests sphericity, the equality of the variances of the differences between categories; when it does not hold the degrees of freedom of the categories and the interaction are multiplied by the ${b('Greenhouse-Geisser')} or ${b('Huynh-Feldt')} epsilon.`,
@@ -150,5 +164,5 @@ export function twoWayInterpretation(reply: TwoWayReply, labels: Labels, heading
             ? [r`The levels of each main effect were compared by ${b("Tukey's honest significant difference")} test (${b('TukeyHSD')}; the Tukey-Kramer form when the numbers of values differ).`]
             : []),
       ];
-  return buildInterpretation({ heading, items, before: [{ heading: 'Cells', items: cellItems }], tested: [], methods, software: reply.provenance, usesRstatix: false });
+  return buildInterpretation({ heading, items, before: [{ heading: 'Cells', items: cellItems }], tested: [], methods, software: reply.provenance, usesRstatix: false, usesMixed: g?.model !== undefined });
 }

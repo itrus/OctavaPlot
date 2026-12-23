@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { LINES48 } from '../src/model/inference/__tests__/contract48Replies';
-import { BLAND, PAIRS47 } from '../src/model/inference/__tests__/contract47Replies';
+import { LINES48, BLAND, PAIRS47 } from '../src/model/inference/__tests__/blandReplies';
 import { openApp, openProject } from './helpers';
 import { blandProjectJson } from './nonlinearProject';
 

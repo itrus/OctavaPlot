@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { OUTLIER53, ROBUST_HUBER53 } from '../src/model/inference/__tests__/contract53Replies';
-import { openApp, openProject } from './helpers';
+import { OUTLIER53, ROBUST_HUBER53 } from '../src/model/inference/__tests__/robustQuantileReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { regressionProjectJson } from './nonlinearProject';
 
 /**
@@ -34,9 +34,13 @@ test('robust fit: chosen in Options, sent with the request, and shown with the w
   await expect(page.getByRole('tab', { name: 'Robust fit' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'Added analyses');
   await page.getByRole('combobox', { name: 'Robust fit' }).selectOption('huber');
+  await optionsTab(page, 'Model');
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('1/x');
+  await optionsTab(page, 'Added analyses');
   await expect(page.getByRole('combobox', { name: 'Robust fit' })).toBeDisabled();
+  await optionsTab(page, 'Model');
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('none');
   await page.getByRole('button', { name: 'Run' }).click();
   await expect.poll(() => sent.length).toBe(2);

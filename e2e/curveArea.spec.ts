@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { AREA_HYPERBOLA51, HYPERBOLA51 } from '../src/model/inference/__tests__/contract51Replies';
-import { openApp, openProject } from './helpers';
+import { AREA_HYPERBOLA51, HYPERBOLA51 } from '../src/model/inference/__tests__/curveResultReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { projectJson } from './nonlinearProject';
 
 /**
@@ -34,6 +34,7 @@ test('area under the curve: typed in Options, sent with the request, and shown w
   await expect(page.getByRole('tab', { name: 'Area under the curve' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'Added results');
   await page.getByRole('textbox', { name: 'Area from X' }).fill('16');
   await page.getByRole('textbox', { name: 'Area to X' }).fill('1');
   await expect(page.getByText('The first limit must be below the second.')).toBeVisible();

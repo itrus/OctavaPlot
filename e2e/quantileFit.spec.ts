@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { QUANTILE54, SPREAD54 } from '../src/model/inference/__tests__/contract54Replies';
-import { openApp, openProject } from './helpers';
+import { QUANTILE54, SPREAD54 } from '../src/model/inference/__tests__/robustQuantileReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { regressionProjectJson } from './nonlinearProject';
 
 /**
@@ -34,6 +34,7 @@ test('quantile regression: percentiles typed in Options, sent with the request, 
   await expect(page.getByRole('tab', { name: 'Quantile regression' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await optionsTab(page, 'Added analyses');
   await page.getByRole('textbox', { name: 'Quantile regression percentiles' }).fill('10 50 100');
   await expect(page.getByText('100 is not a percentile')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run' })).toBeDisabled();

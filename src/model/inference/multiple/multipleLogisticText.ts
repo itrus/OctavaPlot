@@ -1,20 +1,14 @@
 import type { Sheet, SheetRow } from '../../project/resultSheet';
-import type { Id, StarsConvention } from '../../types';
+import type { StarsConvention } from '../../types';
 import { stars } from '../display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, span, spanExact, type ResultNote } from '../report';
 import type { MultipleInput } from './multiple';
-import type { Calibration, LogisticCoefficient, MultipleLogisticReply, MultipleLogisticResult } from './multipleLogisticReply';
+import { predictorTerms, termName, VIF_HIGH, type Labels } from './multipleText';
+import type { Calibration, MultipleLogisticReply, MultipleLogisticResult } from './multipleLogisticReply';
 
 /** The results of a multiple logistic regression as R sent them, as a sheet and as a report to read. */
 
-type Labels = Record<Id, string>;
-
-const termName = (c: Pick<LogisticCoefficient, 'name'>, labels: Labels) => (c.name === 'Intercept' ? 'Intercept' : labels[c.name] ?? c.name);
-const predictorTerms = (g: MultipleLogisticResult) => g.coefficients.filter((c) => c.name !== 'Intercept');
-
-/** A variance inflation factor this large says the predictor is largely a combination of the others (a common rule of thumb). */
-const VIF_HIGH = 10;
 /** Fewer events (or non-events) than this for each predictor: the estimates are unreliable (a common rule of thumb). */
 const EPV_LOW = 10;
 
@@ -92,6 +86,8 @@ export function multipleLogisticSheet(reply: MultipleLogisticReply, labels: Labe
   return { corner: `${labels[g.id] ?? g.id} (${corner.toLowerCase()})`, columns, rows };
 }
 
+const numberWord = (k: number): string => (k === 10 ? 'ten' : String(k));
+
 /** The groups of the calibration, as a table (Observed and Expected events, the mean fitted probability and the observed rate with its interval) and a note. */
 export function calibrationTables(reply: MultipleLogisticReply, labels: Labels, precision = PRECISION_DEFAULT): Array<{ label: string; sheet: Sheet; note: string }> {
   const g = reply.results[0];
@@ -115,7 +111,7 @@ export function calibrationTables(reply: MultipleLogisticReply, labels: Labels, 
   const hl = c.test;
   const note = [
     hl ? `Hosmer-Lemeshow chi-squared = ${fmt(hl.statistic.value, precision)} on ${hl.df} df, ${pText(hl.p.value)}: a small P says the fitted probabilities do not match the observed rates; a large one is no proof that they do (the test is weak with few rows and depends on the grouping).` : '',
-    'The rows are ordered by fitted probability and cut at its quantiles (at most ten groups, one for each 5 rows); the interval of an observed rate is exact (Clopper-Pearson).',
+    `The rows are ordered by fitted probability and cut at its quantiles (at most ${numberWord(reply.options.calibrationGroups ?? 10)} groups, one for each 5 rows); the interval of an observed rate is exact (Clopper-Pearson).`,
     c.lowExpected ? `${c.lowExpected} of ${c.groups} groups have fewer than 5 expected events or non-events: the chi-squared approximation is then poor.` : '',
   ].filter((t) => t !== '').join(' ');
   return [{ label: 'Calibration', sheet, note }];
@@ -167,7 +163,7 @@ export function multipleLogisticInterpretation(reply: MultipleLogisticReply, lab
     items.push(r`The predictors together ${lr.p.value <= ALPHA ? 'were statistically significantly related' : 'were not statistically significantly related'} to the probability that ${b(dependent)} is 1 (likelihood-ratio chi-squared(${lr.df}) = ${F(lr.statistic.value)}, ${pText(lr.p.value)}; Tjur's R² = ${F(g.tjur?.value ?? NaN)}; ${g.events ?? 0} events, ${g.nonEvents ?? 0} non-events).`);
     const hl = g.calibration?.test;
     if (hl) items.push(r`Calibration: ${hl.p.value <= ALPHA ? 'the fitted probabilities did not match the observed rates' : 'no evidence that the fitted probabilities did not match the observed rates'} (Hosmer-Lemeshow chi-squared(${hl.df}) = ${F(hl.statistic.value)}, ${pText(hl.p.value)}, ${g.calibration?.groups ?? 0} groups).`);
-    for (const c of predictorTerms(g)) {
+    for (const c of predictorTerms(g.coefficients)) {
       if (!c.oddsRatio || !c.lrTest) continue;
       const significant = c.lrTest.p.value <= ALPHA;
       items.push(r`${b(termName(c, labels))}: ${significant ? 'statistically significant' : 'not statistically significant'} with the other predictors held fixed (adjusted odds ratio ${F(c.oddsRatio.value.value)}, ${level} CI [${F(c.oddsRatio.interval[0].value)}, ${F(c.oddsRatio.interval[1].value)}]; likelihood-ratio chi-squared(1) = ${F(c.lrTest.statistic.value)}, ${pText(c.lrTest.p.value)}). Each unit multiplies the odds of ${dependent} = 1 by ${F(c.oddsRatio.value.value)}.`);
@@ -179,7 +175,7 @@ export function multipleLogisticInterpretation(reply: MultipleLogisticReply, lab
     r`A ${b('multiple logistic regression')} of the probability that ${dependent} is 1 (an event) rather than 0 on ${predictors.join(', ')} was fitted by maximum likelihood with ${b('glm')} (binomial family, logit link), on the rows where every one of these variables had a value${input.averaged ? ' (the replicates of a series were averaged first)' : ''}.`,
     r`The ${b('coefficients')} are on the log-odds scale, with Wald z tests and ${level} ${b(wald ? 'profile-likelihood intervals (Wald intervals where R could not make them)' : 'profile-likelihood intervals')}. The ${b('adjusted odds ratio')} of a predictor is e^B: the factor by which one unit of it multiplies the odds of an event with the other predictors held fixed. The ${b('likelihood-ratio test')} of each predictor compares the model with the model without it (R's drop1); it is more reliable than the Wald test, above all with few events.`,
     r`${b("Tjur's R²")} is the mean fitted probability of the events minus that of the non-events; ${b("McFadden's R²")} is 1 − deviance / null deviance. Neither is the proportion of variance explained that R² is in a linear regression.`,
-    ...(g?.calibration?.test ? [r`The ${b('Hosmer-Lemeshow test')} orders the rows by fitted probability, cuts them into groups at its quantiles (at most ten, one for each 5 rows) and compares in each group the events observed with those expected (the sum of the fitted probabilities) by a chi-squared on the number of groups − 2 degrees of freedom; the calibration plot shows the same groups. It is approximate, depends on the grouping, and has little power with few rows.`] : []),
+    ...(g?.calibration?.test ? [r`The ${b('Hosmer-Lemeshow test')} orders the rows by fitted probability, cuts them into groups at its quantiles (at most ${numberWord(reply.options.calibrationGroups ?? 10)}, one for each 5 rows) and compares in each group the events observed with those expected (the sum of the fitted probabilities) by a chi-squared on the number of groups − 2 degrees of freedom; the calibration plot shows the same groups. It is approximate, depends on the grouping, and has little power with few rows.`] : []),
     r`The tests assume that the rows are independent and that the log-odds depend linearly on each predictor; with fewer than about ${EPV_LOW} events (or non-events) for each predictor the estimates and intervals are unreliable.`,
   ];
   return buildInterpretation({ heading, items, tested: [], methods, software: reply.provenance, usesRstatix: false });

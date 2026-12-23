@@ -547,6 +547,30 @@ describe('two-way ANOVAs in the file', () => {
     expect(parseProject(stringifyProject(withTest())).analyses?.[0].twoWay).toBeUndefined();
   });
 
+  it('keep the subjects with missing values only with repeated measures, with no comparisons', () => {
+    const kept = withTest({ ssType: 'III', postHoc: 'none', repeated: true, keepMissing: true });
+    expect(parseProject(stringifyProject(kept)).analyses?.[0]).toEqual(kept.analyses?.[0]);
+    const env: Any = JSON.parse(stringifyProject(kept));
+    env.project.analyses[0].twoWay.postHoc = 'series';
+    expect(parseProject(JSON.stringify(env)).analyses?.[0].twoWay).toEqual({ ssType: 'III', postHoc: 'none', repeated: true, keepMissing: true });
+    env.project.analyses[0].twoWay.repeated = false;
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].twoWay).toEqual({ ssType: 'III', postHoc: 'series', repeated: false });
+    expect(notes.join(' ')).toMatch(/keepMissing was left out/);
+    env.project.analyses[0].twoWay.keepMissing = 'yes';
+    expect(parseProjectWithNotes(JSON.stringify(env)).notes.join(' ')).toMatch(/keepMissing could not be read/);
+  });
+
+  it('keep the nested-replicates setting, and drop it with a note when it cannot apply or be read', () => {
+    const nested = withTest({ ssType: 'III', postHoc: 'none', repeated: false, nested: true });
+    expect(parseProject(stringifyProject(nested)).analyses?.[0]).toEqual(nested.analyses?.[0]);
+    const wrong = parseProjectWithNotes(stringifyProject(withTest({ ssType: 'III', postHoc: 'none', repeated: true, nested: true })));
+    expect(wrong.project.analyses?.[0].twoWay).toEqual({ ssType: 'III', postHoc: 'none', repeated: true });
+    expect(wrong.notes.join(' ')).toMatch(/nested was left out/);
+    const bad = parseProjectWithNotes(stringifyProject(withTest({ ssType: 'III', postHoc: 'none', repeated: false, nested: 'yes' })));
+    expect(bad.notes.join(' ')).toMatch(/nested could not be read/);
+  });
+
   it('reset a setting that cannot be read, with a note, and refuse a table that is not a grouped table', () => {
     const env: Any = JSON.parse(stringifyProject(withTest({ ssType: 'II', postHoc: 'tukey', repeated: true })));
     env.project.analyses[0].twoWay.postHoc = 'exotic';
@@ -629,6 +653,16 @@ describe('log-rank analyses in the file', () => {
     const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
     expect(project.analyses?.[0].logRank).toEqual({ weights: 'gehan', riskStep: 6 });
     expect(notes.join(' ')).toMatch(/logRank.rmstTau had an invalid value/);
+  });
+
+  it('keep the parametric survival model, and drop one that is not a distribution of the list, with a note', () => {
+    const p = withTest({ weights: 'logrank', parametric: 'loglogistic' });
+    expect(parseProject(stringifyProject(p)).analyses?.[0]).toEqual(p.analyses?.[0]);
+    const env: Any = JSON.parse(stringifyProject(p));
+    env.project.analyses[0].logRank.parametric = 'gamma';
+    const { project, notes } = parseProjectWithNotes(JSON.stringify(env));
+    expect(project.analyses?.[0].logRank).toEqual({ weights: 'logrank' });
+    expect(notes.join(' ')).toMatch(/logRank.parametric had an invalid value/);
   });
 
   it('reset a setting that cannot be read, with a note, and refuse a table that is not a survival table', () => {
@@ -773,6 +807,53 @@ describe('the outliers, the mixed-effects model and one pooled SD in the file', 
     expect(parseProject(stringifyProject(project({ kind: 'outliers' }))).analyses?.[0].outliers).toBeUndefined();
     const g = project({ kind: 'twogroup', twoGroup: { procedure: 'two_sample_t', paired: false, variances: 'pooled', hedges: false, sides: 'two', adjust: 'bh' } }, 'column');
     expect(parseProject(stringifyProject(g)).analyses?.[0].twoGroup?.variances).toBe('pooled');
+  });
+
+  it('keep the yes/no or count outcome of the mixed model, and drop it with a note when it cannot apply, be read, or go with AR(1)', () => {
+    const glmm = project({ kind: 'repeated', repeated: { procedure: 'rm_mixed', postHoc: 'none', family: 'binomial' } });
+    expect(parseProject(stringifyProject(glmm)).analyses?.[0].repeated).toEqual({ procedure: 'rm_mixed', postHoc: 'none', family: 'binomial' });
+    const wrong = parseProjectWithNotes(stringifyProject(project({ kind: 'repeated', repeated: { procedure: 'friedman', postHoc: 'none', family: 'poisson' } })));
+    expect(wrong.project.analyses?.[0].repeated).toEqual({ procedure: 'friedman', postHoc: 'none' });
+    expect(wrong.notes.join(' ')).toMatch(/family was left out/);
+    const bad = parseProjectWithNotes(stringifyProject(project({ kind: 'repeated', repeated: { procedure: 'rm_mixed', postHoc: 'none', family: 'gamma' } })));
+    expect(bad.project.analyses?.[0].repeated).toEqual({ procedure: 'rm_mixed', postHoc: 'none' });
+    expect(bad.notes.join(' ')).toMatch(/family could not be read/);
+    const both = parseProjectWithNotes(stringifyProject(project({ kind: 'repeated', repeated: { procedure: 'rm_mixed', postHoc: 'none', family: 'poisson', correlation: 'ar1' } })));
+    expect(both.project.analyses?.[0].repeated).toEqual({ procedure: 'rm_mixed', postHoc: 'none', family: 'poisson' });
+    expect(both.notes.join(' ')).toMatch(/cannot be combined with family/);
+  });
+
+  it('keep the growth curves of a linear regression, and drop the other options and an unreadable choice, with a note', () => {
+    const ok = project({ kind: 'regression', regression: { origin: false, growth: { random: 'intercept' } } }, 'xy');
+    expect(parseProject(stringifyProject(ok)).analyses?.[0].regression).toEqual({ origin: false, growth: { random: 'intercept' } });
+    const messy = parseProjectWithNotes(stringifyProject(project({ kind: 'regression', regression: { origin: true, degree: 2, growth: { random: 'slope' } } }, 'xy')));
+    expect(messy.project.analyses?.[0].regression).toEqual({ origin: false, growth: { random: 'slope' } });
+    expect(messy.notes.join(' ')).toMatch(/has growth curves, which have no origin, degree/);
+    const bad = parseProjectWithNotes(stringifyProject(project({ kind: 'regression', regression: { origin: false, growth: { random: 'cubic' } } }, 'xy')));
+    expect(bad.project.analyses?.[0].regression).toBeUndefined();
+    expect(bad.notes.join(' ')).toMatch(/growth could not be read/);
+  });
+
+  it('keep the mixed-effects model of a nonlinear regression, and drop the other options and the parameters it cannot have, with a note', () => {
+    const ok = project({ kind: 'nonlinear', nonlinear: { model: 'dr4', xScale: 'log10', mixed: { random: ['top', 'bottom'] } } },'xy');
+    expect(parseProject(stringifyProject(ok)).analyses?.[0].nonlinear).toEqual({ model: 'dr4', xScale: 'log10', mixed: { random: ['bottom', 'top'] } });
+    const messy = parseProjectWithNotes(stringifyProject(project({ kind: 'nonlinear', nonlinear: { model: 'dr4', xScale: 'log10', ecx: 80, profile: true, mixed: { random: ['ec50', 'x'] } } },'xy')));
+    expect(messy.project.analyses?.[0].nonlinear).toEqual({ model: 'dr4', xScale: 'log10', mixed: { random: ['logec50'] } });
+    expect(messy.notes.join(' ')).toMatch(/mixed\.random could not be read in full/);
+    expect(messy.notes.join(' ')).toMatch(/has no profile, ecx/);
+    const none = parseProjectWithNotes(stringifyProject(project({ kind: 'nonlinear', nonlinear: { model: 'expDecay', xScale: 'log10', mixed: {} } },'xy')));
+    expect(none.project.analyses?.[0].nonlinear).toEqual({ model: 'expDecay', xScale: 'log10', mixed: { random: ['k'] } });
+  });
+
+  it('keep the AR(1) correlation of the mixed model, and drop it with a note when it cannot apply or be read', () => {
+    const ar1 = project({ kind: 'repeated', repeated: { procedure: 'rm_mixed', postHoc: 'none', correlation: 'ar1' } });
+    expect(parseProject(stringifyProject(ar1)).analyses?.[0].repeated).toEqual({ procedure: 'rm_mixed', postHoc: 'none', correlation: 'ar1' });
+    const wrong = parseProjectWithNotes(stringifyProject(project({ kind: 'repeated', repeated: { procedure: 'friedman', postHoc: 'none', correlation: 'ar1' } })));
+    expect(wrong.project.analyses?.[0].repeated).toEqual({ procedure: 'friedman', postHoc: 'none' });
+    expect(wrong.notes.join(' ')).toMatch(/correlation was left out/);
+    const bad = parseProjectWithNotes(stringifyProject(project({ kind: 'repeated', repeated: { procedure: 'rm_mixed', postHoc: 'none', correlation: 'ar2' } })));
+    expect(bad.project.analyses?.[0].repeated).toEqual({ procedure: 'rm_mixed', postHoc: 'none' });
+    expect(bad.notes.join(' ')).toMatch(/correlation could not be read/);
   });
 
   it('reset a setting that cannot be read, with a note, and refuse a table that is not a column table', () => {

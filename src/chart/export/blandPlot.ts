@@ -16,8 +16,9 @@ const RIGHT = 24;
 const shown = (v: number) => String(Number(v.toPrecision(4)));
 
 export function blandPlot(fit: BlandPlotFit): PlotPicture | null {
-  const all = [...fit.difference, fit.lowerInterval[0], fit.upperInterval[1]].filter(Number.isFinite);
   const xs = fit.mean.filter(Number.isFinite);
+  const ends = fit.limitLines && xs.length > 0 ? [Math.min(...xs), Math.max(...xs)].flatMap((m) => [fit.limitLines!.lower, fit.limitLines!.upper].map((l) => l.intercept + l.slope * m)) : [];
+  const all = [...fit.difference, fit.lowerInterval[0], fit.upperInterval[1], ...ends].filter(Number.isFinite);
   if (xs.length === 0 || all.length === 0) return null;
   const xt = niceTicks(Math.min(...xs), Math.max(...xs), 6);
   const yt = niceTicks(Math.min(...all), Math.max(...all), 6);
@@ -35,6 +36,12 @@ export function blandPlot(fit: BlandPlotFit): PlotPicture | null {
   line(fit.bias, PLOT_COLORS[0], '', 'Bias');
   line(fit.lower, PLOT_COLORS[1], '8 5', 'Lower limit of agreement');
   line(fit.upper, PLOT_COLORS[1], '8 5', 'Upper limit of agreement');
+  if (fit.limitLines) {
+    for (const [l, what] of [[fit.limitLines.lower, 'Lower limit from the regression on the mean'], [fit.limitLines.upper, 'Upper limit from the regression on the mean']] as const) {
+      const a = l.intercept + l.slope * xt.lo, c = l.intercept + l.slope * xt.hi;
+      out.push(`<line x1="${f(px(xt.lo))}" y1="${f(py(a))}" x2="${f(px(xt.hi))}" y2="${f(py(c))}" stroke="${PLOT_COLORS[3]}" stroke-width="2.5"><title>${escape(`${what}: ${shown(l.intercept)} + ${shown(l.slope)} × mean`)}</title></line>`);
+    }
+  }
   if (fit.trend) {
     const a = fit.trend.intercept + fit.trend.slope * xt.lo, c = fit.trend.intercept + fit.trend.slope * xt.hi;
     out.push(`<line x1="${f(px(xt.lo))}" y1="${f(py(a))}" x2="${f(px(xt.hi))}" y2="${f(py(c))}" stroke="${GRID}" stroke-width="2" stroke-dasharray="2 4"><title>${escape(`Proportional bias: slope ${shown(fit.trend.slope)}`)}</title></line>`);

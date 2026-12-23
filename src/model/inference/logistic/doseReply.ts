@@ -25,6 +25,8 @@ interface DoseAt {
 interface DoseTest {
   statistic: RNum;
   df: number;
+  /** The second degrees of freedom of an F test (a quasi-binomial fit); absent for a chi-squared test. */
+  df2?: number;
   p: RNum;
 }
 
@@ -34,6 +36,8 @@ export interface DoseResult {
   n: number;
   incomplete: number;
   link: 'logit' | 'probit' | 'cloglog';
+  /** A quasi-binomial fit: t tests, an F test of the slope, no AIC. */
+  quasi?: true;
   responders?: number;
   total?: number;
   df?: number;
@@ -62,7 +66,7 @@ const numbers = (v: unknown): number[] => list(v).map((x) => num(x) ?? Number.Na
 
 function readTest(v: unknown, at: string): DoseTest {
   if (!isObj(v)) throw new ShapeError(at);
-  return { statistic: readNum(v.statistic, `${at}.statistic`), df: need(num(v.df), `${at}.df`), p: readNum(v.p, `${at}.p`) };
+  return { statistic: readNum(v.statistic, `${at}.statistic`), df: need(num(v.df), `${at}.df`), ...(typeof v.df2 === 'number' ? { df2: v.df2 } : {}), p: readNum(v.p, `${at}.p`) };
 }
 
 function readResult(g: unknown, i: number): DoseResult {
@@ -89,6 +93,7 @@ function readResult(g: unknown, i: number): DoseResult {
     output: str(g.output) ?? '',
   };
   for (const k of ['responders', 'total', 'df'] as const) if (typeof g[k] === 'number') out[k] = g[k];
+  if (g.quasi === true) out.quasi = true;
   if (g.intervalMethod === 'profile' || g.intervalMethod === 'wald') out.intervalMethod = g.intervalMethod;
   if (g.likelihoodRatio !== undefined) out.likelihoodRatio = readTest(g.likelihoodRatio, `${at}.likelihoodRatio`);
   if (g.goodnessOfFit !== undefined) out.goodnessOfFit = readTest(g.goodnessOfFit, `${at}.goodnessOfFit`);
@@ -106,7 +111,7 @@ export const readDoseReply = (reply: unknown) =>
   readTestReply(
     reply,
     ['dose_proportion'] as const,
-    (o): { level: number; link: 'logit' | 'probit' | 'cloglog'; xAt?: number } => ({ level: need(num(o.level), 'options.level'), link: o.link === 'probit' || o.link === 'cloglog' ? o.link : 'logit', ...(num(o.xAt) !== undefined ? { xAt: num(o.xAt) } : {}) }),
+    (o): { level: number; link: 'logit' | 'probit' | 'cloglog'; xAt?: number; quasi?: true } => ({ level: need(num(o.level), 'options.level'), link: o.link === 'probit' || o.link === 'cloglog' ? o.link : 'logit', ...(num(o.xAt) !== undefined ? { xAt: num(o.xAt) } : {}), ...(o.quasi === true ? { quasi: true as const } : {}) }),
     readResult,
   );
 export type DoseReply = Extract<ReturnType<typeof readDoseReply>, { ok: true }>['reply'];

@@ -49,6 +49,7 @@ export function MultiGroupOptionsDialog({ test, level, display, tableName, group
       about={grouped ? `In each category of ${tableName} the series are the groups and their replicates the values: one test for each category (the p-values are not adjusted across the categories); each value must be an independent unit.` : `Every column of ${tableName} is a group; each value must be an independent unit.`}
       more={
         <>
+          {hasInterval && <LevelInput text={levelField.text} onChange={levelField.setText} />}
           {!grouped && <CheckChoice checked={estimation} onChange={setEstimation}>Estimation plot tab (each group against the first: difference of means with a BCa bootstrap interval)</CheckChoice>}
           <SeedField text={seedField.text} onChange={seedField.setText} global={globalSeed} />
         </>
@@ -62,7 +63,6 @@ export function MultiGroupOptionsDialog({ test, level, display, tableName, group
         <ChoiceSelect label="Post-test" value={shownPostHoc} onChange={setPostHoc} options={allowed.map((p) => [p, POST_HOC_INFO[p].label] as const)} />
         <p className="muted small">{POST_HOC_INFO[shownPostHoc].about}</p>
         <p className="muted small">Every pair of groups is compared whether or not the overall test is significant; the p-values are adjusted for all the pairs.</p>
-        {hasInterval && <LevelInput text={levelField.text} onChange={levelField.setText} />}
       </div>
     </AnalysisOptionsDialog>
   );

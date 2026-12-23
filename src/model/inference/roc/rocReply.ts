@@ -1,5 +1,5 @@
 import { isObj } from '../../../util/isObj';
-import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from '../rReply';
+import { need, num, readColumn, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from '../rReply';
 
 /** Reading the reply of R to a ROC curve (protocol 1, procedure "roc", scripts/plumber2.R), on the readers of rReply.ts. */
 
@@ -36,6 +36,17 @@ interface RocCurve {
   threshold: number[];
 }
 
+/** The partial area under the curve over a range of the false positive rate: the area, McClish's standardised value, and their percentile bootstrap intervals (contract 77). */
+export interface PartialAuc {
+  from: number;
+  to: number;
+  area: RNum;
+  standardised: RNum;
+  areaInterval: RInterval;
+  standardisedInterval: RInterval;
+  replicates: number;
+}
+
 export interface RocResult {
   id: string;
   n: number;
@@ -54,6 +65,7 @@ export interface RocResult {
   youden?: RocMeasures;
   /** The measures at the cutoff of the options (absent when none was asked for). */
   atCutoff?: RocMeasures;
+  partialAuc?: PartialAuc;
   unavailable?: string;
   unavailableCode?: 'too_few_points' | 'not_binary' | 'constant_y' | 'error';
   warnings: string[];
@@ -77,11 +89,6 @@ const readMeasures = (v: unknown, at: string): RocMeasures => {
   };
 };
 
-const column = (v: unknown, at: string): number[] => {
-  if (!Array.isArray(v)) throw new ShapeError(at);
-  return v.map((x) => readNum(x, at).value);
-};
-
 function readResult(g: unknown, i: number): RocResult {
   const at = `results[${i}]`;
   if (!isObj(g)) throw new ShapeError(at);
@@ -91,9 +98,14 @@ function readResult(g: unknown, i: number): RocResult {
   if (g.direction === 'higher' || g.direction === 'lower') out.direction = g.direction;
   for (const k of ['auc', 'u', 'se', 'z', 'p'] as const) if (g[k] !== undefined) out[k] = readNum(g[k], `${at}.${k}`);
   if (g.interval !== undefined) out.interval = readInterval(g.interval, `${at}.interval`);
-  if (isObj(g.curve)) out.curve = { fpr: column(g.curve.fpr, `${at}.curve.fpr`), tpr: column(g.curve.tpr, `${at}.curve.tpr`), threshold: column(g.curve.threshold, `${at}.curve.threshold`) };
+  if (isObj(g.curve)) out.curve = { fpr: readColumn(g.curve.fpr, `${at}.curve.fpr`), tpr: readColumn(g.curve.tpr, `${at}.curve.tpr`), threshold: readColumn(g.curve.threshold, `${at}.curve.threshold`) };
   if (g.youden !== undefined) out.youden = readMeasures(g.youden, `${at}.youden`);
   if (g.atCutoff !== undefined) out.atCutoff = readMeasures(g.atCutoff, `${at}.atCutoff`);
+  if (isObj(g.partialAuc)) {
+    const p = g.partialAuc, a = `${at}.partialAuc`;
+    out.partialAuc = { from: need(num(p.from), `${a}.from`), to: need(num(p.to), `${a}.to`), area: readNum(p.area, `${a}.area`), standardised: readNum(p.standardised, `${a}.standardised`),
+      areaInterval: readInterval(p.areaInterval, `${a}.areaInterval`), standardisedInterval: readInterval(p.standardisedInterval, `${a}.standardisedInterval`), replicates: need(num(p.replicates), `${a}.replicates`) };
+  }
   if (typeof g.unavailable === 'string') out.unavailable = g.unavailable;
   const code = (['too_few_points', 'not_binary', 'constant_y', 'error'] as const).find((c) => c === g.unavailableCode);
   if (code) out.unavailableCode = code;
@@ -102,10 +114,11 @@ function readResult(g: unknown, i: number): RocResult {
 
 /** The reply as typed values, or what about its shape this version cannot read. */
 export const readRocReply = (reply: unknown) =>
-  readTestReply(reply, ['roc'] as const, (o): { level: number; direction: 'higher' | 'lower'; cutoff?: number } => ({
+  readTestReply(reply, ['roc'] as const, (o): { level: number; direction: 'higher' | 'lower'; cutoff?: number; partialAuc?: { from: number; to: number } } => ({
     level: need(num(o.level), 'options.level'),
     direction: o.direction === 'lower' ? 'lower' : 'higher',
     ...(typeof o.cutoff === 'number' ? { cutoff: o.cutoff } : {}),
+    ...(isObj(o.partialAuc) && typeof o.partialAuc.from === 'number' && typeof o.partialAuc.to === 'number' ? { partialAuc: { from: o.partialAuc.from, to: o.partialAuc.to } } : {}),
   }), readResult);
 export type RocReply = Extract<ReturnType<typeof readRocReply>, { ok: true }>['reply'];
 

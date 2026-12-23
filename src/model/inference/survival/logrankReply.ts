@@ -1,8 +1,9 @@
-import type { LogRankWeights } from '../../types';
+import type { LogRankWeights, SurvivalDistribution } from '../../types';
 import { readEstimatePart, readTestPart, type ComparisonEstimate, type ComparisonTestResult, type Part } from '../contingency/contingencyReply';
 import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum, type TestReply } from '../rReply';
 import { isObj } from '../../../util/isObj';
 import { readPairs, type PairResult } from '../pvalues/pairwise';
+import { readParametric, SURVIVAL_DISTRIBUTIONS, type Parametric } from './parametric';
 
 /** Reading the reply of R to a log-rank request (protocol 1, scripts/plumber2.R), on the readers of rReply.ts and contingencyReply.ts. */
 
@@ -82,11 +83,13 @@ export interface LogRankResult {
   /** The Cox model of all the groups, and the restricted mean survival times: absent in a stored result of an older version. */
   cox?: Part<CoxResult>;
   rmst?: Part<RmstResult>;
+  /** The parametric survival model (contract 90), when asked for. */
+  parametric?: Parametric;
   warnings: string[];
   output: string;
 }
 
-export type LogRankReply = TestReply<'logrank', { level: number; weights: LogRankWeights; reference?: string }, LogRankResult>;
+export type LogRankReply = TestReply<'logrank', { level: number; weights: LogRankWeights; reference?: string; parametric?: SurvivalDistribution }, LogRankResult>;
 
 function readGroup(g: unknown, at: string): LogRankGroupResult {
   if (!isObj(g) || !isObj(g.median)) throw new ShapeError(at);
@@ -152,6 +155,7 @@ function readLogRank(g: unknown, i: number): LogRankResult {
     ...(g.pairwise === undefined ? {} : { pairwise: readPairs(g.pairwise, `${at}.pairwise`) }),
     ...(g.cox === undefined ? {} : { cox: readCox(g.cox, `${at}.cox`) }),
     ...(g.rmst === undefined ? {} : { rmst: readRmst(g.rmst, `${at}.rmst`) }),
+    ...(g.parametric === undefined ? {} : { parametric: readParametric(g.parametric, `${at}.parametric`) }),
     warnings: strings(g.warnings),
     output: str(g.output) ?? '',
   };
@@ -161,4 +165,4 @@ const WEIGHTS: readonly LogRankWeights[] = ['logrank', 'peto', 'gehan', 'trend']
 
 /** The reply to a log-rank request as typed values, or what about its shape this version cannot read. */
 export const readLogRankReply = (reply: unknown) =>
-  readTestReply(reply, ['logrank'] as const, (o): LogRankReply['options'] => ({ level: need(num(o.level), 'options.level'), weights: need(WEIGHTS.find((w) => w === o.weights), 'options.weights'), ...(typeof o.reference === 'string' ? { reference: o.reference } : {}) }), readLogRank);
+  readTestReply(reply, ['logrank'] as const, (o): LogRankReply['options'] => ({ level: need(num(o.level), 'options.level'), weights: need(WEIGHTS.find((w) => w === o.weights), 'options.weights'), ...(typeof o.reference === 'string' ? { reference: o.reference } : {}), ...(SURVIVAL_DISTRIBUTIONS.find((d) => d === o.parametric) ? { parametric: SURVIVAL_DISTRIBUTIONS.find((d) => d === o.parametric) } : {}) }), readLogRank);

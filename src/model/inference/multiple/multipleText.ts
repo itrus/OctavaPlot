@@ -12,19 +12,19 @@ import { powerName } from '../regression';
 
 /** The results of a multiple linear regression as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
 
-type Labels = Record<Id, string>;
+export type Labels = Record<Id, string>;
 
 /** The name of a coefficient: "Intercept", or the name of its predictor. */
-const termName = (c: Pick<MultipleCoefficient, 'name'>, labels: Labels) => (c.name === 'Intercept' ? 'Intercept' : labels[c.name] ?? c.name);
+export const termName = (c: Pick<MultipleCoefficient, 'name'>, labels: Labels) => (c.name === 'Intercept' ? 'Intercept' : labels[c.name] ?? c.name.split(' \u00d7 ').map((id) => labels[id] ?? id).join(' \u00d7 '));
 
 /** The predictors' coefficients: every coefficient but the intercept (a fit through the origin has none). */
-const predictorTerms = <C extends Pick<MultipleCoefficient, 'name'>>(coefficients: readonly C[]): C[] => coefficients.filter((c) => c.name !== 'Intercept');
+export const predictorTerms = <C extends Pick<MultipleCoefficient, 'name'>>(coefficients: readonly C[]): C[] => coefficients.filter((c) => c.name !== 'Intercept');
 
 /** The variable explained as it was fitted: its name, or a power of it (log Weight, √Weight, 1/Weight, ...). */
 const fittedName = (name: string, power: number | undefined) => (power === undefined ? name : powerName(power).replace('Y', name));
 
 /** A variance inflation factor this large says the predictor is largely a combination of the others (a common rule of thumb). */
-const VIF_HIGH = 10;
+export const VIF_HIGH = 10;
 
 /**
  * The sheet: a table of the coefficients, a row for each term with its estimate, standard error, interval, t, P value and variance

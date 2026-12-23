@@ -6,7 +6,9 @@ import { powerName, type RegressionInput } from './regression';
 import type { LmResult, RegressionReply } from './regressionReply';
 import { checkSheetRows, checksMethods, checksNotes, checksSentence, pointsSheets, xyPointName, type PointsTable } from './diagnostics/diagnosticsText';
 import { residualPlotFits } from './diagnostics/residualPlotData';
+import { lineComparisonWords } from './lines/lineCompare';
 import { comparisonMethods, comparisonNotes, comparisonSentence, comparisonSheetRows } from './models/modelComparisonText';
+import { variancePowerNotes, variancePowerSentence, variancePowerSheetRows } from './models/variancePower';
 import { weightingMethods, weightingName } from './models/weighting';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from './report';
 
@@ -69,6 +71,8 @@ export function regressionSheet(reply: RegressionReply, labels: Labels, conventi
   });
   const checks = checkSheetRows(items, (g) => (g.unavailable === undefined ? g.diagnostics : undefined), precision);
   if (checks.length > 0) rows.push(gap('g-checks'), ...checks);
+  const variance = variancePowerSheetRows(items, (g) => (g.unavailable === undefined ? g.variancePower : undefined), precision);
+  if (variance.length > 0) rows.push(gap('g-variance'), ...variance);
   const compared = comparisonSheetRows(items, (g) => (g.unavailable === undefined ? g.modelComparison : undefined), precision);
   if (compared.length > 0) rows.push(gap('g-models'), ...compared);
   const of = reply.options.power === undefined ? '' : ` of ${fittedY(reply)}`;
@@ -84,7 +88,7 @@ export function regressionNotes(g: LmResult, labels: Labels, input: Pick<Regress
   for (const w of g.warnings) out.push({ id: g.id, label, text: `R: ${w.replace(/\s+/g, ' ')}.` });
   if (g.unavailable === undefined && input.xLabel === '') out.push({ id: g.id, label, text: 'The X column has no name.' });
   out.push(...checksNotes(g.id, label, g.diagnostics, g.unavailable === undefined));
-  if (g.unavailable === undefined) out.push(...comparisonNotes(g.id, label, g.modelComparison));
+  if (g.unavailable === undefined) out.push(...variancePowerNotes(g.id, label, g.variancePower), ...comparisonNotes(g.id, label, g.modelComparison));
   return out;
 }
 
@@ -140,7 +144,10 @@ export function regressionInterpretation(reply: RegressionReply, labels: Labels,
   // The comparison with the second model, when the analysis asked for one (contract 41).
   const compared = reply.results.flatMap((g) => (g.unavailable === undefined && g.modelComparison ? [comparisonSentence(labels[g.id] ?? g.id, g.modelComparison, precision)] : []));
   if (compared.length > 0) methods.push(comparisonMethods());
-  const after = [...(compared.length > 0 ? [{ heading: 'Comparison of models', items: compared }] : []), ...(checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [])];
+  const lines = lineComparisonWords(reply.lineComparison, labels, reply.options.level, precision);
+  if (lines) methods.push(...lines.methods);
+  const weights = reply.results.flatMap((g) => (g.unavailable === undefined && g.variancePower ? [variancePowerSentence(labels[g.id] ?? g.id, g.variancePower, level, precision)] : []));
+  const after = [...(weights.length > 0 ? [{ heading: 'Estimated weights', items: weights }] : []), ...(compared.length > 0 ? [{ heading: 'Comparison of models', items: compared }] : []), ...(lines ? [{ heading: 'Comparison of lines', items: lines.items }] : []), ...(checks.length > 0 ? [{ heading: 'Checks of the fit', items: checks }] : [])];
   return buildInterpretation({ heading, items, after, tested: [], methods, software: reply.provenance, usesRstatix: false, usesLmtest: checks.length > 0 });
 }
 

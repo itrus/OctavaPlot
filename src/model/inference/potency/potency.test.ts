@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addAnalysis, addDataTable, setNonlinearTest } from '../../../state/commands';
 import { parseProject, parseProjectWithNotes, stringifyProject } from '../../../state/serialize';
 import { createExampleProject } from '../../defaults';
-import { POTENCY50, POTENCY_BADREF50, POTENCY_DR3_50, POTENCY_HYPERBOLA50, POTENCY_NOTPARALLEL50, POTENCY_THREE50, POTENCY_WEIGHTED50, REF50, TEST50 } from '../__tests__/contract50Replies';
+import { POTENCY50, POTENCY_BADREF50, POTENCY_DR3_50, POTENCY_HYPERBOLA50, POTENCY_NOTPARALLEL50, POTENCY_THREE50, POTENCY_WEIGHTED50, REF50, TEST50 } from '../__tests__/curveResultReplies';
 import { nonlinearRequest } from '../nonlinear/nonlinear';
 import { readNonlinearReply } from '../nonlinear/nonlinearReply';
 import { nonlinearRScript } from '../rScript';

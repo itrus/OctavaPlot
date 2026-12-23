@@ -5,7 +5,7 @@ import { readCoefficient, type Coefficient } from '../regressionReply';
 /** Reading the reply of R to a multiple logistic regression (protocol 1, procedure "multiple_logistic", scripts/plumber2.R, contract 59). */
 
 /** A coefficient of the logit; a predictor's has its variance inflation factor, its adjusted odds ratio and the likelihood-ratio test of leaving it out. */
-export interface LogisticCoefficient extends Coefficient {
+interface LogisticCoefficient extends Coefficient {
   vif?: RNum;
   oddsRatio?: { value: RNum; interval: RInterval };
   lrTest?: { statistic: RNum; df: number; p: RNum };
@@ -102,7 +102,7 @@ export const readMultipleLogisticReply = (reply: unknown) =>
   readTestReply(
     reply,
     ['multiple_logistic'] as const,
-    (o): { level: number; dependent: string; predictors: string[] } => ({ level: need(num(o.level), 'options.level'), dependent: need(str(o.dependent), 'options.dependent'), predictors: strings(o.predictors) }),
+    (o): { level: number; dependent: string; predictors: string[]; calibrationGroups?: number } => ({ level: need(num(o.level), 'options.level'), dependent: need(str(o.dependent), 'options.dependent'), predictors: strings(o.predictors), ...(typeof o.calibrationGroups === 'number' ? { calibrationGroups: o.calibrationGroups } : {}) }),
     readResult,
   );
 export type MultipleLogisticReply = Extract<ReturnType<typeof readMultipleLogisticReply>, { ok: true }>['reply'];

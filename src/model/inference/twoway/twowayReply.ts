@@ -68,6 +68,18 @@ interface SimpleRow {
   p: { raw: RNum; adjusted: RNum };
 }
 
+/** The mixed-effects model that kept the subjects with missing values: its variance components, and how many values and subjects it used. */
+interface TwoWayModel {
+  sdSubjects: RNum;
+  sdResidual: RNum;
+  /** The share of the variance between subjects in the variance of a single value. */
+  icc: RNum;
+  singular: boolean;
+  values: number;
+  missing: number;
+  subjects: number;
+}
+
 export interface TwoWayResult {
   id: string;
   /** The values (independent cells), or the subjects of a design with repeated measures. */
@@ -89,11 +101,18 @@ export interface TwoWayResult {
   tukey?: Part<Array<{ factor: 'row' | 'column'; comparisons: TukeyRow[] }>>;
   /** The series within each category (or the categories within each series) compared. */
   simple?: { by: string; comparisons: SimpleRow[]; skipped?: Array<{ a: string; b: string; unavailable: string }> };
+  /** Present when the subjects with missing values were kept: the ANOVA table is then the Kenward-Roger F tests of a mixed-effects model (no sums of squares). */
+  model?: TwoWayModel;
   warnings: string[];
   output: string;
 }
 
-export type TwoWayReply = TestReply<'twoway', { level: number; ssType: TwoWaySs; postHoc: TwoWayPostHoc; repeated: boolean }, TwoWayResult>;
+export type TwoWayReply = TestReply<'twoway', { level: number; ssType: TwoWaySs; postHoc: TwoWayPostHoc; repeated: boolean; mixedModel: boolean }, TwoWayResult>;
+
+function readModel(v: unknown, at: string): TwoWayModel | undefined {
+  if (!isObj(v)) return undefined;
+  return { sdSubjects: readNum(v.sdSubjects, `${at}.sdSubjects`), sdResidual: readNum(v.sdResidual, `${at}.sdResidual`), icc: readNum(v.icc, `${at}.icc`), singular: v.singular === true, values: need(num(v.values), `${at}.values`), missing: need(num(v.missing), `${at}.missing`), subjects: need(num(v.subjects), `${at}.subjects`) };
+}
 
 function readCell(c: unknown, at: string): TwoWayCellResult {
   if (!isObj(c)) throw new ShapeError(at);
@@ -181,6 +200,7 @@ function readTwoWay(g: unknown, i: number): TwoWayResult {
   const sphericity = readSphericity(g.sphericity, `${at}.sphericity`);
   const gg = readMixedCorrection(g.greenhouseGeisser, `${at}.greenhouseGeisser`);
   const hf = readMixedCorrection(g.huynhFeldt, `${at}.huynhFeldt`);
+  const model = readModel(g.model, `${at}.model`);
   return {
     id: need(str(g.id), `${at}.id`),
     n: need(num(g.n), `${at}.n`),
@@ -197,6 +217,7 @@ function readTwoWay(g: unknown, i: number): TwoWayResult {
     ...(hf ? { huynhFeldt: hf } : {}),
     ...(tukey ? { tukey } : {}),
     ...(simple ? { simple } : {}),
+    ...(model ? { model } : {}),
     warnings: strings(g.warnings),
     output: str(g.output) ?? '',
   };
@@ -207,4 +228,4 @@ const POST_HOCS: readonly TwoWayPostHoc[] = ['none', 'tukey', 'series', 'categor
 
 /** The reply to a two-way ANOVA request as typed values, or what about its shape this version cannot read. */
 export const readTwoWayReply = (reply: unknown) =>
-  readTestReply(reply, ['twoway'] as const, (o): TwoWayReply['options'] => ({ level: need(num(o.level), 'options.level'), ssType: need(SS.find((s) => s === o.ssType), 'options.ssType'), postHoc: need(POST_HOCS.find((p) => p === o.postHoc), 'options.postHoc'), repeated: o.repeated === true }), readTwoWay);
+  readTestReply(reply, ['twoway'] as const, (o): TwoWayReply['options'] => ({ level: need(num(o.level), 'options.level'), ssType: need(SS.find((s) => s === o.ssType), 'options.ssType'), postHoc: need(POST_HOCS.find((p) => p === o.postHoc), 'options.postHoc'), repeated: o.repeated === true, mixedModel: o.mixedModel === true }), readTwoWay);

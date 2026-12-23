@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { SEGMENTED_BENT56, BENT56 } from '../src/model/inference/__tests__/contract56Replies';
-import { openApp, openProject } from './helpers';
+import { SEGMENTED_BENT56, BENT56 } from '../src/model/inference/__tests__/trendReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { regressionProjectJson } from './nonlinearProject';
 
 /**
@@ -35,8 +35,11 @@ test('segmented regression: chosen in Options, sent with the request, and shown 
 
   await page.getByRole('button', { name: 'Options…' }).click();
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('1/x');
+  await optionsTab(page, 'Added analyses');
   await expect(page.getByRole('checkbox', { name: /Segmented regression/ })).toBeDisabled();
+  await optionsTab(page, 'Model');
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('none');
+  await optionsTab(page, 'Added analyses');
   await page.getByRole('checkbox', { name: /Segmented regression/ }).check();
   await page.getByRole('button', { name: 'Run' }).click();
   await expect.poll(() => sent.length).toBe(2);

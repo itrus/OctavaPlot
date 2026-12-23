@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BLAND, BLAND_RATIO, PAIRS47 } from '../src/model/inference/__tests__/contract47Replies';
+import { BLAND, BLAND_RATIO, PAIRS47 } from '../src/model/inference/__tests__/blandReplies';
 import { openApp, openProject } from './helpers';
 import { blandProjectJson, pagedPlotJson } from './nonlinearProject';
 

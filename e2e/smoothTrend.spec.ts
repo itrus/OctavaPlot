@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { SMOOTH_WAVE55, WAVE55 } from '../src/model/inference/__tests__/contract55Replies';
-import { openApp, openProject } from './helpers';
+import { SMOOTH_WAVE55, WAVE55 } from '../src/model/inference/__tests__/trendReplies';
+import { openApp, openProject, optionsTab } from './helpers';
 import { regressionProjectJson } from './nonlinearProject';
 
 /**
@@ -35,8 +35,11 @@ test('smooth trend: chosen in Options, sent with the request, and shown as a tab
 
   await page.getByRole('button', { name: 'Options…' }).click();
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('1/x');
+  await optionsTab(page, 'Added analyses');
   await expect(page.getByRole('checkbox', { name: /Smooth trend/ })).toBeDisabled();
+  await optionsTab(page, 'Model');
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('none');
+  await optionsTab(page, 'Added analyses');
   await page.getByRole('checkbox', { name: /Smooth trend/ }).check();
   await page.getByRole('button', { name: 'Run' }).click();
   await expect.poll(() => sent.length).toBe(2);

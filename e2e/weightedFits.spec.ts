@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CURVE_W, DR45, LINE45, LINE_W } from '../src/model/inference/__tests__/contract45Replies';
+import { CURVE_W, DR45, LINE45, LINE_W } from '../src/model/inference/__tests__/weightedFitReplies';
 import { openApp, openProject } from './helpers';
 import { projectJson, regressionProjectJson } from './nonlinearProject';
 

@@ -34,7 +34,7 @@ export function doseSheet(reply: DoseReply, labels: Labels, convention: StarsCon
     rows.push(row(`c${i}`, COEFFICIENT_NAMES[name] ?? name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
     rows.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
     rows.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g).interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g).interval) : '')), { indent: true }));
-    rows.push(row(`c${i}z`, 'z (Wald)', ok((g) => n(of(g)?.statistic, precision)), ok((g) => exact(of(g)?.statistic)), { indent: true }));
+    rows.push(row(`c${i}z`, reply.options.quasi ? 't (df ' + String(items.find((g) => g.df !== undefined)?.df ?? '') + ')' : 'z (Wald)', ok((g) => n(of(g)?.statistic, precision)), ok((g) => exact(of(g)?.statistic)), { indent: true }));
     rows.push(row(`c${i}p`, 'P value', ok((g) => (of(g) ? pCell(of(g).p.value) : '')), ok((g) => exact(of(g)?.p)), { indent: true }));
     if (convention !== 'none') rows.push(row(`c${i}s`, 'P value summary', ok((g) => (of(g) ? stars(of(g).p.value, convention) : '')), undefined, { indent: true }));
   });
@@ -54,17 +54,18 @@ export function doseSheet(reply: DoseReply, labels: Labels, convention: StarsCon
     rows.push(row(`ed${i}cd`, `${level} CI (delta method)`, ok((g) => (of(g) ? span(of(g).intervalDelta, precision) : '')), ok((g) => (of(g) ? spanExact(of(g).intervalDelta) : '')), { indent: true }));
   });
   rows.push(gap('g-fit'));
-  rows.push(row('lr', 'Likelihood-ratio test of the slope: chi-squared (df)', ok((g) => (g.likelihoodRatio ? `${n(g.likelihoodRatio.statistic, precision)} (${g.likelihoodRatio.df})` : '')), ok((g) => exact(g.likelihoodRatio?.statistic))));
+  const lrText = (g: DoseResult) => (g.likelihoodRatio ? `${n(g.likelihoodRatio.statistic, precision)} (${g.likelihoodRatio.df}${g.likelihoodRatio.df2 !== undefined ? `, ${g.likelihoodRatio.df2}` : ''})` : '');
+  rows.push(row('lr', reply.options.quasi ? 'F test of the slope: F (df)' : 'Likelihood-ratio test of the slope: chi-squared (df)', ok(lrText), ok((g) => exact(g.likelihoodRatio?.statistic))));
   rows.push(row('lrp', 'P value', ok((g) => (g.likelihoodRatio ? pCell(g.likelihoodRatio.p.value) : '')), ok((g) => exact(g.likelihoodRatio?.p)), { indent: true }));
   if (convention !== 'none') rows.push(row('lrs', 'P value summary', ok((g) => (g.likelihoodRatio ? stars(g.likelihoodRatio.p.value, convention) : '')), undefined, { indent: true }));
   rows.push(row('gof', 'Goodness of fit, residual deviance: chi-squared (df)', ok((g) => (g.goodnessOfFit ? `${n(g.goodnessOfFit.statistic, precision)} (${g.goodnessOfFit.df})` : '')), ok((g) => exact(g.goodnessOfFit?.statistic))));
   rows.push(row('gofp', 'P value (a small P: the curve does not fit)', ok((g) => (g.goodnessOfFit ? pCell(g.goodnessOfFit.p.value) : '')), ok((g) => exact(g.goodnessOfFit?.p)), { indent: true }));
   rows.push(row('pe', 'Pearson chi-squared (df)', ok((g) => (g.pearson ? `${n(g.pearson.statistic, precision)} (${g.pearson.df})` : '')), ok((g) => exact(g.pearson?.statistic)), { indent: true }));
   rows.push(row('pep', 'P value', ok((g) => (g.pearson ? pCell(g.pearson.p.value) : '')), ok((g) => exact(g.pearson?.p)), { indent: true }));
-  rows.push(row('disp', 'Dispersion (Pearson chi-squared / df)', ok((g) => n(g.dispersion, precision)), ok((g) => exact(g.dispersion))));
+  rows.push(row('disp', reply.options.quasi ? 'Dispersion (estimated; the standard errors are scaled by its square root)' : 'Dispersion (Pearson chi-squared / df)', ok((g) => n(g.dispersion, precision)), ok((g) => exact(g.dispersion))));
   rows.push(row('dev', 'Deviance explained', ok((g) => n(g.devianceExplained, precision)), ok((g) => exact(g.devianceExplained))));
-  rows.push(row('aic', 'AIC', ok((g) => n(g.aic, precision)), ok((g) => exact(g.aic))));
-  return { corner: `Dose-response of proportions (glm, ${LINK_NAMES[reply.options.link]} link)`, columns: items.map((g) => ({ id: g.id, label: labels[g.id] ?? g.id })), rows };
+  if (!reply.options.quasi) rows.push(row('aic', 'AIC', ok((g) => n(g.aic, precision)), ok((g) => exact(g.aic))));
+  return { corner: `Dose-response of proportions (glm, ${reply.options.quasi ? 'quasi-binomial' : 'binomial'}, ${LINK_NAMES[reply.options.link]} link)`, columns: items.map((g) => ({ id: g.id, label: labels[g.id] ?? g.id })), rows };
 }
 
 /** The observed groups, a column for each dose: the counts, the rate and its exact interval. */
@@ -127,6 +128,8 @@ export function doseNotes(g: DoseResult, labels: Labels, level: number): ResultN
   for (const w of g.warnings) out.push({ id: g.id, label, text: `R: ${w.replace(/\s+/g, ' ')}.` });
   if (g.unavailable !== undefined) return out;
   if (g.n < 5) out.push({ id: g.id, label, text: `Only ${g.n} doses: a curve with two parameters is weakly checked by so few, and the goodness-of-fit test has little power.` });
+  if (g.quasi && g.dispersion && g.dispersion.value < 1) out.push({ id: g.id, label, text: `The estimated dispersion is ${fmt(g.dispersion.value, 3)}, below 1: the groups vary less than binomial chance, and the quasi-binomial fit narrows the intervals accordingly. With few groups that is often chance; the binomial fit (no narrowing) is the usual choice then.` });
+  if (g.quasi && g.dispersion && g.dispersion.value >= 1) out.push({ id: g.id, label, text: `Quasi-binomial fit: the standard errors are scaled up by ${fmt(Math.sqrt(g.dispersion.value), 3)} (the square root of the dispersion ${fmt(g.dispersion.value, 3)}), and the tests use t and F on ${g.df ?? '?'} df.` });
   if (g.goodnessOfFit && g.goodnessOfFit.p.value < ALPHA) {
     out.push({ id: g.id, label, text: `The goodness of fit is poor (residual deviance ${fmt(g.goodnessOfFit.statistic.value, 3)} on ${g.goodnessOfFit.df} df, ${pText(g.goodnessOfFit.p.value)}): the ${LINK_NAMES[g.link]} curve does not describe these proportions well, or they vary more between groups than binomial chance. Try another link; the intervals assume binomial variation and are then too narrow.` });
   } else if (g.dispersion && g.dispersion.value > 2) {
@@ -158,12 +161,13 @@ export function doseInterpretation(reply: DoseReply, labels: Labels, heading: st
     const trend = significant ? `The proportion of responders ${direction} statistically significantly with ${x}` : `The proportion of responders did not change statistically significantly with ${x}`;
     const eds = g.ed.map((e) => `${edName(e.probability)} = ${F(e.value.value)} (${ci(e.interval)})`).join('; ');
     const fit = g.goodnessOfFit.p.value <= ALPHA ? `the fit was poor (residual deviance ${F(g.goodnessOfFit.statistic.value)} on ${g.goodnessOfFit.df} df, ${pText(g.goodnessOfFit.p.value)})` : `no lack of fit was found (residual deviance ${F(g.goodnessOfFit.statistic.value)} on ${g.goodnessOfFit.df} df, ${pText(g.goodnessOfFit.p.value)})`;
-    return r`${name}: ${trend} (likelihood-ratio chi-squared(${lr.df}) = ${F(lr.statistic.value)}, ${pText(lr.p.value)}; B1 = ${F(slope.estimate.value)}, z = ${F(slope.statistic.value)}, ${pText(slope.p.value)}). The dose at a given response was ${eds}. In ${g.n} groups, ${g.responders ?? '?'} of ${g.total ?? '?'} responded; ${fit}.`;
+    return r`${name}: ${trend} (${g.quasi ? `F(${lr.df}, ${lr.df2 ?? '?'})` : `likelihood-ratio chi-squared(${lr.df})`} = ${F(lr.statistic.value)}, ${pText(lr.p.value)}; B1 = ${F(slope.estimate.value)}, ${g.quasi ? 't' : 'z'} = ${F(slope.statistic.value)}, ${pText(slope.p.value)}). The dose at a given response was ${eds}. In ${g.n} groups, ${g.responders ?? '?'} of ${g.total ?? '?'} responded; ${fit}.`;
   });
   const wald = reply.results.some((g) => g.intervalMethod === 'wald');
   const methods: Rich[] = [
     r`The responders out of the group size at each dose were fitted by a ${b('binomial regression')} (${b('glm')} in R, ${link} link) of the proportion of responders on ${x}, by maximum likelihood. Groups with a missing value were left out.`,
-    r`The ${b('coefficients')} are given with Wald z tests and ${level} ${b(wald ? 'profile-likelihood intervals (Wald intervals where R could not make them)' : 'profile-likelihood intervals')}. The ${b('ED')} (effective dose) at a response p is the dose where the fitted proportion is p: (${link}(p) - B0) / B1. Its ${b('Fieller interval')} contains the doses at which the line of the linear predictor, B0 + B1 x - ${link}(p), is not significantly different from zero (it can be unbounded when the slope is uncertain); the delta-method standard error and interval are also given. The ${b('likelihood-ratio test')} compares the model with the one with no slope. The ${b('goodness of fit')} is the residual deviance, and the Pearson chi-squared and the dispersion check the binomial variation, against chi-squared with the residual degrees of freedom (an approximation that needs most expected counts of 5 or more). The interval of an observed rate is exact (Clopper-Pearson).`,
+    r`The ${b('coefficients')} are given with Wald ${reply.options.quasi ? 't' : 'z'} tests and ${level} ${b(wald ? 'profile-likelihood intervals (Wald intervals where R could not make them)' : 'profile-likelihood intervals')}. The ${b('ED')} (effective dose) at a response p is the dose where the fitted proportion is p: (${link}(p) - B0) / B1. Its ${b('Fieller interval')} contains the doses at which the line of the linear predictor, B0 + B1 x - ${link}(p), is not significantly different from zero (it can be unbounded when the slope is uncertain); the delta-method standard error and interval are also given. The ${b('likelihood-ratio test')} compares the model with the one with no slope. The ${b('goodness of fit')} is the residual deviance, and the Pearson chi-squared and the dispersion check the binomial variation, against chi-squared with the residual degrees of freedom (an approximation that needs most expected counts of 5 or more). The interval of an observed rate is exact (Clopper-Pearson).`,
+    ...(reply.options.quasi ? [r`The ${b('quasi-binomial')} fit keeps the coefficients of the binomial fit but estimates the ${b('dispersion')} (Pearson chi-squared / df) instead of fixing it at 1 and multiplies the standard errors by its square root; the coefficients are then tested with ${b('t')} on the residual df, the slope with an ${b('F test')} ((null deviance − deviance) / dispersion on 1 and df), and the intervals of the coefficients are Wald intervals with the t quantile (no profile). The Fieller and delta-method intervals of the ED and the band of the curve use the scaled covariance and the same t quantile. There is no likelihood, so no AIC. The dispersion is estimated from the groups, so it is itself uncertain with few of them.`] : []),
     r`The test assumes that the animals or units are independent within and between the groups and that the ${link} of the proportion changes linearly with ${x}; the intervals assume binomial variation.`,
   ];
   return buildInterpretation({ heading, items, tested: [], methods, software: reply.provenance, usesRstatix: false });

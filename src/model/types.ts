@@ -1054,6 +1054,10 @@ export interface TwoWayTest {
   postHoc: TwoWayPostHoc;
   /** The categories (rows) are a repeated factor: the replicates are subjects, measured in every category (a mixed design with the series as the groups of subjects); the sums of squares are then of type III. */
   repeated: boolean;
+  /** With repeated measures: keep the subjects that miss some values, by a mixed-effects model (Kenward-Roger F tests) in place of the classical ANOVA that leaves them out; absent = leave them out. */
+  keepMissing?: true;
+  /** Since 24 December 2026 (contract 89): nested replicates. The categories are experiments (random), the series groups (fixed) and the replicates of a cell the wells of one plate: a mixed-effects model of the variation between experiments, plates and wells. Not with repeated measures; absent = the two-way ANOVA. */
+  nested?: true;
 }
 
 /** What Levene's test of equal variances is centred on: the median (Brown-Forsythe) or the mean (the original test). */
@@ -1073,13 +1077,17 @@ export type RepeatedPostHoc = 'pairwise' | 'none';
 export interface RepeatedTest {
   procedure: RepeatedProcedure;
   postHoc: RepeatedPostHoc;
+  /** The mixed-effects model only (since 24 December 2026, contract 88): `ar1`, the errors of a subject correlated as phi to the number of steps between the conditions (nlme::gls) in place of one random intercept; absent = the random intercept (compound symmetry). */
+  correlation?: 'ar1';
+  /** The mixed-effects model only (since 24 December 2026, contract 92): the values are yes/no outcomes (`binomial`, 0 or 1: logistic) or counts (`poisson`) with a random intercept for each subject (lme4::glmer) in place of a normal outcome; never with `correlation`; absent = a normal outcome. */
+  family?: 'binomial' | 'poisson';
 }
 
 /** How the p-values are adjusted for testing several columns, categories or pairs at once: not at all, or by one of the methods of R's p.adjust. */
 export type PAdjust = 'none' | 'holm' | 'bonferroni' | 'hochberg' | 'hommel' | 'bh';
 
-/** The curves of a nonlinear regression: the four-parameter dose-response curve, the same with the Hill slope fixed at 1 or -1 (the sign of the trend), the hyperbola (one-site binding, Michaelis-Menten), exponential decay and growth, and (since 22 December 2026, contract 57) the logistic, Gompertz, Gaussian peak, substrate-inhibition and Weibull growth curves. */
-export type NonlinearModel = 'dr4' | 'dr3' | 'hyperbola' | 'expDecay' | 'expGrowth' | 'logistic' | 'gompertz' | 'gaussian' | 'substrate' | 'weibull';
+/** The curves of a nonlinear regression: the four-parameter dose-response curve, the same with the Hill slope fixed at 1 or -1 (the sign of the trend), the hyperbola (one-site binding, Michaelis-Menten), exponential decay and growth, and (since 22 December 2026, contract 57) the logistic, Gompertz, Gaussian peak, substrate-inhibition and Weibull growth curves, and (since 22 December 2026, contract 74) the two-phase decay and the two-site binding curve. */
+export type NonlinearModel = 'dr4' | 'dr3' | 'hyperbola' | 'expDecay' | 'expGrowth' | 'logistic' | 'gompertz' | 'gaussian' | 'substrate' | 'weibull' | 'twoPhase' | 'twoSite';
 /** The X of a dose-response curve is the concentration, or its base 10 logarithm. */
 export type NonlinearXScale = 'conc' | 'log10';
 
@@ -1096,6 +1104,8 @@ export interface LogisticTest {
   grouped?: { responders: Id; total: Id };
   /** The link of a grouped fit: logit (the default, absent), probit or complementary log-log. Only with `grouped`. */
   link?: DoseLink;
+  /** Since 22 December 2026 (contract 79): a quasi-binomial grouped fit (the dispersion estimated, t and F tests); absent = binomial. Only with `grouped`. */
+  quasi?: true;
 }
 
 /** The link of a dose-response fit of proportions. */
@@ -1123,14 +1133,25 @@ export interface MultipleTest {
   gamma?: true;
   /** Since 22 December 2026 (contract 64): a multinomial regression of a variable with 3 to 10 different values (categories coded by numbers) instead of least squares; absent = least squares. Never with the origin, a power, logistic, poisson or gamma. */
   multinomial?: true;
+  /** Since 22 December 2026 (contract 78): with logistic, the most groups of the Hosmer-Lemeshow calibration, a whole number from 4 to 20; absent = 10. */
+  calibrationGroups?: number;
   /** With multinomial: the value of the variable explained that is the reference category; absent = the smallest. */
   reference?: number;
   /** Since 22 December 2026 (contract 65): an ordinal (proportional-odds) regression of a variable with 3 to 10 different values, ordered by value, instead of least squares; absent = least squares. Never with the origin, a power, logistic, poisson, gamma or multinomial. */
   ordinal?: true;
+  /** Since 24 December 2026 (contract 91): a Cox proportional-hazards regression instead of least squares: the variable explained is the follow-up time and `event` holds 1 (the event) or 0 (censored). Never with the origin, a power, logistic, poisson, gamma, multinomial or ordinal. */
+  cox?: true;
+  /** With cox: the variable that holds the event (1) or the censoring (0); it is not the time and not a predictor. */
+  event?: Id;
+  /** Since 22 December 2026 (contract 75): with least squares and an intercept, each predictor is centred at its mean and the product of every pair of predictors is added as a term (interactions). Needs 2 or more predictors; never with the origin or another model. */
+  interactions?: true;
 }
 
-/** Fixed weights of a least-squares fit (contract 45): each point weighted by 1/Y, 1/Y², 1/X or 1/X² of its own observed value (absent = every point counts the same). */
-export type FitWeighting = '1/y' | '1/y2' | '1/x' | '1/x2';
+/**
+ * Weights of a least-squares fit: fixed (contract 45), each point weighted by 1/Y, 1/Y², 1/X or 1/X² of its own observed value; or, since 22 December 2026 (contract 68), 'power':
+ * the variance is σ²|fit|^(2θ) and θ is estimated with the fit (absent = every point counts the same).
+ */
+export type FitWeighting = '1/y' | '1/y2' | '1/x' | '1/x2' | 'power';
 
 /**
  * The settings of a linear regression of an XY table: whether the line is forced through the origin (0, 0), the intercept being 0; since
@@ -1143,8 +1164,12 @@ export interface RegressionTest {
   degree?: number;
   power?: number;
   compareWith?: { origin: boolean; degree?: number };
+  /** Since 23 December 2026 (contract 80): compare the lines of the series (F tests of equal slopes, equal heights and coincident lines, the common slope, the vertical gaps); a straight line with an intercept, Y as it is, no weights; absent = not asked. */
+  compareLines?: true;
   /** Since 21 December 2026 (contract 45): fixed weights; absent = unweighted. Never with a power of Y. */
   weighting?: FitWeighting;
+  /** Since 24 December 2026 (contract 94): growth curves, a mixed-effects model of time: every Y series is a group and each of its replicate columns a subject (X = the time); `random` is a random intercept and slope for each subject or a random intercept only. Never with the other analysis options of this test (they are dropped). */
+  growth?: { random: 'slope' | 'intercept' };
   /** Since 22 December 2026 (contract 49): measured Y values whose X is read off the line (unknowns of a standard curve); absent = none. Only for a straight line, with Y as it is and no weights. */
   unknowns?: number[];
   /** Since 22 December 2026 (contract 53): a robust refit of the straight line (M-estimation, MASS::rlm) beside the least-squares fit; absent = none. Only a straight line with Y as it is and no weights. */
@@ -1153,14 +1178,26 @@ export interface RegressionTest {
   quantiles?: number[];
   /** Since 22 December 2026 (contract 55): a smooth trend with a confidence band (mgcv::gam, REML) beside the least-squares fit; absent = none. Not with weights. */
   smooth?: true;
+  /** Since 22 December 2026 (contract 70): the smooth trend by loess (local quadratic) instead of the penalised spline; absent = the spline. Only with `smooth`. */
+  smoothMethod?: 'loess';
+  /** Since 22 December 2026 (contract 70): the basis dimension of the spline, 4 to 50; absent = 10. Only with `smooth` and the spline. */
+  smoothK?: number;
+  /** Since 22 December 2026 (contract 70): the span of loess, 0.1 to 1; absent = 0.75. Only with `smooth` and loess. */
+  smoothSpan?: number;
   /** Since 22 December 2026 (contract 56): a segmented regression (two straight lines joined at a breakpoint, with the breakpoint and its profile interval) beside the least-squares fit; absent = none. Not with weights. */
   segmented?: true;
+  /** Since 22 December 2026 (contract 71): the breakpoint is given at this X instead of searched (it must lie inside the range of X). Only with `segmented`. */
+  segmentedAt?: number;
+  /** Since 22 December 2026 (contract 71): a jump (a step) at the breakpoint besides the change of slope. Only with `segmented`. */
+  segmentedJump?: true;
 }
 
 /** The settings of the ROC curve of an XY table (X the score, Y 0 or 1): whether a higher or a lower score goes with the event, and optionally a cutoff to classify at. The confidence level is the analysis's `level`. */
 export interface RocTest {
   direction: 'higher' | 'lower';
   cutoff?: number;
+  /** Since 22 December 2026 (contract 77): a range of the false positive rate (1 - specificity), 0 <= from < to <= 1, for the partial area under the curve; absent = none. */
+  partialAuc?: { from: number; to: number };
 }
 
 /**
@@ -1172,6 +1209,10 @@ export interface BlandTest {
   scale: 'difference' | 'ratio';
   deming?: number;
   passingBablok?: boolean;
+  /** Since 22 December 2026 (contract 72): the number of resamples (200 to 10000) of a percentile bootstrap of the slope and intercept of the lines asked for; absent = none. Only with `deming` or `passingBablok`. */
+  bootstrap?: number;
+  /** Since 22 December 2026 (contract 76): the limits of agreement from a regression on the mean (Bland and Altman 1999), which slope with the size of the measurement, beside the usual flat limits; absent = not asked. */
+  regressionLimits?: true;
 }
 
 /** The settings of the area under the curve of an XY table. */
@@ -1216,12 +1257,18 @@ export interface NonlinearTest {
   profile?: boolean;
   /** Since 21 December 2026 (contract 45): fixed weights (nls weights); absent = unweighted. */
   weighting?: FitWeighting;
+  /** Since 24 December 2026 (contract 93): a nonlinear mixed-effects model, every Y series a subject with the same curve; the keys of the parameters that vary between subjects (nlme). Never with the other analysis options of this test (they are dropped). */
+  mixed?: { random: string[] };
   /** Since 22 December 2026 (contract 49): measured Y values whose X is read off the curve (unknowns of a standard curve); absent = none. Not with weights. */
   unknowns?: number[];
   /** Since 22 December 2026 (contract 50): the series that is the reference of the relative potency of the other series (dose-response curves, no weights or constraints); absent = none. */
   potency?: { reference: Id };
   /** Since 22 December 2026 (contract 51): the area under the fitted curve between two values of X (the X of the fit); absent = none. */
   area?: { from: number; to: number };
+  /** Since 23 December 2026 (contract 81): formulas in the parameters of the curve, each with a delta-method interval (1 to 5, a name and a formula); absent = none. */
+  quantities?: Array<{ name: string; formula: string }>;
+  /** Since 23 December 2026 (contract 82): the number of bootstrap resamples (200 to 5000) for percentile and BCa intervals of the parameters and the own quantities; absent = none. Not with weights estimated from the data. */
+  bootstrap?: number;
   /** Since 22 December 2026 (contract 52): X values (the X of the fit) at which the fitted Y is read, with its intervals; absent = none. */
   predict?: number[];
 }
@@ -1233,6 +1280,9 @@ export interface NonlinearTest {
 export type LogRankWeights = 'logrank' | 'peto' | 'gehan' | 'trend';
 
 /** The settings of a log-rank analysis of a survival table (the time in the first column, a group in each other column). The confidence level is the analysis's `level`. */
+/** The distributions of a parametric survival model. */
+export type SurvivalDistribution = 'weibull' | 'lognormal' | 'loglogistic' | 'exponential';
+
 export interface LogRankTest {
   weights: LogRankWeights;
   /** The time up to which the restricted mean survival time (RMST) is calculated; absent = the shortest of the longest times of the groups. */
@@ -1241,6 +1291,8 @@ export interface LogRankTest {
   riskStep?: number;
   /** The ID of the group (a column of the table) that the hazard ratios and the RMST differences are against; absent = the first group. */
   reference?: Id;
+  /** Since 24 December 2026 (contract 90): a parametric survival model of the group (survival::survreg) beside the Kaplan-Meier and Cox results; absent = none. */
+  parametric?: SurvivalDistribution;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BETA58, VARIABLES58 } from '../src/model/inference/__tests__/contract58Replies';
+import { BETA58, VARIABLES58 } from '../src/model/inference/__tests__/multipleReplies';
 import { openApp, openProject } from './helpers';
 import { multipleProjectJson } from './nonlinearProject';
 
