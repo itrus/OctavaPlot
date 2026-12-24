@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { buildAnyModelCached, ChartCanvas, fitsPendingOf, previewDotCount } from '../../chart/anyModel';
 import { fitScale, useAvailableSize } from '../components/hooks';
 import { useFitRun } from '../inference/useFitRun';
+import { StatisticsDialog } from '../inference/compare/StatisticsDialog';
+import { useComparisonsRun } from '../inference/compare/useComparisonsRun';
 import { CHROME_STOPS, type ChromeStop, describeFocus, extendAnnotations, extendGroups, extendPoints, nextFocus, selectableMarks } from '../../chart/selectionOrder';
 import { toggleGroupSelection, selectedAnnotationIds, selectedPoints, selectionOfAnnotations, toggleAnnotationSelection, togglePointSelection } from '../../model/selection';
 import { copyObjects as copyToClipboard, objectsCount, objectsFromText, pasteStep } from '../components/objectClipboard';
@@ -34,6 +36,8 @@ export function GraphView({ prepared }: { prepared: PreparedChart }) {
   const { navigateInspector } = useNavigation();
   // The line of a regression chosen for this graph is asked of R (and kept with the analysis) when its result is missing or out of date: the graph is drawn without it, and says so, until R answers.
   useFitRun(chart.fit.analysisId, chart.dataTableId);
+  const statistics = useComparisonsRun(chart);
+  const [statsOpen, setStatsOpen] = useState(false);
   const any = useMemo(() => buildAnyModelCached(chart, table, curve), [chart, table, curve]);
   const fitsPending = fitsPendingOf(any);
   const model = any.model;
@@ -434,6 +438,11 @@ export function GraphView({ prepared }: { prepared: PreparedChart }) {
           </button>
           <GraphicsMenu active={drawPreset?.id ?? null} onPick={(id) => setTool(`draw:${id}`)} />
         </span>
+        {((any.family === 'column' && table.kind === 'column') || (any.family === 'grouped' && table.kind === 'grouped' && any.model.arrangement === 'side' && !any.model.asLines)) && (
+          <button className="icon-text" onClick={() => setStatsOpen(true)} title="Statistics: brackets with P values between the data sets">
+            Add statistics
+          </button>
+        )}
         <span className="sep" aria-hidden="true" />
         <button
           className="icon-text"
@@ -446,8 +455,10 @@ export function GraphView({ prepared }: { prepared: PreparedChart }) {
           <ResetIcon />
           Reset
         </button>
-        {fitsPending > 0 && <span className="toolbar-info export-status" role="status">Waiting for R…</span>}
+        {(fitsPending > 0 || statistics.waiting) && <span className="toolbar-info export-status" role="status">Waiting for R…</span>}
+        {statistics.failed && <span className="toolbar-info field-error" role="status">No statistics: {statistics.failed}</span>}
       </div>
+      {statsOpen && <StatisticsDialog chart={chart} onClose={() => setStatsOpen(false)} />}
       <div className="chart-scroller" ref={scrollerRef}>
         <div className="chart-wrap" ref={wrapRef} style={{ width: cssW }}>
           <div

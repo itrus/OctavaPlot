@@ -4,8 +4,9 @@ import { analysesOf } from '../../../model/project/analysis';
 import { newId } from '../../../model/ids';
 import type { Chart, ChartFit, DataTable } from '../../../model/types';
 import { useCommands, useNavigation, useProject, useSelection } from '../../../state/AppContext';
-import { addAnalysis, addAnnotation, composeCommands, patchLook, setNonlinearTest } from '../../../state/commands';
-import { DEFAULT_NONLINEAR_TEST } from '../../../model/inference/nonlinear/nonlinear';
+import { addAnalysis, addAnnotation, composeCommands, patchLook, setNonlinearTest, setRegressionTest } from '../../../state/commands';
+import { NEW_REGRESSION_TEST } from '../../../model/inference/regression';
+import { NEW_NONLINEAR_TEST } from '../../../model/inference/nonlinear/nonlinear';
 import { Check, Field, GroupBox, SelectInput } from '../common/controls';
 
 /**
@@ -25,12 +26,12 @@ export function FitSection({ chart, table, model }: { chart: Chart; table: DataT
   // A new linear regression of this table, drawn by this chart.
   const create = () => {
     const id = newId('analysis');
-    run('New linear regression', composeCommands(addAnalysis(id, table.id, 'regression'), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
+    run('New linear regression', composeCommands(addAnalysis(id, table.id, 'regression'), setRegressionTest(id, NEW_REGRESSION_TEST, 0.95), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
   };
   // A new nonlinear regression, with its default curve (four-parameter dose-response): its window is for changing that, not for starting.
   const createCurve = () => {
     const id = newId('analysis');
-    run('New nonlinear regression', composeCommands(addAnalysis(id, table.id, 'nonlinear'), setNonlinearTest(id, DEFAULT_NONLINEAR_TEST, 0.95), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
+    run('New nonlinear regression', composeCommands(addAnalysis(id, table.id, 'nonlinear'), setNonlinearTest(id, NEW_NONLINEAR_TEST, 0.95), patchLook(chart.id, { fit: { ...f, analysisId: id, band: f.band === 'none' ? 'confidence' : f.band } })));
   };
   const fitted = model.series.filter((s) => s.fit);
   // The parameters as an ordinary text annotation, top left in the plot where the automatic text goes: editable like any other.

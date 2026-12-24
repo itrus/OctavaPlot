@@ -1,3 +1,4 @@
+import { resolveComparisons } from '../graph/comparisons';
 import { resolveFit } from '../options/fitOptions';
 import type { Chart, DataTable, FitSettings, Project } from '../types';
 import { effectiveTable } from './chartTable';
@@ -18,5 +19,5 @@ export interface PreparedChart {
  */
 export function prepareChartInput(p: Project, chart: Chart): PreparedChart | undefined {
   const table = effectiveTable(p, chart);
-  return table && { chart, table, fit: resolveFit(chart.fit, p, table.id) };
+  return table && { chart, table, fit: { ...resolveFit(chart.fit, p, table.id), comparisons: resolveComparisons(chart, p) } };
 }

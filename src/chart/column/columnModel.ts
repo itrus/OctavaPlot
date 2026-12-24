@@ -8,7 +8,7 @@ import { isPatternInvisible, resolveBarFill } from '../../model/graph/fill';
 import { groupRowTitle } from '../../model/table/rows';
 import { resolveSummary } from '../../model/graph/summary';
 import { resolveStyle, dataLayer } from '../../model/graph/style';
-import type { AxisBinding, Chart, ChartStyle, DataTable, Id, SymbolShape, BarLayout } from '../../model/types';
+import type { AxisBinding, Chart, ChartStyle, DataTable, Id, SymbolShape, BarLayout, ResolvedComparisons } from '../../model/types';
 import { chartPx2Pt, n2 } from '../../model/units';
 import { statsFor, summarize, type GroupStats, type GroupSummary, type Notice } from '../../stats/summary';
 import { AXIS_NAME, AXIS_TAG, axisConfigFor, axisNotices, bindingOf, populateAxes, type RangeRow } from '../shared/axes/axes';
@@ -23,6 +23,7 @@ import { barLabelText, insideLabelText, placeBarLabel, placeInsideBarLabel, type
 import { buildBox, buildFloating, buildViolin, type DistGeom, boxNeeds, floatingNeeds, unplacedMarkNote } from '../shared/parts/distributionGeom';
 import type { YAxisScale } from '../shared/axes/scales';
 import { layersOf, pairLinesBySubject, partStyle, type LayerKind, type LayerSpec } from '../../model/graph/layers';
+import { axisLengthAbout, bracketRoom, placeBrackets, type Bracket } from '../shared/parts/brackets';
 import { compileColumnMarks, compileColumnScene } from './columnDrawing';
 import type { ChromeScene } from '../shared/scene/scene';
 import type { SceneElement } from '../shared/scene/sceneElement';
@@ -115,6 +116,8 @@ interface PairLine {
 }
 
 export interface ColumnModel {
+  /** The comparison brackets drawn beyond the plot; absent = none. */
+  brackets?: Bracket[];
   widthPt: number;
   heightPt: number;
   layout: Layout;
@@ -154,7 +157,7 @@ const SPREAD_NOTICE_CODES: ReadonlySet<Notice['code']> = new Set(['n-too-small',
 const isSpreadNotice = (n: Notice, stats: GroupStats): boolean =>
   SPREAD_NOTICE_CODES.has(n.code) || (n.code === 'nonfinite' && stats.centre !== null);
 
-export function buildColumnModel(chart: Chart, table: DataTable): ColumnModel {
+export function buildColumnModel(chart: Chart, table: DataTable, comparisons?: ResolvedComparisons): ColumnModel {
   const widthPt = chartPx2Pt(chart.widthPx);
   const heightPt = chartPx2Pt(chart.heightPx);
   const layer = dataLayer(chart);
@@ -273,6 +276,12 @@ export function buildColumnModel(chart: Chart, table: DataTable): ColumnModel {
   const legendGroups = legendEntries(chart.legend, rows.map((r) => r.group.id));
   const legendRows = legendGroups.map((i) => rows[i]);
 
+  // Comparison brackets take their room beyond the plot, at the high end of the value axis.
+  const slotAbout = axisLengthAbout(widthPt, heightPt, horizontal) / Math.max(1, rows.length);
+  const brackets = placeBrackets(comparisons, rows.map((r) => r.group.id), { chart, at: rows.map((_, i) => i * slotAbout) });
+  if (comparisons?.state === 'waiting') warnings.push('Statistics are not drawn: R has not answered for the data as they are.');
+  if (comparisons?.state === 'cannot') warnings.push('Statistics are not drawn: their analysis cannot be run for this table. Choose Statistics to set them again.');
+
   // 3. Layout.
   const layout = chartLayout(chart, widthPt, heightPt, {
     // Horizontal: the numbers run along the bottom (the value axis settings) and the data set names down the left.
@@ -285,6 +294,7 @@ export function buildColumnModel(chart: Chart, table: DataTable): ColumnModel {
     ...(horizontal ? { xNumberLabels: y.ticks.map(y.tickLabel) } : {}),
     y2Axis: y2 ? chart.y2Axis : undefined,
     y2TickLabels: y2 ? y2.ticks.map(y2.tickLabel) : undefined,
+    ...(horizontal ? { extraRightPt: bracketRoom(chart, brackets) } : { extraTopPt: bracketRoom(chart, brackets) }),
   });
   warnings.push(...layout.warnings);
   // Pattern warnings are spliced in here, after the layout warnings and before the axis notices.
@@ -736,7 +746,7 @@ export function buildColumnModel(chart: Chart, table: DataTable): ColumnModel {
     );
   }
 
-  const model: ColumnModel = { widthPt, heightPt, layout, orient, y, yScale, y2, y2Scale, clipped, groups, pairLines, legendGroups, labels, warnings: [...new Set(warnings)], layers: layersOf(chart, table) };
+  const model: ColumnModel = { ...(brackets.length > 0 ? { brackets } : {}), widthPt, heightPt, layout, orient, y, yScale, y2, y2Scale, clipped, groups, pairLines, legendGroups, labels, warnings: [...new Set(warnings)], layers: layersOf(chart, table) };
   model.scene = compileColumnScene(chart, model);
   // The marks are compiled when a drawing, an export or a hit test first asks for them, so a model that is only measured does not pay for them.
   let marks: SceneElement[] | undefined;

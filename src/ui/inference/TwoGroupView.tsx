@@ -5,7 +5,7 @@ import { seedOf, withRanks, type EstimationData } from '../../model/inference/es
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
-import { twoGroupComparisons, twoGroupHeading, twoGroupInput, twoGroupRequest, twoGroupTestOf } from '../../model/inference/twoGroup';
+import { twoGroupHeading } from '../../model/inference/twoGroup';
 import { readTwoGroupReply } from '../../model/inference/twoGroupReply';
 import { twoGroupInterpretation, twoGroupNotes, twoGroupSheet, type TwoGroupLeft } from '../../model/inference/twoGroupText';
 import { estimationRScript, twoGroupRScript } from '../../model/inference/rScript';
@@ -15,6 +15,7 @@ import { TwoGroupOptionsDialog } from './TwoGroupOptionsDialog';
 import { useAnalysisSeed } from './SeedField';
 import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
+import { useTwoGroupRequest } from './compare/useGroupRequests';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 
@@ -26,18 +27,7 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
 export function TwoGroupView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, normality, lognormality, convention, precision } = useAnalysisBase(analysisId);
   const [seed, chooseOwnSeed] = useAnalysisSeed(analysisId, settings.estimationSeed);
-  const test = analysis ? twoGroupTestOf(analysis) : null;
-
-  const input = useMemo(() => (table ? twoGroupInput(table) : null), [table]);
-  // The options are compared by value: twoGroupTestOf makes a new object at each render.
-  const comparisons = useMemo(
-    () => (input && !input.refusal && test ? twoGroupComparisons(input, test) : []),
-    [input, test?.paired],
-  );
-  const request = useMemo(
-    () => (configured && test && analysis ? twoGroupRequest(test, analysis.level, comparisons, normality, lognormality, table?.kind === 'column' && test.estimation !== false && test.procedure !== 'paired_sign_test' ? seed : null) : null),
-    [configured, test?.procedure, test?.paired, test?.variances, test?.hedges, test?.sides, test?.adjust, analysis?.level, normality, lognormality, comparisons, table?.kind, test?.estimation, seed],
-  );
+  const { test, input, comparisons, request } = useTwoGroupRequest(analysis, table, { configured, normality, lognormality, seed });
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readTwoGroupReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);

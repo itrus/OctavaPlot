@@ -281,6 +281,11 @@ PROTOCOL <- 1L
 # bounded parameters, weights, profile intervals, fitted Y at X and the area under the curve as for the other curves. Derived: the full width at half maximum of the Gaussian (2 sqrt(2 ln 2) |SD|) and the X of the highest Y
 # of the substrate-inhibition curve (sqrt(Km Ki)), by the delta method. Unknowns are read off a curve only where it is monotone over the range of the standards (as before), so a Gaussian or substrate-inhibition curve refuses them.
 # The substrate and Weibull curves take X from 0 up (a point with X below 0 is left out and counted); Km and Ki must be fixed or bounded above 0 like a concentration.
+# 95 (24 Dec 2026): outliers of a curve removed by ROUT before the fit (Motulsky and Brown 2006). options.rout (Q, a percent above 0 and at most 10) on the procedures lm and nonlinear, not with weights
+# or a power of Y. For each series: a robust fit of the model asked for (iteratively reweighted least squares, Lorentzian weights), the FDR test of the points farthest from it, and then everything the
+# procedure does (least squares, checks, comparisons, unknowns) on the points kept. Each result has `rout` {q, rsdr, removed [{position, x, y}], converged} or {q, unavailable} (nothing is then removed).
+# Positions, those of `diagnostics` too, count the values sent. The reply echoes options.rout. options.irls (true) on the same two procedures is the robust fit alone (the estimates, curve and
+# weights; no standard errors, intervals, P values or checks): each result has `irls` {rsdr, converged, points [{position, x, y, fitted, residual, weight}]}. The reply echoes options.irls. The ROUT of the procedure outliers now tests from the point int(0.7 n) as the paper does (before: floor(0.3 n) points).
 # 94 (24 Dec 2026): growth curves with random slopes (plan item 7.6): the procedure growth, see growth_result (lme4::lmer(y ~ time * group + (time | subject)), Kenward-Roger; input.groups, each group its subjects, each subject its times and values; options.random "slope" or "intercept").
 # 93 (24 Dec 2026): nonlinear mixed-effects model (plan item 7.10): the procedure nonlinear_mixed, see run_nonlinear_mixed (nlme::nlme; each series a subject; options.random, the parameters that vary between subjects).
 # 92 (24 Dec 2026): the generalised mixed model of repeated measures (plan item 7.9): rm_mixed takes options.family "binomial" or "poisson" (see rm_glmm_result); the reply's options carry family only then, the entry has `glmm` in place of `model`.
@@ -431,7 +436,7 @@ PROTOCOL <- 1L
 # Y in SDs of Y for one SD of the predictor, the other predictors held fixed), `betaSe` and `betaInterval` (the SE and the interval of b scaled the same way), `partial` (the partial correlation of the predictor with Y, the
 # others held fixed: t / sqrt(t^2 + df)) and `semipartial` (the semipartial correlation: t sqrt((1 - R^2) / df), whose square is the part of the variance of Y that this predictor alone explains). Not through the origin (the
 # variables are not centred there, so there is no standardised coefficient): the fields are then absent. With a power of Y they are those of the power of Y.
-CONTRACT_VERSION <- 94L
+CONTRACT_VERSION <- 95L
 LM_GRID <- 201L
 MAX_MATRIX_VARIABLES <- 30L
 TWO_GROUP <- c("two_sample_t", "two_sample_wilcoxon", "paired_sign_test")
@@ -1579,7 +1584,7 @@ run_rm_mixed <- function(r, started) {
 # alpha / (2n) quantile. With iterate the value found is removed and the test repeated until none is found or 3 values remain. It assumes that the other values
 # are from a normal distribution. ROUT (Motulsky and Brown 2006) for a column: the robust centre (the column's curve is a constant), fitted from the median by
 # iteratively reweighted least squares with Lorentzian (Cauchy) weights 1 / (1 + (r / RSDR)^2), RSDR = the 68.27th percentile of |r| times n / (n - 1); then the
-# 30% of the values farthest from it (at least one) are tested with the false discovery rate Q: from the nearest of them outwards, the first whose two-sided
+# values farthest from it (from the int(0.7 n)th on) are tested with the false discovery rate Q: from the nearest of them outwards, the first whose two-sided
 # p-value (t = |r| / RSDR on n - 1 df) is below Q (n - (i - 1)) / n is an outlier with every value farther out (Benjamini and Hochberg's step-up).
 grubbs_p <- function(G, n) {
   den <- (n - 1)^2 - n * G^2
@@ -1603,6 +1608,16 @@ grubbs_steps <- function(x, alpha, iterate) {
   }
   list(steps = steps, out = out)
 }
+# The outlier step of ROUT (Motulsky and Brown 2006), from the residuals r of the robust fit and its RSDR s: the points ordered by |r|, tested from the int(0.7 n)th to the farthest
+# (t = |r| / RSDR on n - K df, alpha_i = q (n - (i - 1)) / n); the first one below alpha_i is an outlier, and so is every point farther out. Returns the positions of the outliers.
+rout_test <- function(r, s, K, q) {
+  n <- length(r); r <- abs(r); o <- order(r)
+  first <- max(1L, (7L * n) %/% 10L)
+  p <- 2 * stats::pt(-r / s, n - K)
+  out <- integer()
+  for (i in first:n) if (p[o[i]] < q * (n - (i - 1L)) / n) { out <- o[i:n]; break }
+  list(out = sort(out), tested = n - first + 1L, p = p)
+}
 rout_of <- function(x, q) {
   n <- length(x); K <- 1L
   rsdr <- function(mu) stats::quantile(abs(x - mu), 0.6827, names = FALSE) * n / (n - K)
@@ -1618,10 +1633,140 @@ rout_of <- function(x, q) {
   }
   s <- rsdr(mu)
   if (!is.finite(s) || s <= 0) return(list(unavailable = "more than two thirds of the values are equal, so the robust SD of the residuals is 0"))
-  r <- abs(x - mu); o <- order(r); out <- integer()
-  tested <- max(1L, floor(0.3 * n)); p <- 2 * stats::pt(-r / s, n - K)
-  for (i in (n - tested + 1L):n) if (p[o[i]] < q * (n - (i - 1L)) / n) { out <- o[i:n]; break }
-  list(centre = mu, rsdr = s, tested = tested, p = p, out = sort(out))
+  t <- rout_test(x - mu, s, K, q)
+  list(centre = mu, rsdr = s, tested = t$tested, p = t$p, out = t$out)
+}
+# ROUT for a fitted model (contract 95). `fitter(w)` returns the fitted values of the model fitted with the weights w (NULL: unweighted, the start), or NULL when that fit fails; K is the number
+# of parameters fitted. The robust fit: iteratively reweighted least squares with Lorentzian weights 1 / (1 + (res / RSDR)^2), RSDR = the 68.27th percentile of |res| times n / (n - K), taken again at
+# each step. RSDR is held above 1e-8 of the spread of y, so that points that lie exactly on the curve do not make rounding errors into outliers. Returns the positions of the outliers.
+lorentz_fit <- function(y, K, fitter) {
+  n <- length(y)
+  none <- function(why) list(unavailable = why)
+  if (n < K + 2L) return(none(sprintf("the robust fit needs at least %d points for this model", K + 2L)))
+  f <- fitter(NULL)
+  if (is.null(f)) return(none("the model could not be fitted to all the points"))
+  floor_s <- 1e-8 * max(abs(y - stats::median(y)))
+  if (!(floor_s > 0)) return(none("every y value is the same"))
+  rsdr <- function(f) max(floor_s, stats::quantile(abs(y - f), 0.6827, names = FALSE) * n / (n - K))
+  converged <- FALSE
+  for (it in 1:200) {
+    s <- rsdr(f)
+    nf <- fitter(1 / (1 + ((y - f) / s)^2))
+    if (is.null(nf)) return(none("the robust fit did not converge"))
+    converged <- max(abs(nf - f)) <= 1e-6 * s
+    f <- nf
+    if (converged) break
+  }
+  s <- rsdr(f)
+  list(f = f, rsdr = s, weight = 1 / (1 + ((y - f) / s)^2), converged = converged)
+}
+rout_fit <- function(y, K, fitter, q) {
+  got <- lorentz_fit(y, K, fitter)
+  if (!is.null(got$unavailable)) return(got)
+  none <- function(why) list(unavailable = why)
+  n <- length(y); s <- got$rsdr; converged <- got$converged
+  out <- rout_test(y - got$f, s, K, q)$out
+  if (n - length(out) < K + 1L) return(none("removing the outliers would leave too few points"))
+  list(out = out, rsdr = s, converged = converged)
+}
+# The straight line or polynomial of a series. X is centred and scaled (only scaled through the origin), which leaves the fitted values the same.
+rout_line <- function(x, y, origin, degree, q) line_model(x, y, origin, degree, function(K, fitter) rout_fit(y, K, fitter, q))
+line_model <- function(x, y, origin, degree, fit) {
+  d <- if (origin) max(abs(x)) else stats::sd(x)
+  if (!is.finite(d) || !(d > 0)) return(list(unavailable = "every x value is the same"))
+  z <- if (origin) x / d else (x - mean(x)) / d
+  X <- outer(z, if (origin) seq_len(degree) else 0:degree, "^")
+  fit(ncol(X), function(w) {
+    m <- if (is.null(w)) stats::lm.fit(X, y) else stats::lm.wfit(X, y, w)
+    if (m$rank < ncol(X)) NULL else as.numeric(m$fitted.values)
+  })
+}
+# A nonlinear curve of a series: the fit to all the points (nl_series, which also drops the x the curve cannot take) gives the start; each weighted step is nl_fit from the estimates before it.
+# The positions returned are those of the series sent.
+rout_curve <- function(id, x, y, r) curve_model(id, x, y, r, function(y, K, fitter) rout_fit(y, K, fitter, r$rout / 100))
+curve_model <- function(id, x, y, r, robust) {
+  g <- nl_series(id, x, y, r$level, r$model, r$xscale, NULL, NULL, r$constraints, FALSE, NULL)
+  if (!is.null(g$unavailable)) return(list(unavailable = "the curve could not be fitted to all the points"))
+  fit <- g$.fit
+  d <- data.frame(x = fit$x, y = fit$y)
+  est <- as.list(fit$est)
+  got <- robust(fit$y, length(fit$est), function(w) {
+    if (is.null(w)) return(as.numeric(eval(parse(text = fit$rhs)[[1]], c(est, list(x = fit$x)))))
+    d$w <- w
+    ft <- nl_fit(fit$rhs, d, est, NULL, fit$bounds)
+    if (is.null(ft$fit)) return(NULL)
+    est <<- as.list(stats::coef(ft$fit))
+    as.numeric(stats::fitted(ft$fit))
+  })
+  if (is.null(got$unavailable)) {
+    got$out <- fit$position[got$out] + 1L
+    got$x <- fit$x; got$y <- fit$y; got$position <- fit$position; got$est <- est; got$dropped <- g$dropped
+  }
+  got
+}
+# The robust-only method (contract 95, options.irls): the estimates of the iteratively reweighted fit with Lorentzian weights and nothing that needs a standard error. The model is fitted once
+# more by least squares with the final weights (the same estimates) and everything inferential is taken out of that result.
+IRLS_NO_SE <- "a robust (IRLS) fit has no standard error"
+irls_only <- function(g, got, x, y, position) {
+  na <- function() num(NA, IRLS_NO_SE)
+  g$coefficients <- lapply(g$coefficients, function(c) { c$se <- na(); c$statistic <- na(); c$p <- na(); c$interval <- list(na(), na()); c })
+  if (!is.null(g$derived)) g$derived <- lapply(g$derived, function(d) { d$interval <- list(na(), na()); d$method <- "point estimate"; d })
+  if (!is.null(g$anova)) g$anova <- list()
+  g$diagnostics <- NULL; g$rSquared <- NULL; g$adjustedRSquared <- NULL; g$sumSq <- NULL; g$sigma <- NULL; g$variancePower <- NULL
+  for (k in c("confLower", "confUpper", "predLower", "predUpper")) g$curve[[k]] <- lapply(g$curve[[k]], function(v) na())
+  g$warnings <- as.list(if (got$converged) character() else "the robust fit had not settled after 200 steps")
+  fitted <- got$f
+  g$irls <- list(rsdr = num(got$rsdr), converged = got$converged, points = lapply(seq_along(y), function(i)
+    list(position = as.integer(position[i]), x = num(x[i]), y = num(y[i]), fitted = num(fitted[i]), residual = num(y[i] - fitted[i]), weight = num(got$weight[i]))))
+  est <- data.frame(parameter = vapply(g$coefficients, function(c) c$name, character(1)), estimate = vapply(g$coefficients, function(c) as.numeric(c$estimate), numeric(1)))
+  g$output <- paste(c(sprintf("Robust fit (iteratively reweighted least squares, Lorentzian weights): RSDR = %s. No standard errors, intervals or P values.", format(got$rsdr, digits = 7)),
+                      paste(utils::capture.output(print(est, row.names = FALSE, digits = 7)), collapse = "\n")), collapse = "\n")
+  g
+}
+irls_refused <- function(id, n, why) list(id = id, n = n, unavailable = why, coefficients = list(), anova = list(), derived = list(), fixed = list(), bounds = list(), warnings = list(), output = "")
+irls_line <- function(id, x, y, r) {
+  got <- line_model(x, y, r$origin, r$degree, function(K, fitter) lorentz_fit(y, K, fitter))
+  if (!is.null(got$unavailable)) return(irls_refused(id, length(x), got$unavailable))
+  g <- lm_series(id, x, y, r$level, r$origin, r$degree, 1, with_box_cox = FALSE, weighting = list(kind = "given", w = got$weight))
+  if (!is.null(g$unavailable)) g else irls_only(g, got, x, y, seq_along(x) - 1L)
+}
+irls_curve <- function(id, x, y, r) {
+  got <- curve_model(id, x, y, r, function(y, K, fitter) lorentz_fit(y, K, fitter))
+  if (!is.null(got$unavailable)) return(irls_refused(id, length(x), got$unavailable))
+  g <- nl_series(id, got$x, got$y, r$level, r$model, r$xscale, r$ecx, got$est, r$constraints, FALSE, list(kind = "given", w = got$weight))
+  if (!is.null(g$unavailable)) return(g)
+  g$dropped <- got$dropped
+  irls_only(g, got, got$x, got$y, got$position)
+}
+# The series of a request without their outliers: `pairs` to fit, and for each series what was found and the positions kept (in the values sent).
+rout_pairs <- function(r, find) {
+  if (is.null(r$rout)) return(NULL)
+  lapply(stats::setNames(r$ids, r$ids), function(id) {
+    p <- r$pairs[[id]]
+    got <- find(id, p$x, p$y)
+    out <- got$out %||% integer()
+    keep <- setdiff(seq_along(p$x), out)
+    list(keep = keep, pair = utils::modifyList(p, list(x = p$x[keep], y = p$y[keep])),
+         rout = if (!is.null(got$unavailable)) list(q = r$rout, unavailable = got$unavailable)
+                else list(q = r$rout, rsdr = num(got$rsdr), converged = got$converged, removed = lapply(out, function(i) list(position = i - 1L, x = num(p$x[i]), y = num(p$y[i])))),
+         x = p$x[out], y = p$y[out])
+  })
+}
+# The result of a series fitted without its outliers: `rout`, the positions of the checks back to those of the values sent, and what was removed at the top of the output.
+with_rout <- function(g, found) {
+  at <- function(v) as.integer(found$keep[as.integer(unlist(v)) + 1L] - 1L)
+  d <- g$diagnostics
+  if (!is.null(d$points$position)) d$points$position <- as.list(at(d$points$position))
+  if (!is.null(d$plot$position)) d$plot$position <- as.list(at(d$plot$position))
+  if (!is.null(d$outlier$position)) d$outlier$position <- at(d$outlier$position)
+  if (!is.null(d)) g$diagnostics <- d
+  g$rout <- found$rout
+  head <- if (!is.null(found$rout$unavailable)) sprintf("ROUT, Q = %s%%: not done, %s. Every point is fitted.", format(found$rout$q), found$rout$unavailable)
+          else sprintf("ROUT, Q = %s%%: %s removed%s. The least-squares fit below is of the points kept; the positions in it count those points.", format(found$rout$q),
+                       if (length(found$x) == 1L) "1 outlier" else sprintf("%d outliers", length(found$x)),
+                       if (length(found$x)) paste0(" (", paste(sprintf("x = %s, y = %s", format(found$x, digits = 7, trim = TRUE), format(found$y, digits = 7, trim = TRUE)), collapse = "; "), ")") else "")
+  g$output <- paste(c(head, g$output), collapse = "\n\n")
+  g
 }
 run_outliers <- function(r, started) {
   results <- lapply(r$ids, function(id) {
@@ -2607,6 +2752,7 @@ power_interval <- function(p, level) {
 }
 weights_of <- function(kind, x, y, fitter = NULL) {
   if (is.null(kind)) return(NULL)
+  if (is.list(kind)) return(list(kind = "given", w = kind$w, scale = 1))
   if (kind == "power") {
     p <- power_weights(y, fitter)
     if (!is.null(p$error)) return(list(error = p$error, code = p$code))
@@ -2619,6 +2765,7 @@ weights_of <- function(kind, x, y, fitter = NULL) {
   list(kind = kind, w = raw / mean(raw), scale = mean(raw))
 }
 weights_at <- function(wt, x, fit) {
+  if (identical(wt$kind, "given")) return(rep(1, length(x)))
   if (identical(wt$kind, "power")) {
     raw <- abs(fit)^(-2 * wt$theta)
     raw[!(is.finite(fit) & fit != 0)] <- NA_real_
@@ -2641,7 +2788,7 @@ power_line <- function(wt, level) {
   sprintf("Estimated weights: variance proportional to |fitted|^(2 theta), theta = %s (%s%% profile interval %s to %s); likelihood-ratio test of theta = 0: chi-squared = %s on 1 df, p = %s; %d rounds%s.",
           shown(wt$theta), format(100 * level), shown(iv[1]), shown(iv[2]), shown(wt$lr), shown(wt$lrP), wt$rounds, if (wt$converged) "" else ", not converged")
 }
-weighted_line <- function(wt) if (is.null(wt)) NULL else if (identical(wt$kind, "power")) "Weighted least squares, weights |fitted|^(-2 theta) with theta estimated from the data (scaled to a mean of 1): the sums of squares, sigma and the checks are weighted." else sprintf("Weighted least squares, weights %s (every point weighted by its observed value, scaled to a mean of 1): the sums of squares, sigma and the checks are weighted.", weight_text(wt$kind))
+weighted_line <- function(wt) if (is.null(wt) || identical(wt$kind, "given")) NULL else if (identical(wt$kind, "power")) "Weighted least squares, weights |fitted|^(-2 theta) with theta estimated from the data (scaled to a mean of 1): the sums of squares, sigma and the checks are weighted." else sprintf("Weighted least squares, weights %s (every point weighted by its observed value, scaled to a mean of 1): the sums of squares, sigma and the checks are weighted.", weight_text(wt$kind))
 # nls and lm with the weights of the data frame (the column w), when it has one.
 nls_w <- function(formula, data, ...) if (is.null(data$w)) stats::nls(formula, data = data, ...) else stats::nls(formula, data = data, weights = w, ...)
 lm_w <- function(formula, data) if (is.null(data$w)) stats::lm(formula, data = data) else stats::lm(formula, data = data, weights = w)
@@ -3674,6 +3821,13 @@ lm_compare_lines <- function(ids, pairs, results, level) {
 }
 
 run_lm <- function(r, started) {
+  found <- rout_pairs(r, function(id, x, y) rout_line(x, y, r$origin, r$degree, r$rout / 100))
+  for (id in names(found)) r$pairs[[id]] <- found[[id]]$pair
+  if (isTRUE(r$irls)) {
+    results <- lapply(r$ids, function(id) irls_line(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r))
+    return(reply(status_of(vapply(results, function(g) is.null(g$unavailable), logical(1))), "lm",
+                 c(list(level = r$level, irls = TRUE), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree)), results, started))
+  }
   results <- lapply(r$ids, function(id) {
     p <- r$pairs[[id]]
     g <- lm_series(id, p$x, p$y, r$level, r$origin, r$degree, r$power, weighting = r$weighting)
@@ -3699,12 +3853,13 @@ run_lm <- function(r, started) {
       g$quantile <- if (is.null(why)) lm_quantile(p$x, p$y, r$origin, r$level, r$quantiles) else list(unavailable = why)
     }
     if (!is.null(r$compare) && is.null(g$unavailable)) g <- with_comparison(g, lm_compared(g, p$x, p$y, r))
+    if (!is.null(found)) g <- with_rout(g, found[[id]])
     g
   })
   done <- vapply(results, function(g) is.null(g$unavailable), logical(1))
   lc <- if (isTRUE(r$compare_lines)) { why <- if (r$origin) "a line through the origin" else if (r$degree > 1L) "a polynomial" else if (r$power != 1) "a power of Y" else if (!is.null(r$weighting)) "weights" else NULL; if (is.null(why)) lm_compare_lines(r$ids, r$pairs, results, r$level) else list(unavailable = sprintf("comparing lines is offered for a straight line with an intercept, Y as it is and no weights, not for %s", why)) } else NULL
   out <- reply(status_of(done), "lm",
-        c(list(level = r$level), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree), if (r$power != 1) list(power = r$power), if (!is.null(r$weighting)) list(weighting = r$weighting),
+        c(list(level = r$level), if (r$origin) list(origin = TRUE), if (r$degree > 1L) list(degree = r$degree), if (r$power != 1) list(power = r$power), if (!is.null(r$weighting)) list(weighting = r$weighting), if (!is.null(r$rout)) list(rout = r$rout),
           if (!is.null(r$compare)) list(compareWith = list(origin = r$compare$origin, degree = r$compare$degree)), if (!is.null(r$unknowns)) list(unknowns = as.list(r$unknowns)), if (!is.null(r$robust)) list(robust = r$robust), if (!is.null(r$quantiles)) list(quantiles = as.list(r$quantiles)), if (isTRUE(r$smooth)) c(list(smooth = TRUE), if (r$smooth_method != "gam") list(smoothMethod = r$smooth_method), if (r$smooth_k != SMOOTH_K) list(smoothK = r$smooth_k), if (r$smooth_method == "loess") list(smoothSpan = r$smooth_span)), if (isTRUE(r$segmented)) c(list(segmented = TRUE), if (!is.null(r$segmented_at)) list(segmentedAt = r$segmented_at), if (isTRUE(r$segmented_jump)) list(segmentedJump = TRUE)), if (isTRUE(r$compare_lines)) list(compareLines = TRUE)),
         results, started)
   if (!is.null(lc)) out$lineComparison <- lc
@@ -4187,6 +4342,13 @@ nl_potency <- function(results, reference, model, xscale, level) {
 }
 
 run_nonlinear <- function(r, started) {
+  if (isTRUE(r$irls)) {
+    results <- lapply(r$ids, function(id) { g <- irls_curve(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r); g$.fit <- NULL; g })
+    return(reply(status_of(vapply(results, function(g) is.null(g$unavailable), logical(1))), "nonlinear",
+                 c(list(level = r$level, model = r$model, xScale = r$xscale, ecx = if (is.null(r$ecx)) NULL else r$ecx, irls = TRUE), if (length(r$constraints) > 0L) list(constraints = r$constraints)), results, started))
+  }
+  found <- rout_pairs(r, function(id, x, y) rout_curve(id, x, y, r))
+  for (id in names(found)) r$pairs[[id]] <- found[[id]]$pair
   results <- lapply(r$ids, function(id) {
     g <- nl_series(id, r$pairs[[id]]$x, r$pairs[[id]]$y, r$level, r$model, r$xscale, r$ecx, NULL, r$constraints, r$profile, r$weighting)
     if (!is.null(r$compare) && is.null(g$unavailable)) g <- with_comparison(g, nl_compared(g, r$pairs[[id]]$x, r$pairs[[id]]$y, r))
@@ -4211,6 +4373,7 @@ run_nonlinear <- function(r, started) {
       g$area <- a
       g$output <- paste(g$output, area_text(a, r$level), sep = "\n\n")
     }
+    if (!is.null(found)) g <- with_rout(g, found[[id]])
     g
   })
   done <- Filter(function(g) is.null(g$unavailable), results)
@@ -4218,7 +4381,7 @@ run_nonlinear <- function(r, started) {
   potency <- if (!is.null(r$potency)) nl_potency(results, r$potency$reference, r$model, r$xscale, r$level) else NULL
   results <- lapply(results, function(g) { g$.fit <- NULL; g })
   out <- reply(if (length(done) == length(results)) "ok" else if (length(done) > 0L) "partial" else "failed", "nonlinear",
-        c(list(level = r$level, model = r$model, xScale = r$xscale, ecx = if (is.null(r$ecx)) NULL else r$ecx), if (!is.null(r$compare)) list(compareWith = list(model = r$compare$model)), if (length(r$constraints) > 0L) list(constraints = r$constraints), if (isTRUE(r$profile)) list(profile = TRUE), if (!is.null(r$weighting)) list(weighting = r$weighting), if (!is.null(r$unknowns)) list(unknowns = as.list(r$unknowns)), if (!is.null(r$potency)) list(potency = list(reference = r$potency$reference)), if (!is.null(r$area)) list(area = list(from = r$area$from, to = r$area$to)), if (!is.null(r$quantities)) list(quantities = lapply(r$quantities, function(q) list(name = q$name, formula = q$formula))), if (!is.null(r$bootstrap)) list(bootstrap = r$bootstrap), if (!is.null(r$predict)) list(predict = as.list(r$predict))),
+        c(list(level = r$level, model = r$model, xScale = r$xscale, ecx = if (is.null(r$ecx)) NULL else r$ecx), if (!is.null(r$compare)) list(compareWith = list(model = r$compare$model)), if (length(r$constraints) > 0L) list(constraints = r$constraints), if (isTRUE(r$profile)) list(profile = TRUE), if (!is.null(r$weighting)) list(weighting = r$weighting), if (!is.null(r$rout)) list(rout = r$rout), if (!is.null(r$unknowns)) list(unknowns = as.list(r$unknowns)), if (!is.null(r$potency)) list(potency = list(reference = r$potency$reference)), if (!is.null(r$area)) list(area = list(from = r$area$from, to = r$area$to)), if (!is.null(r$quantities)) list(quantities = lapply(r$quantities, function(q) list(name = q$name, formula = q$formula))), if (!is.null(r$bootstrap)) list(bootstrap = r$bootstrap), if (!is.null(r$predict)) list(predict = as.list(r$predict))),
         results, started)
   if (!is.null(potency)) out$potency <- potency
   if (!is.null(comparison)) out$comparison <- comparison
@@ -5849,6 +6012,15 @@ read_variables <- function(variables) {
 }
 
 # Reads and checks a request (parsed with simplifyVector = FALSE). The problems found, or the request as R values.
+# options.irls: the robust fit alone. Nothing that needs a standard error goes with it.
+irls_problem <- function(o) {
+  if (is.null(o$irls)) return(NULL)
+  if (!identical(o$irls, TRUE)) return(request_problem("options.irls", "irls must be true"))
+  extra <- intersect(names(o), c("rout", "weighting", "power", "compareWith", "unknowns", "robust", "quantiles", "smooth", "segmented", "compareLines", "profile", "potency", "area", "quantities", "bootstrap", "predict"))
+  if (length(extra) > 0L) return(request_problem("options.irls", paste("a robust (IRLS) fit does not take:", paste(extra, collapse = ", "))))
+  NULL
+}
+is_rout_q <- function(q) is.numeric(q) && length(q) == 1L && is.finite(q) && q > 0 && q <= 10
 read_request <- function(b) {
   problem <- request_problem
   if (!is.list(b) || is.null(names(b))) return(problem("bad_request", "the body must be a JSON object"))
@@ -6195,7 +6367,15 @@ read_request <- function(b) {
       if (!is.character(o$robust) || length(o$robust) != 1L || !(o$robust %in% ROBUST_PSI)) return(problem("options.robust", "robust must be huber or bisquare"))
       robust <- o$robust
     }
-    return(list(procedure = "lm", level = as.numeric(level), origin = origin, degree = as.integer(degree), power = as.numeric(power), weighting = weighting, compare = compare, unknowns = unknowns$values, robust = robust, quantiles = quantiles, smooth = smooth, smooth_method = smooth_method, smooth_k = as.integer(smooth_k), smooth_span = as.numeric(smooth_span), segmented = segmented, segmented_at = if (is.null(segmented_at)) NULL else as.numeric(segmented_at), segmented_jump = segmented_jump, compare_lines = compare_lines, ids = got$ids, pairs = got$pairs))
+    rout <- o$rout
+    if (!is.null(rout)) {
+      if (!is_rout_q(rout)) return(problem("options.rout", "rout must be a percent above 0 and at most 10"))
+      if (!is.null(weighting) || power != 1) return(problem("options.rout", "ROUT is not offered with weights or a power of Y"))
+      rout <- as.numeric(rout)
+    }
+    bad <- irls_problem(o)
+    if (!is.null(bad)) return(bad)
+    return(list(procedure = "lm", irls = isTRUE(o$irls), rout = rout, level = as.numeric(level), origin = origin, degree = as.integer(degree), power = as.numeric(power), weighting = weighting, compare = compare, unknowns = unknowns$values, robust = robust, quantiles = quantiles, smooth = smooth, smooth_method = smooth_method, smooth_k = as.integer(smooth_k), smooth_span = as.numeric(smooth_span), segmented = segmented, segmented_at = if (is.null(segmented_at)) NULL else as.numeric(segmented_at), segmented_jump = segmented_jump, compare_lines = compare_lines, ids = got$ids, pairs = got$pairs))
   }
   if (identical(b$procedure, "growth")) {
     random <- o$random %||% "slope"
@@ -6317,7 +6497,15 @@ read_request <- function(b) {
       if (length(got$ids) < 2L) return(problem("options.potency", "relative potency needs a reference and at least one other series"))
       potency <- list(reference = ref)
     }
-    return(list(procedure = "nonlinear", level = as.numeric(level), model = model, xscale = xscale, ecx = if (is.null(ecx)) NULL else as.numeric(ecx), compare = compare, constraints = constraints, profile = profile, weighting = weighting, unknowns = unknowns$values, potency = potency, area = area, quantities = quantities$values, bootstrap = bootstrap, predict = predict, ids = got$ids, pairs = got$pairs))
+    rout <- o$rout
+    if (!is.null(rout)) {
+      if (!is_rout_q(rout)) return(problem("options.rout", "rout must be a percent above 0 and at most 10"))
+      if (!is.null(weighting)) return(problem("options.rout", "ROUT is not offered with weights"))
+      rout <- as.numeric(rout)
+    }
+    bad <- irls_problem(o)
+    if (!is.null(bad)) return(bad)
+    return(list(procedure = "nonlinear", irls = isTRUE(o$irls), rout = rout, level = as.numeric(level), model = model, xscale = xscale, ecx = if (is.null(ecx)) NULL else as.numeric(ecx), compare = compare, constraints = constraints, profile = profile, weighting = weighting, unknowns = unknowns$values, potency = potency, area = area, quantities = quantities$values, bootstrap = bootstrap, predict = predict, ids = got$ids, pairs = got$pairs))
   }
   if (b$procedure %in% c("logistic", "auc")) {
     xat <- NULL

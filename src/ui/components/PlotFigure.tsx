@@ -12,8 +12,8 @@ export function PlotFigure({ plot, name }: { plot: PlotPicture; name: string }) 
   const { setStatus } = useCommands();
   const { settings } = usePreferences();
   // On the screen the drawing keeps its own size (width and height stay, so it always has one) but is scaled down, in proportion, to the width
-  // of the panel and to three quarters of the height of the window; the saved file keeps its own size.
-  const fitWidth = `min(100%, ${plot.width}px, calc(75vh * ${plot.width / plot.height}))`;
+  // of the panel and to three quarters of the height of the window (100%), times the zoom of the status bar (--z); the saved file keeps its own size.
+  const fitWidth = `calc(min(100%, ${plot.width}px, 75vh * ${plot.width / plot.height}) * var(--z, 1))`;
   const screenSvg = plot.svg.replace('<svg ', `<svg style="display:block;width:${fitWidth};height:auto;background:#ffffff;border:1px solid var(--border);box-sizing:border-box" `);
   const saveSvg = () => {
     downloadBlob(new Blob([plot.svg], { type: 'image/svg+xml;charset=utf-8' }), exportFileName(name, 'svg', settings.timestampExports));

@@ -4,6 +4,7 @@ import { buildAnyModelCached, chartTexts, fitsPendingOf } from '../../chart/anyM
 import { buildExportReport, type ExportReport } from '../../chart/export/exportReport';
 import { layoutPngSize, layoutTextGroups, layoutToPdf, layoutToPngBlob, layoutToSvgString, type LayoutDrawing } from '../../chart/export/layoutExport';
 import { FONT_FAMILY } from '../../model/defaults';
+import { resolveComparisons } from '../../model/graph/comparisons';
 import { chartsWithoutFit, resolveFit } from '../../model/options/fitOptions';
 import type { Chart, DataTable, Layout } from '../../model/types';
 import { ptToPx } from '../../model/units';
@@ -88,7 +89,7 @@ function ExportPage({ name, what, report, files, waiting, notes }: { name: strin
 export function ExportPanel({ chart, table }: { chart: Chart; table: DataTable }) {
   const { project } = useProject();
   const { settings } = usePreferences();
-  const curve = useMemo(() => resolveFit(chart.fit, project, table.id), [chart.fit, project.analyses, project.dataTables, table.id]);
+  const curve = useMemo(() => ({ ...resolveFit(chart.fit, project, table.id), comparisons: resolveComparisons(chart, project) }), [chart.comparisons, chart.fit, project.analyses, project.dataTables, table.id]);
   const any = useMemo(() => buildAnyModelCached(chart, table, curve), [chart, table, curve]);
   // The line of the regression the graph draws: asked of R if its result is missing or out of date, so the export holds it.
   const fitRun = useFitRun(chart.fit.analysisId, chart.dataTableId);

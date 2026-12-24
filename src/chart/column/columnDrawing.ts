@@ -1,3 +1,4 @@
+import { bracketElements } from '../shared/parts/brackets';
 import { type LayerKind, type LayerSpec, legendKeyStyle } from '../../model/graph/layers';
 import type { Chart } from '../../model/types';
 import { n2 } from '../../model/units';
@@ -257,6 +258,7 @@ export function columnDrawing(chart: Chart, model: ColumnModel, preview = false)
       { nodes: preview ? compileColumnMarks(chart, model, true) : scene.marks ?? compileColumnMarks(chart, model) },
       { nodes: compileColumnLabels(chart, model) },
       { nodes: scene.front },
+      { nodes: model.brackets ? bracketElements(chart, model.brackets, new Map(model.groups.map((g) => [g.groupId, g.centerX])), model.orient) : [] },
       { nodes: compileColumnPointLabels(chart, model) },
       { annotations: visibleAnnotations(chart.annotations, chart.hiddenLayerIds), drawings: chart.drawings, place: annotationPlacer({ family: 'column', model }, model.widthPt, model.heightPt).place },
     ],

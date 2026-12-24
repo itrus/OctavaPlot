@@ -1,3 +1,4 @@
+import { sanitizeComparisons } from '../model/graph/comparisons';
 import { normalRandom } from '../model/inference/nlmixed/nlmixed';
 import { checkSettings } from '../model/options/settingSchema';
 import { CHART_SCHEMA, STYLE_SCHEMA } from '../model/project/chartSchema';
@@ -27,6 +28,7 @@ import { isWeighting } from '../model/inference/models/weighting';
 import { normalSegmentedAt, normalSmoothK, normalSmoothSpan } from '../model/inference/regressionSettings';
 import { normalUnknowns } from '../model/inference/unknowns/unknowns';
 import { normalRobust } from '../model/inference/robust/robust';
+import { normalRout } from '../model/inference/rout/rout';
 import { normalQuantiles } from '../model/inference/quantile/quantile';
 import { normalPotency } from '../model/inference/potency/potency';
 import { normalArea } from '../model/inference/area/area';
@@ -39,7 +41,7 @@ import { DEFAULT_CORRELATION_TEST } from '../model/inference/correlation';
 import { DEFAULT_CONTINGENCY_TEST } from '../model/inference/contingency/contingency';
 import { hasResultTexts } from '../model/project/layoutResults';
 import { DEFAULT_MATCHED_TEST } from '../model/inference/matched';
-import { DEFAULT_NONLINEAR_TEST, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
+import { DEFAULT_NONLINEAR_TEST, irlsNonlinear, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
 import { DEFAULT_AUC_TEST } from '../model/inference/auc/auc';
 import { DEFAULT_ROC_TEST, validPartialRange } from '../model/inference/roc/roc';
 import { keptCalibrationGroups } from '../model/inference/multiple/multiple';
@@ -267,6 +269,11 @@ function parseNonlinearTest(raw: unknown, path: string, notes: string[]): Nonlin
   // Fixed weights (since 21 December 2026): one of the four, or none.
   const wg = isObj(raw) ? raw.weighting : undefined;
   if (wg !== undefined && !isWeighting(wg)) notes.push(`${path}.weighting could not be read (1/y, 1/y2, 1/x, 1/x2 or power); the fit is not weighted.`);
+  // Outliers removed by ROUT before the fit (since 24 December 2026): Q in percent, not with weights.
+  const ro = isObj(raw) ? raw.rout : undefined;
+  const rout = normalRout(ro);
+  if (ro !== undefined && rout === undefined) notes.push(`${path}.rout could not be read (a percent above 0 and at most 10); no outliers are removed.`);
+  if (rout !== undefined && isWeighting(wg)) notes.push(`${path}.rout was left out: ROUT is not offered with weights.`);
   // Unknowns of a standard curve (since 22 December 2026): finite numbers, not with weights.
   const uk = isObj(raw) ? raw.unknowns : undefined;
   const unknowns = normalUnknowns(uk);
@@ -296,11 +303,14 @@ function parseNonlinearTest(raw: unknown, path: string, notes: string[]): Nonlin
     const given = isObj(mx) && Array.isArray(mx.random) ? mx.random.filter((k): k is string => typeof k === 'string') : [];
     const random = normalRandom(given, model, xScale);
     if (!isObj(mx) || !Array.isArray(mx.random) || given.some((k) => !random.includes(k))) notes.push(`${path}.mixed.random could not be read in full (parameters of the curve); the parameters kept are ${random.join(', ')}.`);
-    const dropped = ['compareWith', 'constraints', 'profile', 'weighting', 'unknowns', 'potency', 'area', 'quantities', 'bootstrap', 'predict', 'ecx'].filter((k) => isObj(raw) && raw[k] !== undefined);
+    const dropped = ['irls', 'rout', 'compareWith', 'constraints', 'profile', 'weighting', 'unknowns', 'potency', 'area', 'quantities', 'bootstrap', 'predict', 'ecx'].filter((k) => isObj(raw) && raw[k] !== undefined);
     if (dropped.length > 0) notes.push(`${path} has a mixed-effects model, which has no ${dropped.join(', ')}; they were left out.`);
     return { model, xScale, mixed: { random } };
   }
-  return { model, xScale, ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined && wg !== 'power' ? { bootstrap } : {}), ...(potency ? { potency } : {}), ...(okEcx ? { ecx } : {}), ...(okCompare ? { compareWith: cw as NonlinearTest['model'] } : {}), ...(constraints ? { constraints } : {}), ...(pf === true ? { profile: true } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(unknowns && !isWeighting(wg) ? { unknowns } : {}) };
+  const irls = isObj(raw) ? raw.irls : undefined;
+  if (irls !== undefined && irls !== true) notes.push(`${path}.irls could not be read (true); the fit is by least squares.`);
+  if (irls === true) return irlsNonlinear({ model, xScale, ...(okEcx ? { ecx } : {}), ...(constraints ? { constraints } : {}) });
+  return { model, xScale, ...(rout !== undefined && !isWeighting(wg) ? { rout } : {}), ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined && wg !== 'power' ? { bootstrap } : {}), ...(potency ? { potency } : {}), ...(okEcx ? { ecx } : {}), ...(okCompare ? { compareWith: cw as NonlinearTest['model'] } : {}), ...(constraints ? { constraints } : {}), ...(pf === true ? { profile: true } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(unknowns && !isWeighting(wg) ? { unknowns } : {}) };
 }
 
 /** The settings of a logistic regression; an extra probability outside 0 to 100 is left out, with a note. */
@@ -446,6 +456,9 @@ function parseRegressionTest(raw: unknown, path: string, notes: string[]): { reg
   const rb = raw.robust;
   const robust = normalRobust(rb);
   if (rb !== undefined && !robust) notes.push(`${path}.robust could not be read (huber or bisquare); no robust fit is made.`);
+  const rout = normalRout(raw.rout);
+  if (raw.rout !== undefined && rout === undefined) notes.push(`${path}.rout could not be read (a percent above 0 and at most 10); no outliers are removed.`);
+  if (raw.irls !== undefined && raw.irls !== true) notes.push(`${path}.irls could not be read (true); the fit is by least squares.`);
   const sm = raw.smooth;
   if (sm !== undefined && sm !== true) notes.push(`${path}.smooth could not be read (true); no smooth trend is made.`);
   const smoothMethod = raw.smoothMethod === 'loess' ? ('loess' as const) : undefined;
@@ -472,11 +485,12 @@ function parseRegressionTest(raw: unknown, path: string, notes: string[]): { reg
     if (dropped.length > 0) notes.push(`${path} has growth curves, which have no ${dropped.join(', ')}; they were left out.`);
     return { regression: { origin: false, growth } };
   }
-  const test = normalRegressionTest({ origin, ...(raw.compareLines === true ? { compareLines: true as const } : {}), ...(sm === true ? { smooth: true as const, ...(smoothMethod ? { smoothMethod } : {}), ...(smoothK !== undefined ? { smoothK } : {}), ...(smoothSpan !== undefined ? { smoothSpan } : {}) } : {}), ...(sg === true ? { segmented: true as const, ...(segmentedAt !== undefined ? { segmentedAt } : {}), ...(raw.segmentedJump === true ? { segmentedJump: true as const } : {}) } : {}), ...(quantiles ? { quantiles } : {}), ...(robust ? { robust } : {}), ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(compareWith ? { compareWith } : {}), ...(unknowns ? { unknowns } : {}) });
+  const test = normalRegressionTest({ origin, ...(raw.irls === true ? { irls: true as const } : {}), ...(rout !== undefined ? { rout } : {}), ...(raw.compareLines === true ? { compareLines: true as const } : {}), ...(sm === true ? { smooth: true as const, ...(smoothMethod ? { smoothMethod } : {}), ...(smoothK !== undefined ? { smoothK } : {}), ...(smoothSpan !== undefined ? { smoothSpan } : {}) } : {}), ...(sg === true ? { segmented: true as const, ...(segmentedAt !== undefined ? { segmentedAt } : {}), ...(raw.segmentedJump === true ? { segmentedJump: true as const } : {}) } : {}), ...(quantiles ? { quantiles } : {}), ...(robust ? { robust } : {}), ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(compareWith ? { compareWith } : {}), ...(unknowns ? { unknowns } : {}) });
   if (sm === true && !test.smooth) notes.push(`${path}.smooth was left out: a smooth trend is not made from a weighted fit.`);
   if (sg === true && !test.segmented) notes.push(`${path}.segmented was left out: a segmented regression is not made from a weighted fit.`);
   if (raw.compareLines === true && !test.compareLines) notes.push(`${path}.compareLines was left out: lines are compared for a straight line with an intercept, fitted to Y as it is, without weights.`);
   if (quantiles && !test.quantiles) notes.push(`${path}.quantiles was left out: a quantile regression is for a straight line fitted to Y as it is, without weights.`);
+  if (rout !== undefined && test.rout === undefined) notes.push(`${path}.rout was left out: ROUT is not offered with weights or a power of Y.`);
   if (robust && !test.robust) notes.push(`${path}.robust was left out: a robust fit is for a straight line fitted to Y as it is, without weights.`);
   if (unknowns && !test.unknowns) notes.push(`${path}.unknowns was left out: unknowns are read off a straight line fitted to Y as it is, without weights.`);
   if (isWeighting(wg) && !test.weighting) notes.push(`${path}.weighting was left out: fixed weights are not used with a power of Y.`);
@@ -951,6 +965,7 @@ function parseChart(raw: unknown, path: string, tables: DataTable[], notes: stri
     displayNames: cleanDisplayNames(c.displayNames, `${path}.displayNames`, notes),
     annotations: cleanAnnotations(c.annotations, `${path}.annotations`, notes),
     ...((drawings) => (drawings.length > 0 ? { drawings } : {}))(cleanDrawings(c.drawings, `${path}.drawings`, notes)),
+    comparisons: sanitizeComparisons(c.comparisons),
     referenceLines: cleanReferenceLines(c.referenceLines, `${path}.referenceLines`, notes),
     regions: cleanRegions(c.regions, `${path}.regions`, notes),
     ...(c.equalUnits === true ? { equalUnits: true } : { equalUnits: undefined }),

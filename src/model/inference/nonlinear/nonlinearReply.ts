@@ -3,6 +3,7 @@ import { isObj } from '../../../util/isObj';
 import { need, num, readInterval, readNum, readTestReply, ShapeError, str, strings, type RInterval, type RNum } from '../rReply';
 import { readCoefficient, readCurve, type Coefficient, type LmCurve } from '../regressionReply';
 import { readDiagnostics, type FitDiagnostics } from '../diagnostics/diagnosticsReply';
+import { readIrls, readRout, type IrlsFit, type RoutResult } from '../rout/routReply';
 import { readModelComparison, type ModelComparisonResult } from '../models/modelComparisonReply';
 import { readPredicted, type PredictedResult } from '../predict/predictReply';
 import { readArea, type AreaResult } from '../area/areaReply';
@@ -74,6 +75,10 @@ export interface NonlinearResult {
   profile?: ProfileResult;
   /** The checks of the fit (contract 38; absent before). */
   diagnostics?: FitDiagnostics;
+  /** What ROUT removed before the fit (contract 95), when asked for. */
+  rout?: RoutResult;
+  /** The robust fit alone (contract 95): the coefficients then have no standard errors, and there are no checks. */
+  irls?: IrlsFit;
   /** The comparison with the second curve of the analysis (contract 41; absent when none was asked for). */
   modelComparison?: ModelComparisonResult;
   /** The X of each measured Y read off the curve (contract 49), when unknowns were asked for. */
@@ -177,6 +182,10 @@ function readResult(g: unknown, i: number): NonlinearResult {
   if (g.profile !== undefined) out.profile = readProfile(g.profile, `${at}.profile`);
   const diagnostics = readDiagnostics(g.diagnostics, `${at}.diagnostics`);
   if (diagnostics) out.diagnostics = diagnostics;
+  const rout = readRout(g.rout, `${at}.rout`);
+  if (rout) out.rout = rout;
+  const irls = readIrls(g.irls, `${at}.irls`);
+  if (irls) out.irls = irls;
   const variance = readVariancePower(g.variancePower, `${at}.variancePower`);
   if (variance) out.variancePower = variance;
   const compared = readModelComparison(g.modelComparison, `${at}.modelComparison`);

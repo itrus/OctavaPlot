@@ -336,7 +336,13 @@ function Shell() {
         <span className="app-version">v{__APP_VERSION__}{__APP_BUILD__ ? ` (build #${__APP_BUILD__})` : ''}</span>
       </header>
       <MenuBar menus={menus}>
-        <span className="topbar-sep" />
+        <span
+          className={recoveryText.warning ? 'save-state statusbar-warning' : 'save-state muted'}
+          role={recoveryText.warning ? 'alert' : 'status'}
+          title={recoveryText.text}
+        >
+          {recoveryText.text}
+        </span>
         <label className="project-name-field" title="Project name: the suggested file name when saving">
           <span>Project</span>
           <input
@@ -347,13 +353,6 @@ function Shell() {
             onChange={(e) => run('Rename project', setProjectName(e.target.value), 'project:name')}
           />
         </label>
-        <span
-          className={recoveryText.warning ? 'save-state statusbar-warning' : 'save-state muted'}
-          role={recoveryText.warning ? 'alert' : 'status'}
-          title={recoveryText.text}
-        >
-          {recoveryText.text}
-        </span>
         <input
           ref={fileRef}
           type="file"

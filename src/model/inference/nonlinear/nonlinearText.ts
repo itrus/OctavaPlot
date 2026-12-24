@@ -1,6 +1,7 @@
 import type { Sheet } from '../../project/resultSheet';
 import type { Id } from '../../types';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
+import { routMethods } from '../rout/routText';
 import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from '../report';
 import type { RInterval } from '../rReply';
 import type { NonlinearInput } from './nonlinear';
@@ -169,6 +170,8 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
       : []),
     r`The tests assume that the points are independent, that the scatter around the curve is roughly normal and has the same spread all along it, and that the curve describes the relation; the intervals of a nonlinear fit are approximate.`,
   ];
+  const outliers = routMethods(reply.results);
+  if (outliers) methods.splice(1, 0, outliers);
   // The checks of each curve: a block after the results, and their methods, when R sent them (contract 38).
   const checks = reply.results.flatMap((g) => {
     if (g.unavailable !== undefined || !g.diagnostics) return [];

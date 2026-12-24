@@ -223,7 +223,19 @@ A new text is as large as the numbers of the axes, in the graph's text colour.
 
 **Assumption checks** (for a **column table**; calculated by R) check the columns before a test: the Shapiro-Wilk test and the outliers (Tukey's fences: beyond 1.5 times the interquartile range, extreme beyond 3 times) of each column, and the equality of the variances of the columns (Levene's test about the median or the mean, Bartlett's test, the Fligner-Killeen test); for two columns also the F test of the ratio of the variances and the Kolmogorov-Smirnov test of whether they have one distribution.
 
+**Add statistics** (above a graph of a **column table**) draws brackets with P values between the data sets. Choose where the P values come from (a test of groups already made, or a new one: t test, Mann-Whitney, ANOVA with Tukey or Games-Howell, Kruskal-Wallis with Dunn), **significant pairs only** or **all pairs**, and the label: the P value (the default), asterisks, or a threshold such as P < 0.01. The brackets follow the data: R is asked again when the values change. The same window removes them. On a **grouped** graph with bars side by side the brackets compare the series within each category (a two-way ANOVA with Holm's adjustment, or a test in each category); stacked bars and lines over categories have no brackets.
+
 **Outliers** (for a **column table**; calculated by R) searches each column on its own by **ROUT** (a robust centre of the column, then its farthest values tested with a false discovery rate Q, 1% to start; it can find several outliers at once) or **Grubbs' test** (whether the value farthest from the mean is an outlier, at the alpha you type, 0.05 to start; repeated without each outlier found unless you turn that off; it assumes that the other values are normal). The sheet names each outlier with its row and gives the mean and SD with and without the outliers, and the numbers of the method (the robust centre and RSDR; G, the critical G and the p-value). To leave an outlier out of the graphs and the other analyses, select its cell and choose **Exclude**; an excluded value is not searched again.
+
+In the Options of a **linear** or **nonlinear regression**, **Fitting method** chooses how each series is fitted:
+
+| Fitting method | What you get |
+| --- | --- |
+| **Robust (IRLS, Lorentzian)**, the method of a new analysis | Points far from the fit count less. Estimates, curve and the weight of each point; no standard errors, confidence intervals, P values, checks or bands. |
+| **Least squares (OLS)** | Every point counts, with all the statistics. Analyses saved before this option stay so. |
+| **Remove outliers (ROUT), then OLS** | A robust fit, then the outliers at the false discovery rate Q (1% to start) are left out and the others fitted by least squares. A **Removed outliers** tab lists them; the data table and a graph still show every point. |
+
+ROUT is not offered with weights or a power of Y; choose **Least squares** to use weights, comparisons and the other added analyses.
 
 **Adjusting the p-values.** Where a test is made of several columns, categories or pairs (the one-sample test, the tests of two groups of a grouped table, the correlation), Options asks how to adjust the p-values: none, Holm, Bonferroni, Hochberg, Hommel (these control the family-wise error rate) or Benjamini-Hochberg (the false discovery rate).
 

@@ -11,6 +11,7 @@ import { bootstrapNotes, bootstrapTables } from '../../model/inference/bootstrap
 import { potencyNotes, potencyTables } from '../../model/inference/potency/potencyText';
 import { unknownsNotes, unknownsTables } from '../../model/inference/unknowns/unknownsText';
 import { nonlinearRScript } from '../../model/inference/rScript';
+import { irlsContent, routNotes, routTables } from '../../model/inference/rout/routText';
 import { addChart, composeCommands, patchAnalysis, patchLook, setNonlinearTest } from '../../state/commands';
 import { newId } from '../../model/ids';
 import { useCommands, useNavigation } from '../../state/AppContext';
@@ -44,7 +45,7 @@ function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; o
   const request = useMemo(
     // The options are compared by value: nonlinearTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? nonlinearRequest(test, analysis.level, input) : null),
-    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, JSON.stringify(test?.unknowns), test?.potency?.reference, test?.area?.from, test?.area?.to, JSON.stringify(test?.quantities), test?.bootstrap, JSON.stringify(test?.predict), analysis?.level, input],
+    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, test?.rout, test?.irls, JSON.stringify(test?.unknowns), test?.potency?.reference, test?.area?.from, test?.area?.to, JSON.stringify(test?.quantities), test?.bootstrap, JSON.stringify(test?.predict), analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readNonlinearReply(r.shown)), [r.shown]);
@@ -53,6 +54,7 @@ function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; o
     if (!read?.ok || !table || !input) return null;
     const reply = read.reply;
     const rInput = request ? nonlinearRScript(request, labels, table.name, input.xLabel) : '';
+    if (request && 'irls' in request.options) return irlsContent(reply.results, labels, 'Nonlinear regression', rInput, reply.provenance, precision);
     const plots = nonlinearPlotFits(reply, labels, input.series, precision);
     return {
       sheet: nonlinearSheet(reply, labels, precision),
@@ -63,7 +65,7 @@ function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; o
         ? 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised) and by the standard error without the point (studentised), its leverage, and how much the curve changes without it (Cook\'s distance, DFFITS, the covariance ratio, DFBETAS), all on the tangent plane of the curve: approximations. "Influential by" names the measures past the rules of R\'s influence.measures.'
         : 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised, with the leverage of the tangent plane) and its leverage: how much the curve at the point depends on its own Y. "High leverage" marks a leverage above 3k/n (k parameters, n points).',
       residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
-      tables: [...predictTables(reply.results, labels, reply.options.level, reply.options.weighting !== undefined, precision), ...areaTables(reply.results, labels, reply.options.level, precision), ...quantitiesTables(reply.results, labels, reply.options.level, precision), ...bootstrapTables(reply.results, labels, reply.options.level, precision), ...potencyTables(reply.potency, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, false, precision)],
+      tables: [...routTables(reply.results, labels, precision), ...predictTables(reply.results, labels, reply.options.level, reply.options.weighting !== undefined, precision), ...areaTables(reply.results, labels, reply.options.level, precision), ...quantitiesTables(reply.results, labels, reply.options.level, precision), ...bootstrapTables(reply.results, labels, reply.options.level, precision), ...potencyTables(reply.potency, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, false, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not fit a curve to any series. The notes below say why.' : undefined,
@@ -71,6 +73,7 @@ function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; o
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
         ...reply.results.flatMap((g) => nonlinearNotes(g, labels, reply)),
         ...plots.notes,
+        ...routNotes(reply.results, labels, request !== null && 'rout' in request.options),
         ...unknownsNotes(reply.results, labels),
         ...potencyNotes(reply.potency, labels),
         ...areaNotes(reply.results, labels),
@@ -112,6 +115,7 @@ function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; o
         optionsOpen && (
           <NonlinearOptionsDialog
             test={test}
+            isNew={analysis.nonlinear === undefined}
             level={analysis.level}
             display={{ normality: false, lognormality: false, stars: convention, precision }}
             tableName={table.name}

@@ -72,6 +72,9 @@ export interface LayoutInput {
   extraBottomPt?: number;
   /** Height in pt to reserve under the category labels, for a second row of names. */
   categoryRowPt?: number;
+  /** Room kept above and to the right of the plot, pt, for the brackets of comparisons. */
+  extraTopPt?: number;
+  extraRightPt?: number;
   /** Font of the chart's text (for measuring) and the extra distance of the chart title from the top edge. */
   fontFamily?: string;
   titleOffsetPt?: number;
@@ -234,7 +237,7 @@ export function computeLayout(input: LayoutInput): Layout {
   const room = input.refLabelRoom ?? { left: 0, right: 0, top: 0, bottom: 0 };
   // Labels of reference lines above the plot stand between the title (and a top legend) and the plot.
   const refTop = top + room.top - 4;
-  top += room.top;
+  top += room.top + (input.extraTopPt ?? 0);
   let bottom = M;
   let legendBottomY = 0;
   if (showLegend && legend.position === 'bottom') {
@@ -254,7 +257,7 @@ export function computeLayout(input: LayoutInput): Layout {
     y2Block = numberStartPt(y2) + Y_TICK_LABEL_GAP + widest;
     if (y2TitleVisible) y2Block += AXIS_TITLE_GAP + y2.titleOffsetPt + y2.titleFontSizePt * 1.2;
   }
-  right += y2Block + room.right;
+  right += y2Block + room.right + (input.extraRightPt ?? 0);
 
   // ---- Left: Y axis title, tick labels, ticks.
   let left = M;

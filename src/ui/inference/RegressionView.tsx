@@ -9,6 +9,7 @@ import { lineComparisonNotes, lineComparisonTables } from '../../model/inference
 import { smoothNotes, smoothPlotFits, smoothTables } from '../../model/inference/smooth/smoothText';
 import { quantileNotes, quantilePlotFits, quantileTables } from '../../model/inference/quantile/quantileText';
 import { robustNotes, robustTables } from '../../model/inference/robust/robustText';
+import { irlsContent, routNotes, routTables } from '../../model/inference/rout/routText';
 import { unknownsNotes, unknownsTables } from '../../model/inference/unknowns/unknownsText';
 import { displayPatch, lognormalityOf, normalityOf, precisionOf, starsOf } from '../../model/inference/display';
 import { useCommands, useHistory, useNavigation, usePreferences, useProject } from '../../state/AppContext';
@@ -55,6 +56,10 @@ function ClassicRegressionView({ analysisId, onContent }: { analysisId: string; 
     if (!read?.ok || !input) return null;
     const reply = read.reply;
     const rInput = request && table ? regressionRScript(request, labels, table.name, input.xLabel) : '';
+    if (request && 'irls' in request.options) {
+      const what = request.options.degree !== undefined ? 'Polynomial regression' : 'Linear regression';
+      return irlsContent(reply.results, labels, what, rInput, reply.provenance, precision);
+    }
     const plots = regressionPlotFits(reply, labels, input.series, precision);
     return {
       sheet: regressionSheet(reply, labels, convention, precision),
@@ -64,7 +69,7 @@ function ClassicRegressionView({ analysisId, onContent }: { analysisId: string; 
       quantilePlots: quantilePlotFits(reply.results, labels),
       smoothPlots: smoothPlotFits(reply.results, labels, reply.options.level),
       segmentedPlots: segmentedPlotFits(reply.results, labels, reply.options.level),
-      tables: [...lineComparisonTables(reply.lineComparison, labels, reply.options.level, precision), ...segmentedTables(reply.results, labels, reply.options.level, precision), ...smoothTables(reply.results, labels, reply.options.level, precision), ...quantileTables(reply.results, labels, reply.options.level, precision), ...robustTables(reply.results, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, true, precision)],
+      tables: [...routTables(reply.results, labels, precision), ...lineComparisonTables(reply.lineComparison, labels, reply.options.level, precision), ...segmentedTables(reply.results, labels, reply.options.level, precision), ...smoothTables(reply.results, labels, reply.options.level, precision), ...quantileTables(reply.results, labels, reply.options.level, precision), ...robustTables(reply.results, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, true, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? `R could not fit ${fitsCurve(reply) ? 'a curve' : 'a line'} to any series. The notes below say why.` : undefined,
@@ -74,6 +79,7 @@ function ClassicRegressionView({ analysisId, onContent }: { analysisId: string; 
         ...plots.notes,
         ...unknownsNotes(reply.results, labels),
         ...robustNotes(reply.results, labels),
+        ...routNotes(reply.results, labels, request !== null && 'rout' in request.options),
         ...quantileNotes(reply.results, labels),
         ...lineComparisonNotes(reply.lineComparison),
         ...smoothNotes(reply.results, labels),
@@ -122,6 +128,7 @@ function ClassicRegressionView({ analysisId, onContent }: { analysisId: string; 
           <RegressionOptionsDialog
             level={analysis.level}
             test={regressionTestOf(analysis)}
+            isNew={pending}
             tableName={table.name}
             display={{ normality: normalityOf(analysis), lognormality: lognormalityOf(analysis), stars: convention, precision }}
             onApply={(level, test, display) => {

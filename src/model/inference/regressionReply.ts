@@ -10,6 +10,7 @@ import { readLineComparison } from './lines/lineCompare';
 import { readSmooth, type SmoothResult } from './smooth/smoothReply';
 import { readQuantile, type QuantileResult } from './quantile/quantileReply';
 import { readRobust, type RobustResult } from './robust/robustReply';
+import { readIrls, readRout, type IrlsFit, type RoutResult } from './rout/routReply';
 import { readUnknowns, type UnknownsResult } from './unknowns/unknownsReply';
 
 /** Reading the reply of R to a linear regression (protocol 1, procedure "lm", scripts/plumber2.R), on the readers of rReply.ts. */
@@ -61,6 +62,10 @@ export interface LmResult {
   variancePower?: VariancePower;
   /** The robust refit of the line (contract 53), when asked for. */
   robust?: RobustResult;
+  /** What ROUT removed before the fit (contract 95), when asked for. */
+  rout?: RoutResult;
+  /** The robust fit alone (contract 95): the coefficients then have no standard errors, and there are no checks. */
+  irls?: IrlsFit;
   /** The line at chosen quantiles (contract 54), when asked for. */
   quantile?: QuantileResult;
   /** The smooth trend with its band (contract 55), when asked for. */
@@ -117,6 +122,10 @@ function readResult(g: unknown, i: number): LmResult {
   if (variance) out.variancePower = variance;
   const robust = readRobust(g.robust, `${at}.robust`);
   if (robust) out.robust = robust;
+  const rout = readRout(g.rout, `${at}.rout`);
+  if (rout) out.rout = rout;
+  const irls = readIrls(g.irls, `${at}.irls`);
+  if (irls) out.irls = irls;
   const quantile = readQuantile(g.quantile, `${at}.quantile`);
   if (quantile) out.quantile = quantile;
   const smooth = readSmooth(g.smooth, `${at}.smooth`);

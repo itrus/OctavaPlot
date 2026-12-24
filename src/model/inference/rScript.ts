@@ -1,3 +1,4 @@
+import { IRLS_FUNCTION, irlsCurveLoop, irlsLineLoop } from './rout/irlsScript';
 import type { CorrelationMethod, FitWeighting, Id, NonlinearModel, PAdjust, ParameterConstraint, TestSides } from '../types';
 import { ESTIMATION_SEED_DEFAULT } from './estimation/estimationReply';
 import { REML_PROFILE_LINES } from './repeated/remlProfileScript';
@@ -878,12 +879,31 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
   const degree = 'degree' in request.options ? request.options.degree : undefined;
   const power = 'power' in request.options && request.options.power !== undefined && !origin ? request.options.power : 1;
   const weighting = 'weighting' in request.options && power === 1 ? request.options.weighting : undefined;
+  if ('irls' in request.options && request.options.irls) {
+    return [
+      `# OctavaPlot: robust fit (IRLS) of a ${degree !== undefined && degree > 1 ? `polynomial of degree ${degree}` : 'line'}${origin ? ' through the origin' : ''} to each series of ${rString(tableName)} on ${rString(xLabel)}, base R.`,
+      '# Estimates and weights only: no standard errors, intervals or P values. A row with the X or the Y value empty or excluded is left out; replicates are pooled.',
+      ...note,
+      '',
+      ...IRLS_FUNCTION,
+      '',
+      'series <- list(',
+      ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
+      ')',
+      '',
+      ...irlsLineLoop(origin, degree ?? 1),
+    ].join('\n');
+  }
   const compared = linearComparison({ origin, degree, compareWith: 'compareWith' in request.options ? request.options.compareWith : undefined }, weighting !== undefined);
+  const rout = 'rout' in request.options && !weighting && power === 1 ? request.options.rout : undefined;
   const smoothAsked = 'smooth' in request.options && request.options.smooth === true && !weighting;
   const smoothOptions: SmoothOptions = smoothAsked ? { ...('smoothMethod' in request.options ? { smoothMethod: request.options.smoothMethod } : {}), ...('smoothK' in request.options ? { smoothK: request.options.smoothK } : {}), ...('smoothSpan' in request.options ? { smoothSpan: request.options.smoothSpan } : {}) } : {};
   const segmentedAsked = 'segmented' in request.options && request.options.segmented === true && !weighting;
   const segmentedOptions: SegmentedOptions = segmentedAsked ? { ...('segmentedAt' in request.options ? { at: request.options.segmentedAt } : {}), ...('segmentedJump' in request.options ? { jump: request.options.segmentedJump === true } : {}) } : {};
-  if (degree !== undefined && degree > 1) return polynomialRScript(degree, series.map((s) => ({ name: names[s.id], x: s.x, y: s.y })), note, level, pct, tableName, xLabel, origin, power, compared, weighting, smoothAsked, segmentedAsked, smoothOptions, segmentedOptions);
+  if (degree !== undefined && degree > 1) {
+    const script = polynomialRScript(degree, series.map((s) => ({ name: names[s.id], x: s.x, y: s.y })), note, level, pct, tableName, xLabel, origin, power, compared, weighting, smoothAsked, segmentedAsked, smoothOptions, segmentedOptions);
+    return rout === undefined ? script : withRoutLine(script, rout, origin, degree);
+  }
   const fitted = power !== 1;
   const unknowns = 'unknowns' in request.options && !weighting && !fitted ? request.options.unknowns : undefined;
   const robust = 'robust' in request.options && !weighting && !fitted ? request.options.robust : undefined;
@@ -891,7 +911,7 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
   const smooth = smoothAsked;
   const segmented = segmentedAsked;
   const compareLines = 'compareLines' in request.options && request.options.compareLines === true && !origin && !fitted && !weighting && series.length >= 2;
-  return [
+  const script = [
     `# OctavaPlot: linear regression of each series of ${rString(tableName)} on ${rString(xLabel)}, base R (lm${origin ? ', through the origin' : ''}) and lmtest (the Durbin-Watson test of the checks).`,
     `# ${origin ? 'Y = Slope * X (the intercept is 0)' : fitted ? `${power === 0 ? 'log(Y)' : `Y^${rNumber(power)}`} = Intercept + Slope * X` : 'Y = Intercept + Slope * X'}, by least squares; ${pct}% confidence intervals and bands. A row with the X or the Y value empty or excluded is left out; replicates are pooled (each is a point of its own).`,
     ...(weighting ? [weightComment(weighting, 'line')] : []),
@@ -956,6 +976,45 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
       '',
     ] : []),
   ].join('\n');
+  return rout === undefined ? script : withRoutLine(script, rout, origin, 1);
+}
+
+/** ROUT in base R (contract 95): `fitter(w)` gives the fitted values of the weighted fit (NULL: unweighted), K parameters; the positions of the outliers. */
+function routLines(q: number): string[] {
+  return [
+    `# ROUT (Motulsky and Brown 2006), Q = ${rNumber(q)}%: a robust fit by iteratively reweighted least squares with Lorentzian weights, then the points farthest from it`,
+    '# tested with the false discovery rate Q; the outliers are left out and everything below is of the points kept.',
+    'rout <- function(y, K, fitter) {',
+    '  n <- length(y); if (n < K + 2) return(integer())',
+    '  floor_s <- 1e-8 * max(abs(y - median(y)))',
+    '  rsdr <- function(f) max(floor_s, quantile(abs(y - f), 0.6827, names = FALSE) * n / (n - K))',
+    '  f <- fitter(NULL)',
+    '  for (it in 1:200) { s <- rsdr(f); nf <- fitter(1 / (1 + ((y - f) / s)^2)); done <- max(abs(nf - f)) <= 1e-6 * s; f <- nf; if (done) break }',
+    '  r <- abs(y - f); o <- order(r); p <- 2 * pt(-r / rsdr(f), n - K); out <- integer()',
+    `  for (i in max(1, (7 * n) %/% 10):n) if (p[o[i]] < ${rNumber(q / 100)} * (n - (i - 1)) / n) { out <- o[i:n]; break }`,
+    '  if (n - length(out) < K + 1) integer() else sort(out)',
+    '}',
+  ];
+}
+
+/** The script of a line or polynomial with the outliers taken out of the series before the first fit. */
+function withRoutLine(script: string, q: number, origin: boolean, degree: number): string {
+  const columns = origin ? `seq_len(${degree})` : `0:${degree}`;
+  const lines = [
+    ...routLines(q),
+    'drop_outliers <- function(d) {',
+    `  z <- if (${origin ? 'TRUE' : 'FALSE'}) d$x / max(abs(d$x)) else (d$x - mean(d$x)) / sd(d$x)`,
+    `  if (!all(is.finite(z))) return(d)`,
+    `  X <- outer(z, ${columns}, "^")`,
+    '  out <- rout(d$y, ncol(X), function(w) as.numeric(if (is.null(w)) lm.fit(X, d$y)$fitted.values else lm.wfit(X, d$y, w)$fitted.values))',
+    '  cat("ROUT removed:", if (length(out)) paste0("(", d$x[out], ", ", d$y[out], ")") else "nothing", "\\n")',
+    '  if (length(out)) d[-out, ] else d',
+    '}',
+    'series <- lapply(series, drop_outliers)',
+    '',
+  ];
+  const at = script.indexOf('\nfor (name in names(series)) {');
+  return at < 0 ? script : `${script.slice(0, at)}\n${lines.join('\n')}${script.slice(at)}`;
 }
 
 /** The robust refit of a straight line (contract 53): MASS::rlm (recommended package), its coefficients with t intervals on n - p df, and the final weight of each point. */
@@ -1385,6 +1444,30 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
   const cp = constrainParts(parts, constraints);
   const { rhs, start } = cp;
   const hasFixed = cp.fixed.length > 0;
+  if ('irls' in request.options && request.options.irls) {
+    const all = hasFixed ? 'allp' : 'est';
+    const derived = [
+      ...(hasFixed ? [`  allp <- c(est, c(${cp.fixed.map(([k, v]) => `${k} = ${rNumber(v)}`).join(', ')}))   # with the fixed parameters`] : []),
+      ...(log && dose ? [`  cat("EC50:", 10^${all}[["logec50"]], "\\n")`] : []),
+      ...(ecx !== undefined && model === 'dr4' ? [`  cat("EC${ecx}:", ${log ? `10^(${all}[["logec50"]]` : `10^(log10(${all}[["ec50"]])`} + log10(${ecx} / ${100 - ecx}) / ${all}[["hill"]]), "\\n")`] : []),
+      ...(model === 'twoPhase' ? [`  cat("K fast:", ${all}[["kslow"]] + ${all}[["dk"]], " percent fast:", 100 * ${all}[["afast"]] / (${all}[["afast"]] + ${all}[["aslow"]]), "\\n")`] : []),
+      ...(model === 'twoSite' ? [`  cat("Kd2:", ${all}[["kd1"]] + ${all}[["dkd"]], " total Bmax:", ${all}[["bmax1"]] + ${all}[["bmax2"]], "\\n")`] : []),
+    ];
+    return [
+      `# OctavaPlot: robust fit (IRLS) of ${NONLINEAR_EQUATION[model]} to the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls.`,
+      '# Estimates and weights only: no standard errors, intervals or P values.',
+      ...(hasFixed ? [`# Fixed in the Options: ${cp.fixed.map(([k, v]) => `${k} = ${rNumber(v)}`).join(', ')}.`] : []),
+      ...note,
+      '',
+      ...IRLS_FUNCTION,
+      '',
+      'series <- list(',
+      ...series.map((g, i) => `  ${rString(names[g.id])} = data.frame(x = ${vec(g.x)}, y = ${vec(g.y)})${i < series.length - 1 ? ',' : ''}`),
+      ')',
+      '',
+      ...irlsCurveLoop(rhs, start, cp.extra, keep, derived),
+    ].join('\n');
+  }
   const profile = 'profile' in request.options && request.options.profile === true;
   const other = 'compareWith' in request.options ? request.options.compareWith?.model : undefined;
   const weighting = 'weighting' in request.options ? request.options.weighting : undefined;
@@ -1395,6 +1478,7 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
   const quantities = 'quantities' in request.options ? request.options.quantities : undefined;
   const bootstrap = 'bootstrap' in request.options && weighting !== 'power' ? request.options.bootstrap : undefined;
   const potency = 'potency' in request.options && dose && !weighting && !constraints ? request.options.potency : undefined;
+  const rout = 'rout' in request.options && !weighting ? request.options.rout : undefined;
   const ssr = (m: string) => (weighting ? `sum(${m}$m$resid()^2)` : `sum(resid(${m})^2)`);
   return [
     `# OctavaPlot: nonlinear regression (${NONLINEAR_EQUATION[model]}) of the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls, and lmtest (the Durbin-Watson test of the checks).`,
@@ -1425,6 +1509,26 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     `  ${weighting === 'power' ? 'm <- ' : ''}nls(y ~ ${rhs}, data = d${weighting ? ', weights = w' : ''}, start = ${start}${cp.extra}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))   # scaleOffset: the convergence test of near-exact data`,
     ...(weighting === 'power' ? ['  attr(m, "theta") <- attr(w, "theta"); m'] : []),
     '}',
+    ...(rout !== undefined ? [
+      '',
+      ...routLines(rout),
+      '# The robust fit starts from the least-squares fit to all the points; each step is nls with the Lorentzian weights.',
+      'drop_outliers <- function(d) {',
+      ...(keep ? [`  d <- subset(d, ${keep})`] : []),
+      '  d$w <- NULL; x <- d$x; y <- d$y',
+      `  m <- fit_one(d); est <- coef(m)`,
+      '  step <- function(w) {',
+      '    if (is.null(w)) return(as.numeric(fitted(m)))',
+      '    d$w <- w',
+      `    m <<- nls(y ~ ${rhs}, data = d, weights = w, start = as.list(coef(m))${cp.extra}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))`,
+      '    as.numeric(fitted(m))',
+      '  }',
+      '  out <- rout(y, length(est), step)',
+      '  cat("ROUT removed:", if (length(out)) paste0("(", d$x[out], ", ", d$y[out], ")") else "nothing", "\\n")',
+      '  if (length(out)) d[-out, c("x", "y")] else d[, c("x", "y")]',
+      '}',
+      'series <- lapply(series, drop_outliers)',
+    ] : []),
     'fits <- lapply(series, fit_one)',
     '',
     ...NLS_CHECKS_FUNCTION,
@@ -2678,7 +2782,7 @@ export function outliersRScript(request: OutliersRequest, labels: Record<Id, str
         ]
       : [
           '# ROUT for a column: the robust centre (iteratively reweighted least squares with Lorentzian weights, from the median), then the',
-          '# 30% of the values farthest from it tested with the false discovery rate Q (Benjamini-Hochberg step-up).',
+          '# values farthest from it, from the int(0.7 n)th on, tested with the false discovery rate Q (Benjamini-Hochberg step-up).',
           `Q <- ${rNumber(q / 100)}`,
           'rout <- function(x) {',
           '  n <- length(x)',
@@ -2691,8 +2795,8 @@ export function outliersRScript(request: OutliersRequest, labels: Record<Id, str
           '    if (done) break',
           '  }',
           '  s <- rsdr(mu); r <- abs(x - mu); o <- order(r); out <- integer()',
-          '  tested <- max(1, floor(0.3 * n)); p <- 2 * pt(-r / s, n - 1)',
-          '  for (i in (n - tested + 1):n) if (p[o[i]] < Q * (n - (i - 1)) / n) { out <- o[i:n]; break }',
+          '  p <- 2 * pt(-r / s, n - 1)',
+          '  for (i in max(1, (7 * n) %/% 10):n) if (p[o[i]] < Q * (n - (i - 1)) / n) { out <- o[i:n]; break }',
           '  list(centre = mu, rsdr = s, outliers = x[sort(out)], kept = x[setdiff(seq_len(n), out)])',
           '}',
           'for (name in names(columns)) {',

@@ -6,6 +6,7 @@ import { normalWeighting } from './models/weighting';
 import { segmentedSettings, smoothSettings } from './regressionSettings';
 import { normalUnknowns } from './unknowns/unknowns';
 import { normalRobust } from './robust/robust';
+import { normalRout } from './rout/rout';
 import { normalQuantiles } from './quantile/quantile';
 
 /**
@@ -47,6 +48,9 @@ export function regressionInput(table: DataTable): RegressionInput {
 /** The line has an intercept unless it is forced through the origin. */
 export const DEFAULT_REGRESSION_TEST: RegressionTest = { origin: false };
 
+/** What a regression the user makes now starts with: the robust fit (contract 95). Settings with none (an older file) stay least squares. */
+export const NEW_REGRESSION_TEST: RegressionTest = { origin: false, irls: true };
+
 /** The highest degree of a polynomial: what the server takes. */
 export const MAX_POLYNOMIAL_DEGREE = 10;
 
@@ -87,20 +91,23 @@ export const normalRegressionTest = (test: RegressionTest): RegressionTest => {
   const growth = normalGrowth(test.growth);
   if (growth) return { origin: false, growth };
   const degree = polynomialDegree(test);
+  // The robust fit alone (contract 95): only the origin and the degree go with it.
+  if (test.irls === true) return { origin: test.origin === true, irls: true, ...(degree > 1 ? { degree } : {}) };
   const power = yPower(test);
   const other = comparedModel(test);
   const weighting = power === 1 ? normalWeighting(test.weighting) : undefined;
   const unknowns = degree === 1 && power === 1 && !weighting ? normalUnknowns(test.unknowns) : undefined;
   const robust = degree === 1 && power === 1 && !weighting ? normalRobust(test.robust) : undefined;
+  const rout = power === 1 && !weighting ? normalRout(test.rout) : undefined;
   const smooth = test.smooth === true && !weighting;
   const segmented = test.segmented === true && !weighting;
   const quantiles = degree === 1 && power === 1 && !weighting ? normalQuantiles(test.quantiles) : undefined;
   const compareLines = test.compareLines === true && test.origin !== true && degree === 1 && power === 1 && !weighting;
-  return { origin: test.origin === true, ...(compareLines ? { compareLines: true as const } : {}), ...(unknowns ? { unknowns } : {}), ...(robust ? { robust } : {}), ...(quantiles ? { quantiles } : {}), ...(smooth ? { smooth: true as const, ...smoothSettings(test) } : {}), ...(segmented ? { segmented: true as const, ...segmentedSettings(test) } : {}), ...(degree > 1 ? { degree } : {}), ...(power !== 1 ? { power } : {}), ...(weighting ? { weighting } : {}), ...(other ? { compareWith: { origin: other.origin, ...(other.degree > 1 ? { degree: other.degree } : {}) } } : {}) };
+  return { origin: test.origin === true, ...(rout !== undefined ? { rout } : {}), ...(compareLines ? { compareLines: true as const } : {}), ...(unknowns ? { unknowns } : {}), ...(robust ? { robust } : {}), ...(quantiles ? { quantiles } : {}), ...(smooth ? { smooth: true as const, ...smoothSettings(test) } : {}), ...(segmented ? { segmented: true as const, ...segmentedSettings(test) } : {}), ...(degree > 1 ? { degree } : {}), ...(power !== 1 ? { power } : {}), ...(weighting ? { weighting } : {}), ...(other ? { compareWith: { origin: other.origin, ...(other.degree > 1 ? { degree: other.degree } : {}) } } : {}) };
 };
 
 /** Whether the settings write anything: the usual line with no comparison has no settings. */
-export const regressionTestWritten = (test: RegressionTest): boolean => test.origin || test.degree !== undefined || test.power !== undefined || test.weighting !== undefined || test.compareWith !== undefined || test.unknowns !== undefined || test.robust !== undefined || test.quantiles !== undefined || test.growth !== undefined || test.smooth !== undefined || test.segmented !== undefined || test.compareLines !== undefined;
+export const regressionTestWritten = (test: RegressionTest): boolean => test.origin || test.degree !== undefined || test.power !== undefined || test.weighting !== undefined || test.compareWith !== undefined || test.unknowns !== undefined || test.robust !== undefined || test.irls !== undefined || test.rout !== undefined || test.quantiles !== undefined || test.growth !== undefined || test.smooth !== undefined || test.segmented !== undefined || test.compareLines !== undefined;
 
 export const regressionTestOf = (analysis: Pick<Analysis, 'regression'>): RegressionTest => ({ ...DEFAULT_REGRESSION_TEST, ...analysis.regression });
 
@@ -110,10 +117,14 @@ export const regressionTestOf = (analysis: Pick<Analysis, 'regression'>): Regres
  */
 export function regressionRequest(level: number, input: RegressionInput, test: RegressionTest = DEFAULT_REGRESSION_TEST) {
   if (input.refusal) return null;
+  if (test.irls) {
+    const degree = polynomialDegree(test);
+    test = { origin: test.origin === true, irls: true, ...(degree > 1 ? { degree } : {}) };
+  }
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'lm' as const,
-    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}), ...(yPower(test) === 1 && normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(comparedModel(test) ? { compareWith: comparedModel(test) } : {}), ...(normalRegressionTest(test).unknowns ? { unknowns: normalRegressionTest(test).unknowns } : {}), ...(normalRegressionTest(test).robust ? { robust: normalRegressionTest(test).robust } : {}), ...(normalRegressionTest(test).quantiles ? { quantiles: normalRegressionTest(test).quantiles } : {}), ...(normalRegressionTest(test).smooth ? { smooth: true as const, ...smoothSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).segmented ? { segmented: true as const, ...segmentedSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).compareLines ? { compareLines: true as const } : {}) },
+    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}), ...(yPower(test) === 1 && normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(comparedModel(test) ? { compareWith: comparedModel(test) } : {}), ...(test.irls ? { irls: true as const } : {}), ...(normalRegressionTest(test).rout !== undefined ? { rout: normalRegressionTest(test).rout } : {}), ...(normalRegressionTest(test).unknowns ? { unknowns: normalRegressionTest(test).unknowns } : {}), ...(normalRegressionTest(test).robust ? { robust: normalRegressionTest(test).robust } : {}), ...(normalRegressionTest(test).quantiles ? { quantiles: normalRegressionTest(test).quantiles } : {}), ...(normalRegressionTest(test).smooth ? { smooth: true as const, ...smoothSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).segmented ? { segmented: true as const, ...segmentedSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).compareLines ? { compareLines: true as const } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

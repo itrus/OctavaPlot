@@ -1,3 +1,4 @@
+import { bracketElements } from '../shared/parts/brackets';
 import { turned } from '../shared/parts/orientation';
 import { partStyle, type LayerKind, type LayerSpec, legendKeyStyle } from '../../model/graph/layers';
 import { linePattern } from '../../model/graph/look';
@@ -173,6 +174,7 @@ export function groupedDrawing(chart: Chart, model: GroupedModel): ChartDrawing 
       { nodes: scene.marks ?? compileGroupedMarks(chart, model) },
       { nodes: compileGroupedLabels(chart, model) },
       { nodes: scene.front },
+      { nodes: model.brackets && model.centres ? bracketElements(chart, model.brackets, model.centres, model.orient) : [] },
       { annotations: visibleAnnotations(chart.annotations, chart.hiddenLayerIds), drawings: chart.drawings, place: annotationPlacer({ family: 'grouped', model }, model.widthPt, model.heightPt).place },
     ],
   };

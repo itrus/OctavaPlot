@@ -3,7 +3,6 @@ import { summarised } from '../../model/inference/summary/summary';
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
-import { twoWayInput, twoWayRequest, twoWayTestOf } from '../../model/inference/twoway/twoway';
 import { readTwoWayReply } from '../../model/inference/twoway/twowayReply';
 import { twoWayInterpretation, twoWayNotes, twoWaySheet } from '../../model/inference/twoway/twowayText';
 import { twoWayRScript } from '../../model/inference/rScript';
@@ -12,6 +11,7 @@ import { displayPatch } from '../../model/inference/display';
 import { TwoWayOptionsDialog } from './TwoWayOptionsDialog';
 import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
+import { useTwoWayRequest } from './compare/useGroupRequests';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 import { NestedView } from './nested/NestedView';
@@ -30,14 +30,7 @@ export function TwoWayView(props: { analysisId: string; onContent?: ContentOut }
 
 function ClassicTwoWayView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, convention, precision } = useAnalysisBase(analysisId);
-  const test = analysis ? twoWayTestOf(analysis) : null;
-
-  const input = useMemo(() => (table ? twoWayInput(table, test?.repeated ?? false, test?.keepMissing === true) : null), [table, test?.repeated, test?.keepMissing]);
-  const request = useMemo(
-    // The options are compared by value: twoWayTestOf makes a new object at each render.
-    () => (configured && test && input && analysis ? twoWayRequest(test, analysis.level, input) : null),
-    [configured, test?.ssType, test?.postHoc, test?.repeated, test?.keepMissing, analysis?.level, input],
-  );
+  const { test, input, request } = useTwoWayRequest(analysis, table, configured);
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readTwoWayReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries([...(input?.cells ?? []).map((c) => [c.id, c.label]), ...(input?.rows ?? []).map((x) => [x.id, x.label]), ...(input?.columns ?? []).map((x) => [x.id, x.label])]), [input]);

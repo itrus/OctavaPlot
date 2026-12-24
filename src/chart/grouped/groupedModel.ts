@@ -1,3 +1,6 @@
+import { axisLengthAbout, bracketRoom, placeBrackets, type Bracket } from '../shared/parts/brackets';
+import { CELL_SEP } from '../../model/inference/groupedGroups';
+import type { ResolvedComparisons } from '../../model/types';
 import { rowTitleAt } from '../../model/table/rows';
 import { withExtraTicksNoted } from '../shared/axes/extraTicks';
 import { isGroupedChartType, supportsHorizontal } from '../../model/graph/chartTypes';
@@ -109,6 +112,9 @@ interface GroupedFactorLabel {
 }
 
 export interface GroupedModel {
+  /** The comparison brackets drawn beyond the plot and where each cell they join stands along the axis; absent = none. */
+  brackets?: Bracket[];
+  centres?: Map<string, number>;
   widthPt: number;
   heightPt: number;
   layout: Layout;
@@ -143,7 +149,7 @@ const arrangementOf = (type: Chart['type']): Arrangement => (type === 'contingen
  * are its blocks of columns. A grouped table gives each (series, category) a value from one cell, from replicates, or
  * from entered statistics; a contingency table gives a count, shown as it is, stacked, or as a share of the row.
  */
-export function buildGroupedModel(chart: Chart, table: DataTable): GroupedModel {
+export function buildGroupedModel(chart: Chart, table: DataTable, comparisons?: ResolvedComparisons): GroupedModel {
   if (!isGroupedChartType(chart.type)) throw new Error('buildGroupedModel needs a grouped or contingency chart');
   const [W, H] = [chartPx2Pt(chart.widthPx), chartPx2Pt(chart.heightPx)];
   const layer = dataLayer(chart);
@@ -284,7 +290,20 @@ export function buildGroupedModel(chart: Chart, table: DataTable): GroupedModel 
   const labels = categoryRows.map((r) => rowTitleAt(table, r).trim() || `Row ${r + 1}`);
   // Separated: the labels along the axis are those of every column, so the layout can tell when they have to turn.
   const axisLabels = separated ? raw.flatMap(() => labels) : labels;
+  // Comparison brackets, between bars that stand side by side: the cells in the order they stand along the axis.
+  const bracketed = arrangement === 'side' && !asLines;
+  const cellKey = (row: number, seriesId: Id) => `${table.rows[row].id}${CELL_SEP}${seriesId}`;
+  const inCluster = raw.map((r, si) => ({ id: r.s.id, slot: clusters ? clusters.slot[si] : si })).sort((a, b) => a.slot - b.slot);
+  const cellOrder = separated ? raw.flatMap((r) => categoryRows.map((row) => cellKey(row, r.s.id))) : categoryRows.flatMap((row) => inCluster.map((x) => cellKey(row, x.id)));
+  // Where the cells stand, about: those of a category close together, the categories apart.
+  const slotAbout = axisLengthAbout(W, H, horizontal) / Math.max(1, separated ? cellOrder.length : categoryRows.length);
+  const aboutAt = cellOrder.map((_, i) => (separated ? i * slotAbout : (Math.floor(i / Math.max(1, raw.length)) + (CLUSTER_FRACTION * (i % Math.max(1, raw.length))) / Math.max(1, raw.length)) * slotAbout));
+  const brackets = bracketed ? placeBrackets(comparisons, cellOrder, { chart, at: aboutAt }) : [];
+  if (comparisons && !bracketed) warnings.push('Statistics are not drawn on stacked bars or lines: the series need to stand side by side.');
+  else if (comparisons?.state === 'waiting') warnings.push('Statistics are not drawn: R has not answered for the data as they are.');
+  else if (comparisons?.state === 'cannot') warnings.push('Statistics are not drawn: their analysis cannot be run for this table. Choose Statistics to set them again.');
   const lay = chartLayout(chart, W, H, {
+    ...(horizontal ? { extraRightPt: bracketRoom(chart, brackets) } : { extraTopPt: bracketRoom(chart, brackets) }),
     // Horizontal: the numbers run along the bottom (the value axis settings) and the category names down the left.
     xAxis: horizontal ? chart.yAxis : chart.xAxis,
     yAxis: horizontal ? chart.xAxis : chart.yAxis,
@@ -547,7 +566,7 @@ export function buildGroupedModel(chart: Chart, table: DataTable): GroupedModel 
     }
   }
 
-  const model: GroupedModel = { widthPt: W, heightPt: H, layout: lay, orient, arrangement, asLines, categories, y: yAxis, yScale, series, factorLabels, ...(separated ? { axisColumns: raw.flatMap((r, si) => categories.map((cat, ci) => ({ key: `${r.s.id}:${cat.row}`, centerX: sepCentre(si, ci), label: cat.label }))) } : {}), legendSeries, warnings: [...new Set(warnings)], layers: layersOf(chart, table) };
+  const model: GroupedModel = { ...(brackets.length > 0 ? { brackets, centres: new Map(series.flatMap((x) => x.bars.map((b): [string, number] => [cellKey(b.row, x.groupId), b.x + b.width / 2]))) } : {}), widthPt: W, heightPt: H, layout: lay, orient, arrangement, asLines, categories, y: yAxis, yScale, series, factorLabels, ...(separated ? { axisColumns: raw.flatMap((r, si) => categories.map((cat, ci) => ({ key: `${r.s.id}:${cat.row}`, centerX: sepCentre(si, ci), label: cat.label }))) } : {}), legendSeries, warnings: [...new Set(warnings)], layers: layersOf(chart, table) };
   model.scene = compileGroupedScene(chart, model);
   // The marks are compiled when a drawing, an export or a hit test first asks for them.
   let marks: SceneElement[] | undefined;

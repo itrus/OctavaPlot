@@ -5,6 +5,7 @@ import type { FitWeighting, RegressionTest } from '../../model/types';
 import { parseUnknownsText, unknownsToText } from '../../model/inference/unknowns/unknowns';
 import { parseSegmentedAt, parseSmoothText, SMOOTH_K_DEFAULT, SMOOTH_SPAN_DEFAULT } from '../../model/inference/regressionSettings';
 import { parseQuantilesText, quantilesToText } from '../../model/inference/quantile/quantile';
+import { MethodField, useFitMethod } from './rout/RoutField';
 import { normalRobust, ROBUST_CHOICES, type RobustPsi } from '../../model/inference/robust/robust';
 import { UnknownsField } from './unknowns/UnknownsField';
 import { AnalysisOptionsDialog, CheckChoice, ChoiceSelect, TypedField } from './AnalysisOptions';
@@ -46,9 +47,11 @@ const COMPARE_ALL: ReadonlyArray<{ value: CompareChoice; origin: boolean; degree
  * power of Y it is fitted to (Y as it is, log Y, √Y, 1/Y, ...; not through the origin), the confidence level of the intervals of the coefficients and of
  * the bands, and the asterisks and digits of the results. The regression runs in R whenever they change. The model is on the first tab, the analyses added beside it on the second, the confidence level and the display on More.
  */
-export function RegressionOptionsDialog({ level, test, display, tableName, onApply, onClose }: {
+export function RegressionOptionsDialog({ level, isNew = false, test, display, tableName, onApply, onClose }: {
   level: number;
   test: RegressionTest;
+  /** A regression just made: it starts with the robust method. */
+  isNew?: boolean;
   tableName: string;
   display: DisplayChoice;
   onApply: (level: number, test: RegressionTest, display: DisplayChoice) => void;
@@ -75,16 +78,21 @@ export function RegressionOptionsDialog({ level, test, display, tableName, onApp
   const [unknownsText, setUnknownsText] = useState(unknownsToText(test.unknowns));
   const [growthOn, setGrowthOn] = useState(test.growth !== undefined);
   const [growthRandom, setGrowthRandom] = useState<'slope' | 'intercept'>(test.growth?.random ?? 'slope');
+  const fit = useFitMethod(test, isNew);
+  const irls = fit.method === 'irls';
   const degree = model === 'line' ? 1 : Number(model);
-  const p = origin ? 1 : Number(power);
+  // The robust fit is of Y as it is, without weights.
+  const p = origin || irls ? 1 : Number(power);
   // The models offered to compare with: every other one, none through the origin when a power of Y is fitted.
   const others = COMPARE_ALL.filter((c) => !(c.origin === origin && c.degree === degree) && !(c.origin && p !== 1));
-  const weighting = p === 1 && weights !== 'none' ? weights : undefined;
+  const weighting = !irls && p === 1 && weights !== 'none' ? weights : undefined;
   // A comparison of models is not offered with weights estimated from the data (contract 68).
   const other = weighting === 'power' ? undefined : others.find((c) => c.value === compare);
   const unknownsBlocked = degree > 1 ? 'Not read off a polynomial: it is not monotone, so a Y may give more than one X.' : p !== 1 ? 'Not read off a line fitted to a power of Y.' : weighting ? 'Not read off a weighted fit: there is no prediction variance at an unmeasured X.' : undefined;
   const robustBlocked = degree > 1 ? 'Not offered for a polynomial.' : p !== 1 ? 'Not offered for a line fitted to a power of Y.' : weighting ? 'Not offered with weights.' : undefined;
   const robust = robustBlocked === undefined && robustChoice !== 'none' ? robustChoice : undefined;
+  const routBlocked = p !== 1 ? 'not offered for a line fitted to a power of Y' : weighting ? 'not offered with weights' : undefined;
+  const rout = fit.method === 'rout' && routBlocked === undefined ? fit.q : undefined;
   const smoothBlocked = weighting ? 'Not offered with weights.' : undefined;
   const smooth = smoothBlocked === undefined && smoothOn ? (true as const) : undefined;
   const segmented = smoothBlocked === undefined && segmentedOn ? (true as const) : undefined;
@@ -103,12 +111,12 @@ export function RegressionOptionsDialog({ level, test, display, tableName, onApp
   const unknowns = unknownsBlocked === undefined && typed.values && typed.values.length > 0 ? typed.values : undefined;
   const compareLinesBlocked = origin ? 'Not offered for a line through the origin.' : degree > 1 ? 'Not offered for a polynomial.' : p !== 1 ? 'Not offered for a line fitted to a power of Y.' : weighting ? 'Not offered with weights.' : undefined;
   const compareLines = compareLinesBlocked === undefined && compareLinesOn ? (true as const) : undefined;
-  const chosenTest: RegressionTest = { origin, ...(compareLines ? { compareLines } : {}), ...(unknowns ? { unknowns } : {}), ...(robust ? { robust } : {}), ...(quantiles ? { quantiles } : {}), ...(smooth ? { smooth, ...smoothParts } : {}), ...(segmented ? { segmented, ...segmentedParts } : {}), ...(degree > 1 ? { degree } : {}), ...(p !== 1 ? { power: p } : {}), ...(weighting ? { weighting } : {}), ...(other ? { compareWith: { origin: other.origin, ...(other.degree > 1 ? { degree: other.degree } : {}) } } : {}) };
+  const chosenTest: RegressionTest = irls ? { origin, irls: true, ...(degree > 1 ? { degree } : {}) } : { origin, ...(rout !== undefined ? { rout } : {}), ...(compareLines ? { compareLines } : {}), ...(unknowns ? { unknowns } : {}), ...(robust ? { robust } : {}), ...(quantiles ? { quantiles } : {}), ...(smooth ? { smooth, ...smoothParts } : {}), ...(segmented ? { segmented, ...segmentedParts } : {}), ...(degree > 1 ? { degree } : {}), ...(p !== 1 ? { power: p } : {}), ...(weighting ? { weighting } : {}), ...(other ? { compareWith: { origin: other.origin, ...(other.degree > 1 ? { degree: other.degree } : {}) } } : {}) };
   const compareOptions: ReadonlyArray<readonly [CompareChoice, string]> = [['none', 'No other model'], ...others.map((c): readonly [CompareChoice, string] => [c.value, linearModelLabel(c.origin, c.degree).replace(/^a /, '').replace(/^./, (s) => s.toUpperCase())])];
   const y = p === 1 ? 'Y' : powerName(p);
   const terms = Array.from({ length: degree - 1 }, (_, i) => ` + B${i + 2} X^${i + 2}`).join('');
   const equation = origin ? `${y} = B1 X${terms}` : `${y} = B0 + B1 X${terms}`;
-  const ready = growthOn ? chosen !== null : chosen !== null && smoothError === undefined && segmentedError === undefined && quantileOk && !(typed.error !== undefined && unknownsBlocked === undefined);
+  const ready = growthOn ? chosen !== null : chosen !== null && (irls || ((routBlocked !== undefined || fit.error === null) && smoothError === undefined && segmentedError === undefined && quantileOk && !(typed.error !== undefined && unknownsBlocked === undefined)));
   const added = (
     <div className="test-options">
       <ChoiceSelect label="Robust fit (M-estimation) beside least squares" name="Robust fit" value={robustChoice} onChange={setRobustChoice} disabled={robustBlocked !== undefined} options={[['none', 'None'], ...ROBUST_CHOICES.map((c): readonly ['huber' | 'bisquare', string] => [c.value, c.label])]} />
@@ -145,7 +153,7 @@ export function RegressionOptionsDialog({ level, test, display, tableName, onApp
     <AnalysisOptionsDialog
       title="Linear regression" onRun={() => ready && chosen !== null && onApply(chosen, growthOn ? { origin: false, growth: { random: growthRandom } } : chosenTest, shown)} onClose={onClose} ready={ready} display={shown} onDisplay={setShown} mainLabel="Model"
       about={growthOn ? `Growth curves: the values of ${tableName} over time (X), each Y series a group and each of its replicate columns a subject, are analysed together by a mixed-effects model (lme4), and the average slopes of the groups are compared.` : `A ${degree > 1 ? 'polynomial' : 'straight line'} is fitted by least squares (lm in R) to each Y series of ${tableName} on its X column; every replicate is a point of its own, and rows with a missing X or Y are left out.`}
-      tabs={growthOn ? [] : [{ id: 'added', label: 'Added analyses', content: added }]}
+      tabs={growthOn || irls ? [] : [{ id: 'added', label: 'Added analyses', content: added }]}
       more={<LevelInput text={levelField.text} onChange={levelField.setText} />}
     >
       <div className="test-options">
@@ -158,22 +166,23 @@ export function RegressionOptionsDialog({ level, test, display, tableName, onApp
         </div>
       )}
       {!growthOn && <div className="test-options">
+        <MethodField fit={fit} routBlocked={routBlocked} />
         <ChoiceSelect label="Model" value={model} options={MODELS} onChange={setModel} />
         <CheckChoice checked={origin} onChange={setOrigin}>Through the origin (0, 0): no intercept</CheckChoice>
-        <ChoiceSelect label="Fit to" value={origin ? '1' : power} options={POWERS} onChange={setPower} disabled={origin} />
+        <ChoiceSelect label="Fit to" value={origin || irls ? '1' : power} options={POWERS} onChange={setPower} disabled={origin || irls} />
         <p className="muted small">
           {equation}.{' '}
           {origin && 'R squared is then measured about 0, not about the mean of Y, so it is not comparable with that of a fit with an intercept. A power of Y is not offered through the origin. '}
           {degree > 1 && `Each series needs at least ${degree + (origin ? 1 : 2)} points. The coefficients are those of the powers of X (R fits X ${origin ? 'scaled' : 'centred and scaled'}, then converts them). A high degree follows the scatter of the points rather than the relation, and a polynomial is not to be trusted beyond the data. `}
           {p !== 1 && `Every Y must be above 0. The coefficients, R squared and the checks are those of ${y}; the curve on a graph is taken back to the scale of Y. The Box-Cox power under the checks of a fit to Y suggests one.`}
         </p>
-        <ChoiceSelect label="Weights" value={p === 1 ? weights : 'none'} options={WEIGHTING_CHOICES} onChange={setWeights} disabled={p !== 1} />
+        <ChoiceSelect label="Weights" value={p === 1 && !irls ? weights : 'none'} options={WEIGHTING_CHOICES} onChange={setWeights} disabled={p !== 1 || irls} />
         <p className="muted small">
           {weighting ? weightingAbout(weighting) : 'Weighted least squares with fixed weights suits data whose scatter grows with the value (an assay). Not offered with a power of Y.'}
         </p>
-        <ChoiceSelect label="Compare with" value={other ? compare : 'none'} options={compareOptions} onChange={setCompare} disabled={weighting === 'power'} />
+        <ChoiceSelect label="Compare with" value={other && !irls ? compare : 'none'} options={compareOptions} onChange={setCompare} disabled={weighting === 'power' || irls} />
         {weighting === 'power' && <p className="muted small">Not offered with weights estimated from the data: each model would estimate its own θ.</p>}
-        {other && (
+        {other && !irls && (
           <p className="muted small">
             The same points are fitted with {linearModelLabel(other.origin, other.degree)}{p !== 1 ? ` (to ${y})` : ''}. When one model is a special case of the other the extra sum-of-squares F test decides at 5%; otherwise the smaller AICc. The Akaike weights say how strongly the data support each.
           </p>

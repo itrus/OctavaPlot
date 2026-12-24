@@ -30,7 +30,7 @@ describe('curve fit', () => {
     // The table had no regression: a nonlinear one is made, and the graph points to it (a curve has no extension).
     const nonlinear = p.analyses?.filter((a) => a.kind === 'nonlinear') ?? [];
     expect(nonlinear).toHaveLength(1);
-    expect(nonlinear[0].nonlinear).toEqual({ model: 'dr4', xScale: 'conc' });
+    expect(nonlinear[0].nonlinear).toEqual({ model: 'dr4', xScale: 'conc', irls: true });
     expect(p.charts.find((c) => c.id === 'c1')!.fit).toMatchObject({ analysisId: nonlinear[0].id, extend: false });
     // A second graph with a curve draws that one again, and a fitted line is a linear regression of its own (none was fitted).
     p = addChart('c2', 'xy', undefined, 'xyScatter', { fit: { band: 'confidence', kind: 'nonlinear' } })(p);

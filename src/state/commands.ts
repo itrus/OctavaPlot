@@ -10,16 +10,17 @@ import { type ChartStart, createChart, createColumnTable, createContingencyTable
 import { kindChangeEffects } from '../model/table/tableKind';
 import { analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
 import { normalRandom } from '../model/inference/nlmixed/nlmixed';
-import { comparedCurve, DEFAULT_NONLINEAR_TEST, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
+import { comparedCurve, irlsNonlinear, NEW_NONLINEAR_TEST, NONLINEAR_INFO, normalConstraints } from '../model/inference/nonlinear/nonlinear';
 import { normalWeighting } from '../model/inference/models/weighting';
 import { normalUnknowns } from '../model/inference/unknowns/unknowns';
 import { normalPotency } from '../model/inference/potency/potency';
 import { normalArea } from '../model/inference/area/area';
 import { normalQuantities } from '../model/inference/quantities/quantities';
 import { normalNlBootstrap } from '../model/inference/bootstrap/bootstrap';
+import { normalRout } from '../model/inference/rout/rout';
 import { normalRocTest, sameRocTest } from '../model/inference/roc/roc';
 import { normalBlandTest, sameBlandTest } from '../model/inference/bland/bland';
-import { normalRegressionTest, regressionTestOf, regressionTestWritten } from '../model/inference/regression';
+import { NEW_REGRESSION_TEST, normalRegressionTest, regressionTestOf, regressionTestWritten } from '../model/inference/regression';
 import { normalMultipleTest } from '../model/inference/multiple/multiple';
 import { inheritChart } from '../model/graph/chartLink';
 import { clampFrame, defaultLayout, FREE_MAX, framesOf, newFrame, resizePanels, sanitizeLayout, turnFrames } from '../model/project/layout';
@@ -841,6 +842,7 @@ export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Co
       const xScale = NONLINEAR_INFO[test.model].doseResponse ? test.xScale : ('conc' as const);
       return a.nonlinear?.mixed !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === xScale && JSON.stringify(a.nonlinear.mixed) === JSON.stringify(mixed) ? a : { ...a, nonlinear: { model: test.model, xScale, mixed }, level };
     }
+    if (test.irls) test = irlsNonlinear(test);
     const other = comparedCurve(test);
     const constraints = normalConstraints(test);
     const unknowns = normalWeighting(test.weighting) ? undefined : normalUnknowns(test.unknowns);
@@ -849,10 +851,11 @@ export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Co
     const predict = normalUnknowns(test.predict);
     const quantities = normalQuantities(test.quantities);
     const bootstrap = normalWeighting(test.weighting) === 'power' ? undefined : normalNlBootstrap(test.bootstrap);
-    const same = a.nonlinear !== undefined && a.nonlinear.mixed === undefined && a.level === level && JSON.stringify(a.nonlinear.quantities) === JSON.stringify(quantities) && a.nonlinear.bootstrap === bootstrap && JSON.stringify(a.nonlinear.predict) === JSON.stringify(predict) && a.nonlinear.area?.from === area?.from && a.nonlinear.area?.to === area?.to && JSON.stringify(a.nonlinear.unknowns) === JSON.stringify(unknowns) && a.nonlinear.potency?.reference === potency?.reference && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
+    const rout = normalWeighting(test.weighting) ? undefined : normalRout(test.rout);
+    const same = a.nonlinear !== undefined && a.nonlinear.mixed === undefined && a.level === level && a.nonlinear.rout === rout && a.nonlinear.irls === test.irls && JSON.stringify(a.nonlinear.quantities) === JSON.stringify(quantities) && a.nonlinear.bootstrap === bootstrap && JSON.stringify(a.nonlinear.predict) === JSON.stringify(predict) && a.nonlinear.area?.from === area?.from && a.nonlinear.area?.to === area?.to && JSON.stringify(a.nonlinear.unknowns) === JSON.stringify(unknowns) && a.nonlinear.potency?.reference === potency?.reference && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
       && JSON.stringify(a.nonlinear.constraints) === JSON.stringify(constraints) && (a.nonlinear.profile === true) === (test.profile === true) && normalWeighting(a.nonlinear.weighting) === normalWeighting(test.weighting);
-    const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, unknowns: _u, potency: _po, area: _ar, predict: _pd, quantities: _qn, bootstrap: _bs, ...rest } = test;
-    return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined ? { bootstrap } : {}), ...(predict ? { predict } : {}) }, level };
+    const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, unknowns: _u, potency: _po, area: _ar, predict: _pd, quantities: _qn, bootstrap: _bs, rout: _ro, ...rest } = test;
+    return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined ? { bootstrap } : {}), ...(predict ? { predict } : {}), ...(rout !== undefined ? { rout } : {}) }, level };
   });
 
 /** The settings of a logistic regression, from its settings window: the extra probability whose X is given and the confidence level in one step. The same settings again make no undo step, except the first time. */
@@ -1018,7 +1021,7 @@ export const removeAnalysis = (id: Id): Command => (p) => {
     ...p,
     analyses: analyses.length > 0 ? analyses : undefined,
     // A graph that drew this curve fit draws none now.
-    charts: p.charts.map((c) => (c.fit.analysisId === id ? { ...c, fit: { ...c.fit, analysisId: null } } : c)),
+    charts: p.charts.map((c) => (c.comparisons?.analysisId === id ? { ...c, comparisons: undefined } : c)).map((c) => (c.fit.analysisId === id ? { ...c, fit: { ...c.fit, analysisId: null } } : c)),
   });
 };
 
@@ -1048,7 +1051,8 @@ export const addChart = (chartId: Id, tableId: Id, size?: ChartStart, type?: Cha
   let withFit = p;
   if (!found) {
     withFit = addAnalysis(analysisId, tableId, kind)(p);
-    if (kind === 'nonlinear') withFit = setNonlinearTest(analysisId, DEFAULT_NONLINEAR_TEST, 0.95)(withFit);
+    if (kind === 'nonlinear') withFit = setNonlinearTest(analysisId, NEW_NONLINEAR_TEST, 0.95)(withFit);
+    else withFit = setRegressionTest(analysisId, NEW_REGRESSION_TEST, 0.95)(withFit);
   }
   return { ...withFit, charts: [...withFit.charts, { ...made, fit: { ...made.fit, analysisId, ...(kind === 'nonlinear' ? { extend: false } : {}) } }] };
 };

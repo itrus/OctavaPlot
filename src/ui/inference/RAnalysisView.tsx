@@ -258,12 +258,12 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
             {run.status === 'running' && <p className="test-running" role="status">Running in R…</p>}
             {readError && <div className="field-error test-message">{readError}</div>}
             {content && (
-              <div className={run.status === 'running' ? 'test-updating' : undefined}>
+              <div className={run.status === 'running' ? 'test-updating' : undefined} style={{ '--z': resultsZoom } as CSSProperties}>
                 {tab === 'plot' && content.estimation && <EstimationPlotPanel data={content.estimation} name={name} />}
                 {tab === 'results' && (
                   <>
                     {content.banner && <div className="field-error test-message">{content.banner}</div>}
-                    <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={content.sheet} selection={selection} /></div>
+                    <SheetTable sheet={content.sheet} selection={selection} />
                     {content.notes && content.notes.length > 0 && (
                       <ul className="test-notes" aria-label="Notes">
                         {content.notes.map((note) => <li key={`${note.id}:${note.text}`}><strong>{note.label}:</strong> {note.text}</li>)}
@@ -274,19 +274,19 @@ export function RAnalysisView({ name, blocked, run, readError, content, onOption
                 )}
                 {tab === 'table' && extraTable && (
                   <>
-                    {extraTable.sheet.rows.length > 0 ? <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={extraTable.sheet} selection={selection} /></div> : <p className="empty">No values.</p>}
+                    {extraTable.sheet.rows.length > 0 ? <SheetTable sheet={extraTable.sheet} selection={selection} /> : <p className="empty">No values.</p>}
                     {extraTable.note && <p className="muted small results-note">{extraTable.note}</p>}
                   </>
                 )}
                 {tab === 'risk' && content.risk && (
                   <>
-                    <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={content.risk} selection={selection} /></div>
+                    <SheetTable sheet={content.risk} selection={selection} />
                     <p className="muted small results-note">Subjects still followed at each time (their time is at or after it), and the events and censorings before it, counted from the table.</p>
                   </>
                 )}
                 {tab === 'residuals' && residualTable && (
                   <>
-                    <div style={{ '--z': resultsZoom } as CSSProperties}><SheetTable sheet={residualTable.sheet} selection={selection} /></div>
+                    <SheetTable sheet={residualTable.sheet} selection={selection} />
                     <p className="muted small results-note">{content.residualsNote ?? 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised) and by the standard error without the point (studentised), its leverage, and how much the fit changes without it (Cook\'s distance, DFFITS, the covariance ratio, DFBETAS). "Influential by" names the measures past the rules of R\'s influence.measures.'}</p>
                   </>
                 )}

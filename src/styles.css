@@ -72,7 +72,7 @@ input[type='color'] { width: 38px; height: 22px; padding: 0 1px; border: 1px sol
   border-bottom: 1px solid var(--border);
 }
 .brand { margin-right: 4px; }
-.project-name-field { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; color: var(--muted); }
+.project-name-field { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .project-name { width: 30ch; max-width: 32vw; min-width: 120px; text-overflow: ellipsis; }
 .app-version { color: var(--muted); font-size: 11.5px; margin: 0 4px 0 -2px; }
 /* The logo spans the top bar and the menu bar rows (36px + 30px) at the left; both rows leave room for it. */
@@ -91,6 +91,8 @@ input[type='color'] { width: 38px; height: 22px; padding: 0 1px; border: 1px sol
 .menubar-extra { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; margin-left: 4px; padding-right: 34px; }
 .menubar-extra .project-name-field { flex: 0 1 auto; min-width: 0; }
 .menubar-extra .project-name { min-width: 60px; }
+/* The save state and then the project name stand at the right end of the row (an auto margin, not justify-content: a row too narrow for them still overflows to the right, where it can be swiped to). */
+.menubar-extra .save-state { margin-left: auto; }
 /* The fold button: pinned to the right end of the menu row. */
 .head-toggle { grid-area: menu; justify-self: end; align-self: center; margin-right: 6px; z-index: 3; min-width: 26px; height: 24px; padding: 0 6px; line-height: 1; }
 /* Folded: the logo and app name row goes, and the menu bar is the top row. */
@@ -194,7 +196,6 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .recovery-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .recovery-refresh { margin-right: auto; }
 .nav-item .nav-badge + .nav-badge { margin-left: 4px; }
-.nav-folder .nav-beta { margin-left: 8px; text-transform: uppercase; letter-spacing: 0.04em; color: #fff; background: var(--accent-strong); border-color: var(--accent-strong); border-radius: 8px; padding: 0 6px; }
 .nav-badge { margin-left: auto; font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; }
 .col-head { position: relative; }
 .col-head.two-row { padding: 0; gap: 0; justify-content: flex-end; }
@@ -221,7 +222,7 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .results-table .results-corner { left: 0; z-index: 3; text-align: left; color: var(--accent); }
 .results-table .results-indent { padding-left: calc(28px * var(--z, 1)); }
 .results-table .results-spacer td { height: calc(10px * var(--z, 1)); padding: 0; background: #fbfcfd; }
-.results-note { margin: 12px 14px; max-width: 760px; }
+.results-note { margin: 12px 14px; max-width: calc(760px * var(--z, 1)); font-size: calc(12.5px * var(--z, 1)); }
 /* A test calculated by R: a message instead of results, the paragraph and R's output under the sheet. */
 .test-value { width: 9ch; }
 .test-options { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; align-items: flex-start; }
@@ -237,19 +238,19 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .result-options { flex: none; margin-bottom: 4px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 .result-text { margin: 14px; max-width: 900px; }
 .test-code.result-text { max-width: none; }
-.test-notes { margin: 8px 14px 0; padding-left: 18px; max-width: 900px; color: var(--muted); font-size: 12px; }
+.test-notes { margin: 8px 14px 0; padding-left: 18px; max-width: calc(900px * var(--z, 1)); color: var(--muted); font-size: calc(12px * var(--z, 1)); }
 /* The Interpretation tab: results, methods and references in a reading size. */
-.interpretation { max-width: 860px; }
-.interpretation-heading { margin: 22px 0 8px; font-size: 16px; font-weight: 600; }
+.interpretation { max-width: calc(860px * var(--z, 1)); }
+.interpretation-heading { margin: 22px 0 8px; font-size: calc(16px * var(--z, 1)); font-weight: 600; }
 .interpretation-heading:first-child { margin-top: 0; }
-.interpretation-text { margin: 0; font-size: 15px; line-height: 1.65; user-select: text; }
+.interpretation-text { margin: 0; font-size: calc(15px * var(--z, 1)); line-height: 1.65; user-select: text; }
 .interpretation-block { margin-bottom: 14px; }
 .interpretation-block-heading { margin-bottom: 4px; }
-.interpretation-list { margin: 0; padding-left: 24px; font-size: 15px; line-height: 1.6; user-select: text; }
+.interpretation-list { margin: 0; padding-left: 24px; font-size: calc(15px * var(--z, 1)); line-height: 1.6; user-select: text; }
 .interpretation-list li + li { margin-top: 4px; }
-.interpretation-refs { margin: 0; padding-left: 24px; font-size: 14px; line-height: 1.5; user-select: text; }
+.interpretation-refs { margin: 0; padding-left: 24px; font-size: calc(14px * var(--z, 1)); line-height: 1.5; user-select: text; }
 .interpretation-refs li + li { margin-top: 6px; }
-.test-code { margin: 0; background: #f6f8fa; border: 1px solid var(--border-soft); border-radius: 4px; padding: 8px 10px; font: 13px/1.45 "Courier New", Courier, ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.test-code { margin: 0; background: #f6f8fa; border: 1px solid var(--border-soft); border-radius: 4px; padding: 8px 10px; font: calc(13px * var(--z, 1))/1.45 "Courier New", Courier, ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .modal.modal-xwide { width: min(900px, 96vw); max-height: 100%; }
 .gallery-top { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 4px; }
 .gallery-top .choice-label { flex: 1; min-width: 240px; }
@@ -759,6 +760,10 @@ input[type='color'].mixed { opacity: 0.45; }
 @media (max-width: 420px) {
   .menubar-title { padding: 0 6px; }
   .menubar { padding-right: 38px; }
+  /* The name before the save state, so that the fold button covers the state rather than the name. */
+  .menubar-extra .save-state { order: 1; margin-left: 0; }
+  .menubar-extra .project-name-field { margin-left: auto; flex: none; }
+  .menubar .menubar-extra .project-name { width: 70px; }
 }
 
 /* The graph type menu of the graph view toolbar */

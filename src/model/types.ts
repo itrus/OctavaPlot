@@ -472,6 +472,8 @@ export interface FitSettings {
   level: number;
   extend: boolean;
   showParameters: boolean;
+  /** The comparison brackets of the graph, resolved with its fit (both are read from the results of the project). */
+  comparisons?: ResolvedComparisons;
 }
 
 /** Settings of histograms and cumulative distributions (spec 11), one set for the whole chart. */
@@ -838,6 +840,22 @@ export interface PlotMargins {
   bottom: number;
 }
 
+/** The brackets of comparisons on a column graph: the analysis they come from, which pairs, and what is written. */
+export interface ChartComparisons {
+  analysisId: Id;
+  show: 'significant' | 'all';
+  /** The P value itself, asterisks, or the level it is under. */
+  label: 'p' | 'asterisks' | 'threshold';
+  /** Asterisks of three levels; absent = four. */
+  stars?: 'three';
+}
+
+/** The comparisons resolved against the project: the pairs when the stored result answers the data as they are. */
+export interface ResolvedComparisons extends ChartComparisons {
+  state: 'ready' | 'waiting' | 'cannot';
+  pairs: Array<{ a: Id; b: Id; p: number }>;
+}
+
 export interface Chart {
   id: Id;
   name: string;
@@ -935,6 +953,8 @@ export interface Chart {
   annotations: Annotation[];
   /** Shapes and lines drawn on the chart, over the data and under the texts; absent = none. */
   drawings?: Drawing[];
+  /** Column charts of a column table: brackets of the comparisons of an analysis; absent = none. */
+  comparisons?: ChartComparisons;
   /** Lines at chosen values of the axes. */
   referenceLines: ReferenceLine[];
   /** XY charts: bands between two values of an axis, behind the data. */
@@ -1174,6 +1194,10 @@ export interface RegressionTest {
   unknowns?: number[];
   /** Since 22 December 2026 (contract 53): a robust refit of the straight line (M-estimation, MASS::rlm) beside the least-squares fit; absent = none. Only a straight line with Y as it is and no weights. */
   robust?: 'huber' | 'bisquare';
+  /** Since 24 December 2026 (contract 95): outliers removed by ROUT before the fit, Q in percent; absent = every point is fitted. Not with weights or a power of Y. */
+  rout?: number;
+  /** Since 24 December 2026 (contract 95): the fit is by iteratively reweighted least squares with Lorentzian weights instead of least squares (estimates only); only the origin and the degree go with it. Absent = least squares. */
+  irls?: true;
   /** Since 22 December 2026 (contract 54): the straight line fitted at these quantiles (1 to 9 numbers above 0 and below 1, ascending; quantreg::rq) beside the least-squares fit; absent = none. Only a straight line with Y as it is and no weights. */
   quantiles?: number[];
   /** Since 22 December 2026 (contract 55): a smooth trend with a confidence band (mgcv::gam, REML) beside the least-squares fit; absent = none. Not with weights. */
@@ -1257,6 +1281,10 @@ export interface NonlinearTest {
   profile?: boolean;
   /** Since 21 December 2026 (contract 45): fixed weights (nls weights); absent = unweighted. */
   weighting?: FitWeighting;
+  /** Since 24 December 2026 (contract 95): outliers removed by ROUT before the fit, Q in percent; absent = every point is fitted. Not with weights. */
+  rout?: number;
+  /** Since 24 December 2026 (contract 95): the fit is by iteratively reweighted least squares with Lorentzian weights instead of least squares (estimates only); only the X scale, ECx and constraints go with it. Absent = least squares. */
+  irls?: true;
   /** Since 24 December 2026 (contract 93): a nonlinear mixed-effects model, every Y series a subject with the same curve; the keys of the parameters that vary between subjects (nlme). Never with the other analysis options of this test (they are dropped). */
   mixed?: { random: string[] };
   /** Since 22 December 2026 (contract 49): measured Y values whose X is read off the curve (unknowns of a standard curve); absent = none. Not with weights. */

@@ -90,4 +90,4 @@ export function chartsWithoutFit(p: Pick<Project, 'analyses' | 'dataTables'>, ch
 }
 
 /** What tells one set of fit settings from another, short (the reply it holds is told by the request it answers). */
-export const fitKey = (fit: FitSettings | undefined): string => (fit ? `${fit.chosen ? 1 : 0}${fit.shape[0]}${fit.reply ? 'r' : '-'}|${fit.key ?? ''}|${fit.band}|${fit.level}|${fit.extend ? 1 : 0}|${fit.showParameters ? 1 : 0}` : '');
+export const fitKey = (fit: FitSettings | undefined): string => (fit ? `${fit.chosen ? 1 : 0}${fit.shape[0]}${fit.reply ? 'r' : '-'}|${fit.key ?? ''}|${fit.band}|${fit.level}|${fit.extend ? 1 : 0}|${fit.showParameters ? 1 : 0}${fit.comparisons ? `|${JSON.stringify(fit.comparisons)}` : ''}` : '');

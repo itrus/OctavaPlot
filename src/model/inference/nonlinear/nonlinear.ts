@@ -2,6 +2,7 @@ import type { Analysis, DataTable, NonlinearModel, NonlinearTest, ParameterConst
 import { regressionInput, type RegressionInput } from '../regression';
 import { STATS_PROTOCOL } from '../rReply';
 import { normalWeighting } from '../models/weighting';
+import { normalRout } from '../rout/rout';
 import { normalUnknowns } from '../unknowns/unknowns';
 import { potencyFor } from '../potency/potency';
 import { normalArea } from '../area/area';
@@ -16,6 +17,12 @@ import { normalNlBootstrap } from '../bootstrap/bootstrap';
  */
 
 export const DEFAULT_NONLINEAR_TEST: NonlinearTest = { model: 'dr4', xScale: 'conc' };
+
+/** What a curve the user makes now starts with: the robust fit (contract 95). Settings with none (an older file) stay least squares. */
+export const NEW_NONLINEAR_TEST: NonlinearTest = { ...DEFAULT_NONLINEAR_TEST, irls: true };
+
+/** The settings of the robust fit alone: the curve, the scale of X, the ECx and the constraints go with it, nothing that needs a standard error. */
+export const irlsNonlinear = (t: NonlinearTest): NonlinearTest => ({ model: t.model, xScale: t.xScale, ...(t.ecx !== undefined ? { ecx: t.ecx } : {}), ...(t.constraints ? { constraints: t.constraints } : {}), irls: true });
 
 /** The curves: what each is about (a card of the Options window) and its equation. */
 export const NONLINEAR_INFO: Record<NonlinearModel, { label: string; about: string; equation: string; doseResponse: boolean }> = {
@@ -167,6 +174,7 @@ export const comparedCurve = (test: Pick<NonlinearTest, 'model' | 'compareWith'>
 /** The request of protocol 1 (null when the table is refused). The scale of X matters when either curve is a dose-response curve. */
 export function nonlinearRequest(test: NonlinearTest, level: number, input: NonlinearInput) {
   if (input.refusal) return null;
+  if (test.irls) test = irlsNonlinear(test);
   const dose = NONLINEAR_INFO[test.model].doseResponse;
   const other = comparedCurve(test);
   const scaled = dose || (other !== undefined && NONLINEAR_INFO[other].doseResponse);
@@ -175,7 +183,7 @@ export function nonlinearRequest(test: NonlinearTest, level: number, input: Nonl
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'nonlinear' as const,
-    options: { level, model: test.model, xScale: scaled ? test.xScale : ('conc' as const), ...(dose && test.ecx !== undefined ? { ecx: test.ecx } : {}), ...(other ? { compareWith: { model: other } } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(!normalWeighting(test.weighting) && normalUnknowns(test.unknowns) ? { unknowns: normalUnknowns(test.unknowns) } : {}), ...(potency ? { potency } : {}), ...(normalArea(test.area) ? { area: normalArea(test.area) } : {}), ...(normalQuantities(test.quantities) ? { quantities: normalQuantities(test.quantities) } : {}), ...(normalNlBootstrap(test.bootstrap) !== undefined && normalWeighting(test.weighting) !== 'power' ? { bootstrap: normalNlBootstrap(test.bootstrap) } : {}), ...(normalUnknowns(test.predict) ? { predict: normalUnknowns(test.predict) } : {}) },
+    options: { level, model: test.model, xScale: scaled ? test.xScale : ('conc' as const), ...(dose && test.ecx !== undefined ? { ecx: test.ecx } : {}), ...(other ? { compareWith: { model: other } } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(test.irls ? { irls: true as const } : {}), ...(!normalWeighting(test.weighting) && normalRout(test.rout) !== undefined ? { rout: normalRout(test.rout) } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(!normalWeighting(test.weighting) && normalUnknowns(test.unknowns) ? { unknowns: normalUnknowns(test.unknowns) } : {}), ...(potency ? { potency } : {}), ...(normalArea(test.area) ? { area: normalArea(test.area) } : {}), ...(normalQuantities(test.quantities) ? { quantities: normalQuantities(test.quantities) } : {}), ...(normalNlBootstrap(test.bootstrap) !== undefined && normalWeighting(test.weighting) !== 'power' ? { bootstrap: normalNlBootstrap(test.bootstrap) } : {}), ...(normalUnknowns(test.predict) ? { predict: normalUnknowns(test.predict) } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

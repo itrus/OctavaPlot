@@ -2,6 +2,7 @@ import type { Sheet } from '../project/resultSheet';
 import type { Id, StarsConvention } from '../types';
 import { stars } from './display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
+import { routMethods } from './rout/routText';
 import { powerName, type RegressionInput } from './regression';
 import type { LmResult, RegressionReply } from './regressionReply';
 import { checkSheetRows, checksMethods, checksNotes, checksSentence, pointsSheets, xyPointName, type PointsTable } from './diagnostics/diagnosticsText';
@@ -132,6 +133,8 @@ export function regressionInterpretation(reply: RegressionReply, labels: Labels,
   ];
   if (reply.options.power !== undefined) methods.splice(1, 0, powerMethods(reply.options.power));
   if (reply.options.weighting !== undefined) methods.splice(1, 0, weightingMethods(reply.options.weighting));
+  const outliers = routMethods(reply.results);
+  if (outliers) methods.splice(1, 0, outliers);
   // The checks of each fit: a block after the results, and their methods, when R sent them (contract 36).
   const shape = reply.options.degree !== undefined ? 'the polynomial' : origin ? 'a line through the origin' : 'a straight line';
   const checks = reply.results.flatMap((g) => {

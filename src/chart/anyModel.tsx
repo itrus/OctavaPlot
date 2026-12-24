@@ -56,7 +56,7 @@ function buildAnyModelUnchecked(chart: Chart, table: DataTable, fit: FitSettings
     case 'survival':
       return { family, model: buildSurvivalModel(chart, table) };
     case 'grouped':
-      return { family, model: buildGroupedModel(chart, table) };
+      return { family, model: buildGroupedModel(chart, table, fit?.comparisons) };
     case 'pie':
       return { family, model: buildPieModel(chart, table) };
     case 'histogram':
@@ -64,7 +64,7 @@ function buildAnyModelUnchecked(chart: Chart, table: DataTable, fit: FitSettings
     case 'heatmap':
       return { family, model: buildHeatModel(chart, table) };
     default:
-      return { family: 'column', model: buildColumnModel(chart, table) };
+      return { family: 'column', model: buildColumnModel(chart, table, fit?.comparisons) };
   }
 }
 

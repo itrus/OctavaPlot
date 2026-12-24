@@ -5,7 +5,7 @@ import { seedOf, withRanks, type EstimationData } from '../../model/inference/es
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
-import { multiGroupHeading, multiGroupInput, multiGroupRequest, multiGroupTestOf } from '../../model/inference/multiGroup';
+import { multiGroupHeading } from '../../model/inference/multiGroup';
 import { readMultiGroupReply } from '../../model/inference/multiGroupReply';
 import { multiGroupInterpretation, multiGroupNotes, multiGroupSheet, type MultiGroupLeft } from '../../model/inference/multiGroupText';
 import { estimationRScript, multiGroupRScript } from '../../model/inference/rScript';
@@ -15,6 +15,7 @@ import { MultiGroupOptionsDialog } from './MultiGroupOptionsDialog';
 import { useAnalysisSeed } from './SeedField';
 import { GoneNotice } from './GoneNotice';
 import { useAnalysisBase, blockedMessage } from './useAnalysisBase';
+import { useMultiGroupRequest } from './compare/useGroupRequests';
 import { useStoredRun } from './useStoredRun';
 import { RAnalysisView, type RContent } from './RAnalysisView';
 
@@ -26,14 +27,7 @@ import { RAnalysisView, type RContent } from './RAnalysisView';
 export function MultiGroupView({ analysisId, onContent }: { analysisId: string; onContent?: ContentOut }) {
   const { run, settings, analysis, table, configured, optionsOpen, setOptionsOpen, closeOptions, normality, lognormality, convention, precision } = useAnalysisBase(analysisId);
   const [seed, chooseOwnSeed] = useAnalysisSeed(analysisId, settings.estimationSeed);
-  const test = analysis ? multiGroupTestOf(analysis) : null;
-
-  const input = useMemo(() => (table ? multiGroupInput(table) : null), [table]);
-  const request = useMemo(
-    () => (configured && test && input && analysis ? multiGroupRequest(test, analysis.level, input, normality, lognormality, test.estimation !== false ? seed : null) : null),
-    // The options are compared by value: multiGroupTestOf makes a new object at each render.
-    [configured, test?.procedure, test?.variances, test?.postHoc, test?.estimation, seed, analysis?.level, normality, lognormality, input],
-  );
+  const { test, input, request } = useMultiGroupRequest(analysis, table, { configured, normality, lognormality, seed });
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readMultiGroupReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.columns ?? []).map((c) => [c.id, c.label])), [input]);

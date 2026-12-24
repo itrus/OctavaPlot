@@ -6,8 +6,9 @@ import { chartTypesFor } from '../../../model/graph/chartTypes';
 import { dataLayer } from '../../../model/graph/style';
 import type { Chart, ChartType, DataTable, Id } from '../../../model/types';
 import { useCommands, useProject } from '../../../state/AppContext';
-import { addAnalysis, composeCommands, patchLook, patchStyle, patchSummary, setChartType, setNonlinearTest, type Command } from '../../../state/commands';
-import { DEFAULT_NONLINEAR_TEST } from '../../../model/inference/nonlinear/nonlinear';
+import { addAnalysis, composeCommands, patchLook, patchStyle, patchSummary, setChartType, setNonlinearTest, setRegressionTest, type Command } from '../../../state/commands';
+import { NEW_REGRESSION_TEST } from '../../../model/inference/regression';
+import { NEW_NONLINEAR_TEST } from '../../../model/inference/nonlinear/nonlinear';
 import { CurveFitSketch, GallerySketch, TypeSketch } from '../../dialogs/GallerySketches';
 
 /** One thumbnail of the Type tab: a chart type, or a look of one that the New Graph gallery offers as a graph of its own. */
@@ -49,7 +50,7 @@ function choicesFor(chart: Chart, table: DataTable, regressionId: Id | undefined
         const id = regressionId ?? newId('analysis');
         return [
           ...(same ? [] : [setChartType(chart.id, t.type)]),
-          ...(regressionId === undefined ? [addAnalysis(id, table.id, 'regression')] : []),
+          ...(regressionId === undefined ? [addAnalysis(id, table.id, 'regression'), setRegressionTest(id, NEW_REGRESSION_TEST, 0.95)] : []),
           patchLook(chart.id, { fit: { ...chart.fit, analysisId: id, band: chart.fit.band === 'none' ? 'confidence' : chart.fit.band } }),
         ];
       };
@@ -59,7 +60,7 @@ function choicesFor(chart: Chart, table: DataTable, regressionId: Id | undefined
         const id = curveId ?? newId('analysis');
         return [
           ...(same ? [] : [setChartType(chart.id, t.type)]),
-          ...(curveId === undefined ? [addAnalysis(id, table.id, 'nonlinear'), setNonlinearTest(id, DEFAULT_NONLINEAR_TEST, 0.95)] : []),
+          ...(curveId === undefined ? [addAnalysis(id, table.id, 'nonlinear'), setNonlinearTest(id, NEW_NONLINEAR_TEST, 0.95)] : []),
           patchLook(chart.id, { fit: { ...chart.fit, analysisId: id, extend: false, band: chart.fit.band === 'none' ? 'confidence' : chart.fit.band } }),
         ];
       };
