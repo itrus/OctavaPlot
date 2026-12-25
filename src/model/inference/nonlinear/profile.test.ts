@@ -67,6 +67,13 @@ function profileSS(fix: number, value: number, start: P): number {
 
 const T975_12 = 2.178812830; // the 0.975 quantile of t with 12 df
 
+/** The parameter rows under the heading of a statistic. */
+function under<T extends { label: string; indent?: boolean }>(rows: readonly T[], statistic: string): T[] {
+  const after = rows.slice(rows.findIndex((r) => r.label === statistic) + 1);
+  const end = after.findIndex((r) => !r.indent);
+  return end < 0 ? after : after.slice(0, end);
+}
+
 describe('the profile-likelihood intervals of the four-parameter curve', () => {
   const reply = read(PROFILE_FREE);
   const g = reply.results[0];
@@ -104,9 +111,11 @@ describe('the profile-likelihood intervals of the four-parameter curve', () => {
 
   it('shows the intervals on the sheet, in the Interpretation and in the Methods', () => {
     const sheet = nonlinearSheet(reply, { dr: 'S' });
-    const row = sheet.rows.find((x) => x.label === '95% CI (profile)');
+    // One group for the statistic: its heading, then a row per parameter.
+    const rows = under(sheet.rows, '95% CI (profile)');
+    const row = rows[0];
     expect(row?.cells[0]).toMatch(/^3\.4\d* to 6\.69/);
-    expect(sheet.rows.filter((x) => x.label === '95% CI (profile)')).toHaveLength(4);
+    expect(rows).toHaveLength(4);
     const text = interpretationText(nonlinearInterpretation(reply, { dr: 'S' }, 'Nonlinear regression', { xLabel: 'X', pooled: false }));
     expect(text).toContain('the profile-likelihood 95% intervals are Bottom [3.437');
     expect(text).toContain('profile-likelihood intervals');
@@ -130,7 +139,7 @@ describe('profile intervals of a bounded fit', () => {
     expect(by('hill').interval[0].value).toBeCloseTo(1.088617, 4);
     expect(by('bottom').interval.map((v) => v.value)).toEqual([expect.closeTo(-3.9319346, 4), expect.closeTo(7.362902, 4)]);
     const sheet = nonlinearSheet(reply, { dr: 'S' });
-    expect(sheet.rows.filter((x) => x.label === '95% CI (profile)').some((x) => x.cells[0].includes('cut at the upper bound'))).toBe(true);
+    expect(under(sheet.rows, '95% CI (profile)').some((x) => x.cells[0].includes('cut at the upper bound'))).toBe(true);
     expect(nonlinearNotes(g, { dr: 'S' }, reply).map((x) => x.text).join('\n')).toContain('The profile of Top, HillSlope met a bound of the Options');
   });
 });
@@ -148,7 +157,7 @@ describe('the EC50 of a log10 scale', () => {
     expect(ec.interval[0].value).toBeCloseTo(0.4743768, 4);
     expect(ec.interval[1].value).toBeCloseTo(0.5459618, 4);
     const sheet = nonlinearSheet(reply, { lg: 'S' });
-    expect(sheet.rows.filter((x) => x.label === '95% CI (profile)')).toHaveLength(5);
+    expect(under(sheet.rows, '95% CI (profile)')).toHaveLength(5);
   });
 });
 

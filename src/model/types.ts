@@ -1107,7 +1107,7 @@ export interface RepeatedTest {
 export type PAdjust = 'none' | 'holm' | 'bonferroni' | 'hochberg' | 'hommel' | 'bh';
 
 /** The curves of a nonlinear regression: the four-parameter dose-response curve, the same with the Hill slope fixed at 1 or -1 (the sign of the trend), the hyperbola (one-site binding, Michaelis-Menten), exponential decay and growth, and (since 22 December 2026, contract 57) the logistic, Gompertz, Gaussian peak, substrate-inhibition and Weibull growth curves, and (since 22 December 2026, contract 74) the two-phase decay and the two-site binding curve. */
-export type NonlinearModel = 'dr4' | 'dr3' | 'hyperbola' | 'expDecay' | 'expGrowth' | 'logistic' | 'gompertz' | 'gaussian' | 'substrate' | 'weibull' | 'twoPhase' | 'twoSite';
+export type NonlinearModel = 'dr4' | 'dr3' | 'dr5' | 'hyperbola' | 'expDecay' | 'expGrowth' | 'logistic' | 'gompertz' | 'gaussian' | 'substrate' | 'weibull' | 'twoPhase' | 'twoSite';
 /** The X of a dose-response curve is the concentration, or its base 10 logarithm. */
 export type NonlinearXScale = 'conc' | 'log10';
 
@@ -1198,6 +1198,8 @@ export interface RegressionTest {
   rout?: number;
   /** Since 24 December 2026 (contract 95): the fit is by iteratively reweighted least squares with Lorentzian weights instead of least squares (estimates only); only the origin and the degree go with it. Absent = least squares. */
   irls?: true;
+  /** Since 25 December 2026: the most steps of the robust fit, 1 to 1000; absent = 200. Only with `irls`. */
+  irlsMax?: number;
   /** Since 22 December 2026 (contract 54): the straight line fitted at these quantiles (1 to 9 numbers above 0 and below 1, ascending; quantreg::rq) beside the least-squares fit; absent = none. Only a straight line with Y as it is and no weights. */
   quantiles?: number[];
   /** Since 22 December 2026 (contract 55): a smooth trend with a confidence band (mgcv::gam, REML) beside the least-squares fit; absent = none. Not with weights. */
@@ -1259,7 +1261,7 @@ export interface OutliersTest {
   q: number;
 }
 
-/** A parameter of a nonlinear curve held at a value (`fixed`), or kept between bounds (`lower`, `upper`; either may be left out), by the key of the parameter (`bottom`, `top`, `ec50` or `logec50`, `hill`, `bmax`, `kd`, `y0`, `plateau`, `k`). */
+/** A parameter of a nonlinear curve held at a value (`fixed`), or kept between bounds (`lower`, `upper`; either may be left out), by the key of the parameter (`bottom`, `top`, `ec50` or `logec50`, `hill`, `sym`, `bmax`, `kd`, `y0`, `plateau`, `k`). */
 export interface ParameterConstraint {
   fixed?: number;
   lower?: number;
@@ -1271,10 +1273,14 @@ export interface NonlinearTest {
   model: NonlinearModel;
   /** Dose-response curves only. */
   xScale: NonlinearXScale;
+  /** The graphs of the curve get a log X axis. A dose-response curve is also fitted to log10 of the X column (then `xScale` is 'log10'), giving the LogEC50; absent = X as it is. */
+  logX?: true;
   /** A dose-response curve also gives the concentration of this percent of the effect (the EC80 for 80), with its interval; absent = none. */
   ecx?: number;
   /** Since 21 December 2026 (contract 41): a second curve fitted to the same points and compared with this one (never the same curve); absent = none. */
   compareWith?: NonlinearModel;
+  /** Since 25 December 2026: show whether each parameter is the same in all the series (and give it in the R script); absent = not shown. */
+  compareSeries?: true;
   /** Since 21 December 2026 (contract 42): parameters of this curve fixed at a value or kept between bounds, by key; absent = every parameter free. */
   constraints?: Record<string, ParameterConstraint>;
   /** Since 21 December 2026 (contract 43): also give the profile-likelihood interval of each parameter (stats::confint of the nls fit); absent = the t intervals only. */
@@ -1285,6 +1291,8 @@ export interface NonlinearTest {
   rout?: number;
   /** Since 24 December 2026 (contract 95): the fit is by iteratively reweighted least squares with Lorentzian weights instead of least squares (estimates only); only the X scale, ECx and constraints go with it. Absent = least squares. */
   irls?: true;
+  /** Since 25 December 2026: the most steps of the robust fit, 1 to 1000; absent = 200. Only with `irls`. */
+  irlsMax?: number;
   /** Since 24 December 2026 (contract 93): a nonlinear mixed-effects model, every Y series a subject with the same curve; the keys of the parameters that vary between subjects (nlme). Never with the other analysis options of this test (they are dropped). */
   mixed?: { random: string[] };
   /** Since 22 December 2026 (contract 49): measured Y values whose X is read off the curve (unknowns of a standard curve); absent = none. Not with weights. */

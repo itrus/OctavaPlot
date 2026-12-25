@@ -1,7 +1,7 @@
 import { withSoftware } from '../../model/inference/rReply';
 import { useContentOut, type ContentOut } from './useContentOut';
 import { useMemo } from 'react';
-import { nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../../model/inference/nonlinear/nonlinear';
+import { fittedInput, logTransforms, nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../../model/inference/nonlinear/nonlinear';
 import { readNonlinearReply } from '../../model/inference/nonlinear/nonlinearReply';
 import { nonlinearInterpretation, nonlinearNotes, nonlinearPlotFits, nonlinearPointsSheets, nonlinearSheet } from '../../model/inference/nonlinear/nonlinearText';
 import { predictTables } from '../../model/inference/predict/predictText';
@@ -45,33 +45,48 @@ function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; o
   const request = useMemo(
     // The options are compared by value: nonlinearTestOf makes a new object at each render.
     () => (configured && test && input && analysis ? nonlinearRequest(test, analysis.level, input) : null),
-    [configured, test?.model, test?.xScale, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, test?.rout, test?.irls, JSON.stringify(test?.unknowns), test?.potency?.reference, test?.area?.from, test?.area?.to, JSON.stringify(test?.quantities), test?.bootstrap, JSON.stringify(test?.predict), analysis?.level, input],
+    [configured, test?.model, test?.xScale, test?.logX, test?.ecx, test?.compareWith, JSON.stringify(test?.constraints), test?.profile, test?.weighting, test?.rout, test?.irls, test?.irlsMax, JSON.stringify(test?.unknowns), test?.potency?.reference, test?.area?.from, test?.area?.to, JSON.stringify(test?.quantities), test?.bootstrap, JSON.stringify(test?.predict), analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readNonlinearReply(r.shown)), [r.shown]);
   const labels = useMemo(() => Object.fromEntries((input?.series ?? []).map((s) => [s.id, s.label])), [input]);
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !table || !input) return null;
-    const reply = read.reply;
-    const rInput = request ? nonlinearRScript(request, labels, table.name, input.xLabel) : '';
-    if (request && 'irls' in request.options) return irlsContent(reply.results, labels, 'Nonlinear regression', rInput, reply.provenance, precision);
-    const plots = nonlinearPlotFits(reply, labels, input.series, precision);
+    // With log10 of X taken here, R never sees the rows with no logarithm: they are counted here, and positions are those of the rows it got.
+    const used = test ? fittedInput(test, input) : input;
+    const unused = (id: string) => (input.series.find((s) => s.id === id)?.x.length ?? 0) - (used.series.find((s) => s.id === id)?.x.length ?? 0);
+    const reply = { ...read.reply, results: read.reply.results.map((g) => (unused(g.id) > 0 ? { ...g, dropped: unused(g.id), droppedByLog: true } : g)) };
+    const noLog = input.series.filter((s) => !used.series.some((u) => u.id === s.id)).map((s) => s.label);
+    const compareSeries = test?.compareSeries === true;
+    const rInput = request ? nonlinearRScript(request, labels, table.name, input.xLabel, compareSeries) : '';
+    if (request && 'irls' in request.options) {
+      const robust = irlsContent(reply.results, labels, 'Nonlinear regression', rInput, reply.provenance, precision, test !== null && logTransforms(test) ? 'log10 X' : 'X');
+      const left = [
+        ...reply.results.filter((g) => unused(g.id) > 0).map((g) => ({ id: g.id, label: labels[g.id] ?? g.id, text: `Left out, having an X of 0 or less and so no logarithm: ${unused(g.id)}.` })),
+        ...(noLog.length > 0 ? [{ id: 'nolog', label: 'Series', text: `Not fitted, having no X above 0: ${noLog.join(', ')}.` }] : []),
+      ];
+      return { ...robust, notes: [...left, ...(robust.notes ?? [])] };
+    }
+    const plots = nonlinearPlotFits(reply, labels, used.series, precision);
+    // R always compares the series; it is shown only when asked for.
+    const asked = compareSeries ? reply : { ...reply, comparison: [] };
     return {
-      sheet: nonlinearSheet(reply, labels, precision),
-      interpretation: nonlinearInterpretation(reply, labels, 'Nonlinear regression', input, precision),
-      residuals: nonlinearPointsSheets(reply, labels, input.series, precision),
+      sheet: nonlinearSheet(asked, labels, precision),
+      interpretation: nonlinearInterpretation(asked, labels, 'Nonlinear regression', used, precision),
+      residuals: nonlinearPointsSheets(reply, labels, used.series, precision),
       // A result from before contract 40 flags points by their leverage only; since then by the influence measures of the tangent plane.
       residualsNote: reply.results.some((g) => g.diagnostics?.outlier !== undefined)
         ? 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised) and by the standard error without the point (studentised), its leverage, and how much the curve changes without it (Cook\'s distance, DFFITS, the covariance ratio, DFBETAS), all on the tangent plane of the curve: approximations. "Influential by" names the measures past the rules of R\'s influence.measures.'
         : 'Each point with its residual (Y − fitted), the residual divided by its standard error (standardised, with the leverage of the tangent plane) and its leverage: how much the curve at the point depends on its own Y. "High leverage" marks a leverage above 3k/n (k parameters, n points).',
       residualPlots: plots.fits.length > 0 ? plots.fits : undefined,
-      tables: [...routTables(reply.results, labels, precision), ...predictTables(reply.results, labels, reply.options.level, reply.options.weighting !== undefined, precision), ...areaTables(reply.results, labels, reply.options.level, precision), ...quantitiesTables(reply.results, labels, reply.options.level, precision), ...bootstrapTables(reply.results, labels, reply.options.level, precision), ...potencyTables(reply.potency, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, false, precision)],
+      tables: [...routTables(reply.results, table, test !== null && logTransforms(test)), ...predictTables(reply.results, labels, reply.options.level, reply.options.weighting !== undefined, precision), ...areaTables(reply.results, labels, reply.options.level, precision), ...quantitiesTables(reply.results, labels, reply.options.level, precision), ...bootstrapTables(reply.results, labels, reply.options.level, precision), ...potencyTables(reply.potency, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, false, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? 'R could not fit a curve to any series. The notes below say why.' : undefined,
       notes: [
+        ...(noLog.length > 0 ? [{ id: 'nolog', label: 'Series', text: `Not fitted, having no X above 0: ${noLog.join(', ')}.` }] : []),
         ...(input.empty.length > 0 ? [{ id: 'empty', label: 'Series', text: `Not fitted: ${input.empty.join(', ')} ${input.empty.length === 1 ? 'has' : 'have'} no pair of X and Y values.` }] : []),
-        ...reply.results.flatMap((g) => nonlinearNotes(g, labels, reply)),
+        ...reply.results.flatMap((g) => nonlinearNotes(g, labels, asked)),
         ...plots.notes,
         ...routNotes(reply.results, labels, request !== null && 'rout' in request.options),
         ...unknownsNotes(reply.results, labels),
@@ -81,7 +96,7 @@ function ClassicNonlinearView({ analysisId, onContent }: { analysisId: string; o
         ...bootstrapNotes(reply.results, labels),
       ],
     };
-  }, [read, labels, precision, request, table, input]);
+  }, [read, labels, precision, request, table, input, test?.compareSeries]);
 
   const { setStatus } = useCommands();
   const { setView } = useNavigation();

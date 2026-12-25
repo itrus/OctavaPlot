@@ -69,7 +69,7 @@ function ClassicRegressionView({ analysisId, onContent }: { analysisId: string; 
       quantilePlots: quantilePlotFits(reply.results, labels),
       smoothPlots: smoothPlotFits(reply.results, labels, reply.options.level),
       segmentedPlots: segmentedPlotFits(reply.results, labels, reply.options.level),
-      tables: [...routTables(reply.results, labels, precision), ...lineComparisonTables(reply.lineComparison, labels, reply.options.level, precision), ...segmentedTables(reply.results, labels, reply.options.level, precision), ...smoothTables(reply.results, labels, reply.options.level, precision), ...quantileTables(reply.results, labels, reply.options.level, precision), ...robustTables(reply.results, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, true, precision)],
+      tables: [...(table ? routTables(reply.results, table) : []), ...lineComparisonTables(reply.lineComparison, labels, reply.options.level, precision), ...segmentedTables(reply.results, labels, reply.options.level, precision), ...smoothTables(reply.results, labels, reply.options.level, precision), ...quantileTables(reply.results, labels, reply.options.level, precision), ...robustTables(reply.results, labels, reply.options.level, precision), ...unknownsTables(reply.results, labels, reply.options.level, true, precision)],
       rInput,
       rOutput: withSoftware(reply.results.map((g) => `# ${labels[g.id] ?? g.id}\n${g.output.trim()}`).join('\n\n'), reply.provenance, rInput),
       banner: reply.status === 'failed' ? `R could not fit ${fitsCurve(reply) ? 'a curve' : 'a line'} to any series. The notes below say why.` : undefined,

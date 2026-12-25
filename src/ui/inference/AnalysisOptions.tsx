@@ -15,7 +15,7 @@ export interface OptionTab {
  * number of resamples) above the display options (with the Shapiro-Wilk checkboxes when `shapiro`). Run calls `onRun`; it is disabled, and Enter does
  * nothing, while `ready` is false (a field typed wrong).
  */
-export function AnalysisOptionsDialog({ title, about, ready = true, onRun, onClose, display, onDisplay, shapiro = false, mainLabel = 'Test', tabs = [], more, children }: {
+export function AnalysisOptionsDialog({ title, about, ready = true, onRun, onClose, display, onDisplay, shapiro = false, wide, mainLabel = 'Test', tabs = [], more, children }: {
   title: string;
   about: ReactNode;
   ready?: boolean;
@@ -24,13 +24,15 @@ export function AnalysisOptionsDialog({ title, about, ready = true, onRun, onClo
   display: DisplayChoice;
   onDisplay: (next: DisplayChoice) => void;
   shapiro?: boolean;
+  /** A wider window, for many buttons side by side. */
+  wide?: boolean;
   mainLabel?: string;
   tabs?: ReadonlyArray<OptionTab>;
   more?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <Modal title={title} confirmLabel="Run" onConfirm={onRun} onClose={onClose} confirmDisabled={!ready}>
+    <Modal wide={wide} title={title} confirmLabel="Run" onConfirm={onRun} onClose={onClose} confirmDisabled={!ready}>
       <p className="muted">{about}</p>
       <OptionTabs
         tabs={[

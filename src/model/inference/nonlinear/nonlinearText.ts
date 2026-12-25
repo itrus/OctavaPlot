@@ -1,8 +1,8 @@
-import type { Sheet } from '../../project/resultSheet';
+import type { Sheet, SheetRow } from '../../project/resultSheet';
 import type { Id } from '../../types';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
-import { routMethods } from '../rout/routText';
-import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from '../report';
+import { routMethods, routRows } from '../rout/routText';
+import { byStatistic, ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from '../report';
 import type { RInterval } from '../rReply';
 import type { NonlinearInput } from './nonlinear';
 import { NONLINEAR_INFO } from './nonlinear';
@@ -29,26 +29,43 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
   const ok = (f: (g: NonlinearResult) => string) => (c: Col) => (c.result && c.result.unavailable === undefined ? f(c.result) : '');
   const rows = [
     row('n', 'Number of points fitted', (c) => (c.result ? String(c.result.n) : '')),
+    ...routRows(cols.map((c) => c.result?.rout)),
     ...(reply.results.some((g) => g.dropped > 0) ? [row('dropped', 'Points left out (X of 0 or less)', (c) => (c.result && c.result.dropped > 0 ? String(c.result.dropped) : ''))] : []),
     row('df', 'Degrees of freedom', ok((g) => String(g.df ?? ''))),
     row('r2', 'R squared', ok((g) => n(g.rSquared, precision)), ok((g) => exact(g.rSquared))),
     row('adj', 'Adjusted R squared', ok((g) => n(g.adjustedRSquared, precision)), ok((g) => exact(g.adjustedRSquared))),
     row('sigma', 'Residual standard error (Sy.x)', ok((g) => n(g.sigma, precision)), ok((g) => exact(g.sigma))),
     row('ss', 'Sum of squares of the residuals', ok((g) => n(g.sumSq, precision)), ok((g) => exact(g.sumSq))),
+    // A weighted fit's likelihood needs its weights, which the reply does not carry.
+    ...(reply.options.weighting === undefined ? [row('aicc', 'AICc', ok((g) => { const v = aicc(g); return v === null ? '' : n({ value: v }, precision); }), ok((g) => { const v = aicc(g); return v === null ? '' : exact({ value: v }); }))] : []),
   ];
   const first = reply.results.find((g) => g.coefficients.length > 0);
+  const blocks: SheetRow[][] = [];
   (first?.coefficients ?? []).forEach((c0, i) => {
     const of = (g: NonlinearResult | undefined) => g?.coefficients[i];
-    rows.push(gap(`g-c${i}`));
-    rows.push(row(`c${i}`, c0.name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
-    rows.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
-    rows.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g)?.interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g)?.interval) : '')), { indent: true }));
+    const block: SheetRow[] = [];
+    block.push(row(`c${i}`, c0.name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
+    block.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
+    block.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g)?.interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g)?.interval) : '')), { indent: true }));
     // The profile-likelihood interval (contract 43), beside the t interval.
     if (reply.results.some((g) => g.profile !== undefined)) {
       const pr = (g: NonlinearResult) => g.profile?.coefficients.find((p) => p.name === c0.name);
-      rows.push(row(`c${i}pi`, `${level} CI (profile)`, ok((g) => { const p = pr(g); return p ? profileSpan(p, precision) : ''; }), ok((g) => { const p = pr(g); return p ? spanExact(p.interval) : ''; }), { indent: true }));
+      block.push(row(`c${i}pi`, `${level} CI (profile)`, ok((g) => { const p = pr(g); return p ? profileSpan(p, precision) : ''; }), ok((g) => { const p = pr(g); return p ? spanExact(p.interval) : ''; }), { indent: true }));
     }
+    blocks.push(block);
   });
+  const derived = reply.results.find((g) => g.derived.length > 0);
+  derived?.derived.forEach((d0, i) => {
+    const of = (g: NonlinearResult | undefined) => g?.derived[i];
+    const block: SheetRow[] = [];
+    block.push(row(`d${i}`, d0.name, ok((g) => n(of(g)?.value, precision)), ok((g) => exact(of(g)?.value))));
+    block.push(row(`d${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g)?.interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g)?.interval) : '')), { indent: true }));
+    if (d0.name === 'EC50' && reply.results.some((g) => g.profile?.ec50 !== undefined)) {
+      block.push(row(`d${i}pi`, `${level} CI (profile)`, ok((g) => (g.profile?.ec50 ? span(g.profile.ec50.interval, precision) : '')), ok((g) => (g.profile?.ec50 ? spanExact(g.profile.ec50.interval) : '')), { indent: true }));
+    }
+    blocks.push(block);
+  });
+  rows.push(...byStatistic(blocks, cols.length));
   const fixed = reply.results.find((g) => g.fixed.length > 0);
   fixed?.fixed.forEach((f, i) => {
     rows.push(row(`fixed${i}`, `${f.name} (fixed)`, ok((g) => n(g.fixed[i]?.value, precision)), ok((g) => exact(g.fixed[i]?.value))));
@@ -58,16 +75,6 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
   bounded?.bounds.forEach((b0, i) => {
     const of = (g: NonlinearResult) => g.bounds.find((b) => b.key === b0.key);
     rows.push(row(`bnd${i}`, `${b0.name} (bounds)`, ok((g) => { const b = of(g); return b ? boundsText(b, precision) : ''; })));
-  });
-  const derived = reply.results.find((g) => g.derived.length > 0);
-  if (derived) rows.push(gap('g-derived'));
-  derived?.derived.forEach((d0, i) => {
-    const of = (g: NonlinearResult | undefined) => g?.derived[i];
-    rows.push(row(`d${i}`, d0.name, ok((g) => n(of(g)?.value, precision)), ok((g) => exact(of(g)?.value))));
-    rows.push(row(`d${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g)?.interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g)?.interval) : '')), { indent: true }));
-    if (d0.name === 'EC50' && reply.results.some((g) => g.profile?.ec50 !== undefined)) {
-      rows.push(row(`d${i}pi`, `${level} CI (profile)`, ok((g) => (g.profile?.ec50 ? span(g.profile.ec50.interval, precision) : '')), ok((g) => (g.profile?.ec50 ? spanExact(g.profile.ec50.interval) : '')), { indent: true }));
-    }
   });
   const checks = checkSheetRows(cols, (c) => (c.result && c.result.unavailable === undefined ? c.result.diagnostics : undefined), precision);
   if (checks.length > 0) rows.push(gap('g-checks'), ...checks);
@@ -91,6 +98,16 @@ export function nonlinearSheet(reply: NonlinearReply, labels: Labels, precision 
   return { corner: NONLINEAR_INFO[reply.options.model].label + (reply.options.weighting === undefined ? '' : `, weighted ${weightingName(reply.options.weighting)}`), columns: cols.map((c) => ({ id: c.id, label: c.label })), rows };
 }
 
+/** The corrected Akaike criterion of an unweighted least-squares fit, as R's AIC of the nls fit plus the small-sample term; null when it has none. */
+function aicc(g: NonlinearResult): number | null {
+  const ss = g.sumSq?.value;
+  if (g.df === undefined || !(typeof ss === 'number' && ss > 0)) return null;
+  const points = g.df + g.coefficients.length;
+  const k = g.coefficients.length + 1; // the parameters and the residual variance
+  if (points - k - 1 <= 0) return null;
+  return points * (Math.log(2 * Math.PI) + 1 + Math.log(ss / points)) + 2 * k + (2 * k * (k + 1)) / (points - k - 1);
+}
+
 /** The bounds of a parameter in words: "0 to 90 (reached the upper bound)"; a missing bound is open. */
 function boundsText(b: { lower?: number; upper?: number; reached?: 'lower' | 'upper' }, precision = PRECISION_DEFAULT): string {
   return `${b.lower === undefined ? 'no lower bound' : fmt(b.lower, precision)} to ${b.upper === undefined ? 'no upper bound' : fmt(b.upper, precision)}${b.reached ? ` (reached the ${b.reached} bound)` : ''}`;
@@ -107,7 +124,8 @@ export function nonlinearNotes(g: NonlinearResult, labels: Labels, reply: Nonlin
   const out: ResultNote[] = [];
   const label = labels[g.id] ?? g.id;
   if (g.unavailable) out.push({ id: g.id, label, text: `No curve: ${g.unavailable}.` });
-  if (g.dropped > 0) out.push({ id: g.id, label, text: `${g.dropped} ${g.dropped === 1 ? 'point has' : 'points have'} an X of 0 or less, which the curve cannot take on the concentration scale, and ${g.dropped === 1 ? 'was' : 'were'} left out (give X as its logarithm and choose "X is log10 of the concentration" to keep ${g.dropped === 1 ? 'it' : 'them'}).` });
+  if (g.dropped > 0 && g.droppedByLog) out.push({ id: g.id, label, text: `${g.dropped} ${g.dropped === 1 ? 'point has' : 'points have'} an X of 0 or less, which has no logarithm, and ${g.dropped === 1 ? 'was' : 'were'} left out (untick the log X option to keep ${g.dropped === 1 ? 'it' : 'them'}).` });
+  else if (g.dropped > 0) out.push({ id: g.id, label, text: `${g.dropped} ${g.dropped === 1 ? 'point has' : 'points have'} an X of 0 or less, which the curve cannot take on the concentration scale, and ${g.dropped === 1 ? 'was' : 'were'} left out (give X as its logarithm and choose "X is log10 of the concentration" to keep ${g.dropped === 1 ? 'it' : 'them'}).` });
   for (const f of g.fixed) out.push({ id: g.id, label, text: f.byUser ? `${f.name} is fixed at ${fmt(f.value.value)} in the Options: the curve has one parameter fewer, and one degree of freedom more.` : `${f.name} is fixed at ${fmt(f.value.value)}: ${f.reason}.` });
   if (g.unavailable === undefined && g.bounds.length > 0 && g.bounds.every((b) => b.reached === undefined)) out.push({ id: g.id, label, text: `The fit stayed inside the bounds of ${g.bounds.map((b) => b.name).join(', ')}: they did not change it.` });
   for (const w of g.warnings) out.push({ id: g.id, label, text: `R: ${w.replace(/\s+/g, ' ')}.` });
@@ -158,7 +176,7 @@ export function nonlinearInterpretation(reply: NonlinearReply, labels: Labels, h
   }
   const x = input.xLabel || 'X';
   const methods: Rich[] = [
-    r`A ${b('nonlinear regression')} of Y on ${x} was fitted to each series by least squares with ${b('nls')}: ${b(info.label)}, ${info.equation}${reply.options.model === 'dr3' ? ' (the Hill slope was fixed at 1, or at -1 when Y falls with X, as the trend of the data showed)' : ''}. ${input.pooled ? 'Every replicate was a point of its own. ' : ''}Points with a missing X or Y were left out${reply.options.model === 'dr4' || reply.options.model === 'dr3' ? (reply.options.xScale === 'log10' ? '; X was taken as the base 10 logarithm of the concentration, so the curve has a LogEC50 and the EC50 is 10 to its power' : '; X was the concentration, and points with an X of 0 or less were left out') : ''}. The starting values come from the data (the extremes of Y and the X halfway between them); if the first start did not converge other starts and the port algorithm with bounds were tried.`,
+    r`A ${b('nonlinear regression')} of Y on ${x} was fitted to each series by least squares with ${b('nls')}: ${b(info.label)}, ${info.equation}${reply.options.model === 'dr3' ? ' (the Hill slope was fixed at 1, or at -1 when Y falls with X, as the trend of the data showed)' : ''}. ${input.pooled ? 'Every replicate was a point of its own. ' : ''}Points with a missing X or Y were left out${info.doseResponse ? (reply.options.xScale === 'log10' ? `; X was taken as the base 10 logarithm of the concentration, so the curve has a LogEC50 and the EC50 is 10 to its power${reply.results.some((g) => g.droppedByLog) ? '; points with an X of 0 or less, which have no logarithm, were left out' : ''}` : '; X was the concentration, and points with an X of 0 or less were left out') : ''}. The starting values come from the data (the extremes of Y and the X halfway between them); if the first start did not converge other starts and the port algorithm with bounds were tried.`,
     ...(reply.options.weighting !== undefined ? [weightingMethods(reply.options.weighting)] : []),
     r`The ${b('coefficients')} are given with their asymptotic standard errors and ${level} confidence intervals (t distribution); the ${b('derived quantities')} (EC50 from LogEC50, the span, ECx, half-life or doubling time) have intervals by the ${b('delta method')} or by transforming the ends of the interval of a coefficient. ${b('R²')} is 1 minus the residual sum of squares over the total sum of squares. The ${b('curve')} on a graph, with its confidence and prediction bands, comes from the same fit by the delta method.`,
     ...(done >= 2 ? [r`With more than one series, the ${b('extra sum-of-squares F test')} compares, for each parameter, a fit that shares it among the series (the others kept separate) with the separate fits: F = ((SS shared - SS separate) / (df shared - df separate)) / (SS separate / df separate). A small P value says the parameter is not the same; the last test shares all of them (one curve for all). Each of these fits is a result of its own: the ${b('common value')} of the shared parameter (or parameters) is given with its standard error and interval from that fit, as the sheet shows; a parameter that the test rejected has a common value that describes no series well, so the Interpretation gives it only when the test did not reject it.`] : []),

@@ -67,7 +67,10 @@ describe('the reply, its sheet and its words', () => {
     expect(sheet.columns.map((c) => c.label)).toEqual(['Passed', 'Separated']);
     expect(row('c1')?.label).toBe('B1 (slope)');
     expect(row('c1')?.cells).toEqual(['1.505', '']);
-    expect(row('c1z')?.label).toBe('z (Wald)');
+    expect(row('c1z')?.label).toBe('B1 (slope)');
+    expect(sheet.rows.find((r) => r.label === 'z (Wald)')?.blank).toBeFalsy();
+    // Grouped by statistic: every value, then every SE, then every CI.
+    expect(sheet.rows.map((r) => r.key).filter((k) => /^c\d/.test(k)).slice(0, 6)).toEqual(['c0', 'c1', 'c0se', 'c1se', 'c0ci', 'c1ci']);
     expect(row('or')?.cells[0]).toBe('4.503');
     expect(row('orci')?.cells[0]).toBe('1.698 to 23.22');
     expect(row('x0')?.label).toBe('X at 50% probability');

@@ -20,12 +20,13 @@ test('with the real R: the outlier is removed from a line, listed, and the Optio
   await page.locator('.nav-item').filter({ hasText: /regression/i }).first().click();
   await page.getByRole('button', { name: 'Options…' }).click();
   // A saved analysis that says nothing is least squares.
-  await expect(page.getByRole('combobox', { name: 'Fitting method' })).toHaveValue('ols');
-  await page.getByRole('combobox', { name: 'Fitting method' }).selectOption('rout');
+  await expect(page.getByRole('radio', { name: 'Least squares (OLS)' })).toBeChecked();
+  await page.getByRole('radio', { name: /ROUT/ }).click();
   await page.getByRole('button', { name: 'Run' }).click();
   await page.getByRole('tab', { name: 'Removed outliers' }).click({ timeout: 30000 });
-  await expect(page.getByRole('table').first()).toContainText('Point 4');
-  await expect(page.getByRole('table').first()).toContainText('30');
+  // The tab is laid out as the table of data: row 4, with its X and the removed Y, and no other Y.
+  await expect(page.getByRole('table').first().getByRole('row', { name: /^4 / })).toHaveText('4430');
+  await expect(page.getByRole('table').first().getByRole('row', { name: /^5 / })).toHaveText('55');
   await page.getByRole('tab', { name: 'Interpretation' }).click();
   await expect(page.getByText(/1 point was removed/)).toBeVisible();
   await page.getByRole('tab', { name: 'R output' }).click();
@@ -34,7 +35,7 @@ test('with the real R: the outlier is removed from a line, listed, and the Optio
   await expect(page.getByRole('textbox', { name: 'ROUT Q (%)' })).toHaveValue('1');
 
   // The robust fit alone: estimates and weights, no standard errors.
-  await page.getByRole('combobox', { name: 'Fitting method' }).selectOption('irls');
+  await page.getByRole('radio', { name: 'Robust (IRLS)' }).click();
   await page.getByRole('button', { name: 'Run' }).click();
   await page.getByRole('tab', { name: 'Robust weights' }).click({ timeout: 30000 });
   await expect(page.getByRole('table').first()).toContainText('Point 4');

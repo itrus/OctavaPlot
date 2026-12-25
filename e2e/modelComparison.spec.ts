@@ -115,6 +115,7 @@ test('a nonlinear regression compared with another curve: the comparison, and th
   await expect(page.getByText(/special case of it/).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await page.getByRole('tab', { name: 'Compare', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Curve to compare with' })).toHaveValue('expDecay');
   expect(errors).toEqual([]);
 });

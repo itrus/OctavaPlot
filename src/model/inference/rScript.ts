@@ -1,4 +1,4 @@
-import { IRLS_FUNCTION, irlsCurveLoop, irlsLineLoop } from './rout/irlsScript';
+import { NLS_FALLBACKS, irlsFunction, irlsCurveLoop, irlsLineLoop } from './rout/irlsScript';
 import type { CorrelationMethod, FitWeighting, Id, NonlinearModel, PAdjust, ParameterConstraint, TestSides } from '../types';
 import { ESTIMATION_SEED_DEFAULT } from './estimation/estimationReply';
 import { REML_PROFILE_LINES } from './repeated/remlProfileScript';
@@ -12,7 +12,7 @@ import { countGroups, INTERVAL_INFO, type ContingencyRequest } from './contingen
 import type { MatchedRequest } from './matched';
 import { ADJUST_INFO, R_ADJUST } from './pvalues/adjust';
 import type { LogRankRequest } from './survival/logrank';
-import type { NonlinearRequest } from './nonlinear/nonlinear';
+import { NONLINEAR_INFO, type NonlinearRequest } from './nonlinear/nonlinear';
 import type { RepeatedRequest } from './repeated/repeated';
 import type { AssumptionsRequest } from './assumptions/assumptions';
 import type { TwoWayRequest } from './twoway/twoway';
@@ -885,7 +885,7 @@ export function regressionRScript(request: RegressionRequest, labels: Record<Id,
       '# Estimates and weights only: no standard errors, intervals or P values. A row with the X or the Y value empty or excluded is left out; replicates are pooled.',
       ...note,
       '',
-      ...IRLS_FUNCTION,
+      ...irlsFunction(request.options.irlsMax),
       '',
       'series <- list(',
       ...series.map((s, i) => `  ${rString(names[s.id])} = data.frame(x = ${vec(s.x)}, y = ${vec(s.y)})${i < series.length - 1 ? ',' : ''}`),
@@ -1218,7 +1218,7 @@ export function estimationRScript(groups: ReadonlyArray<{ id: Id; values: readon
   const { names, note } = scriptNames(groups.map((g) => g.id), labels);
   const levelText = rNumber(level);
   if (paired) return [
-    `# OctavaPlot: estimation plot of ${rString(tableName)}: the mean of the differences of the pairs (second column minus first), base R.`,
+    `# OctavaPlot: estimation plot of ${rString(tableName)}: the mean of the differences of the pairs (the second vector below minus the first, the control), base R.`,
     '# The BCa (bias-corrected and accelerated) bootstrap interval: 5000 resamples of the pairs, a fixed seed.',
     ...note,
     '',
@@ -1428,13 +1428,17 @@ export function logRankRScript(request: LogRankRequest, labels: Record<Id, strin
   ].join('\n');
 }
 
+/** What is added to log10 of the EC50, times 1 / HillSlope, for the ECx: the asymmetry S of the five-parameter curve enters it. */
+const ecxShift = (model: NonlinearModel, ecx: number, from: string): string =>
+  model === 'dr5' ? `log10((2^(1 / ${from}[["sym"]]) - 1) / ((${ecx} / 100)^(-1 / ${from}[["sym"]]) - 1))` : `log10(${ecx} / ${100 - ecx})`;
+
 /** The R script of a nonlinear regression: stats::nls with the starting values the server uses, the coefficients with t intervals, what is derived from them, and the comparison of the series. */
-export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, string>, tableName: string, xLabel: string): string {
+export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, string>, tableName: string, xLabel: string, compareSeries = true): string {
   const series = request.input.series;
   const { names, note } = scriptNames(series.map((g) => g.id), labels);
   const { model, xScale, level } = request.options;
   const ecx = 'ecx' in request.options ? request.options.ecx : undefined;
-  const dose = model === 'dr4' || model === 'dr3';
+  const dose = NONLINEAR_INFO[model].doseResponse;
   const log = xScale === 'log10';
   const vec = (values: number[]) => `c(${values.join(', ')})`;
   const lv = rNumber(level);
@@ -1449,7 +1453,7 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     const derived = [
       ...(hasFixed ? [`  allp <- c(est, c(${cp.fixed.map(([k, v]) => `${k} = ${rNumber(v)}`).join(', ')}))   # with the fixed parameters`] : []),
       ...(log && dose ? [`  cat("EC50:", 10^${all}[["logec50"]], "\\n")`] : []),
-      ...(ecx !== undefined && model === 'dr4' ? [`  cat("EC${ecx}:", ${log ? `10^(${all}[["logec50"]]` : `10^(log10(${all}[["ec50"]])`} + log10(${ecx} / ${100 - ecx}) / ${all}[["hill"]]), "\\n")`] : []),
+      ...(ecx !== undefined && (model === 'dr4' || model === 'dr5') ? [`  cat("EC${ecx}:", ${log ? `10^(${all}[["logec50"]]` : `10^(log10(${all}[["ec50"]])`} + ${ecxShift(model, ecx, all)} / ${all}[["hill"]]), "\\n")`] : []),
       ...(model === 'twoPhase' ? [`  cat("K fast:", ${all}[["kslow"]] + ${all}[["dk"]], " percent fast:", 100 * ${all}[["afast"]] / (${all}[["afast"]] + ${all}[["aslow"]]), "\\n")`] : []),
       ...(model === 'twoSite' ? [`  cat("Kd2:", ${all}[["kd1"]] + ${all}[["dkd"]], " total Bmax:", ${all}[["bmax1"]] + ${all}[["bmax2"]], "\\n")`] : []),
     ];
@@ -1459,7 +1463,7 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
       ...(hasFixed ? [`# Fixed in the Options: ${cp.fixed.map(([k, v]) => `${k} = ${rNumber(v)}`).join(', ')}.`] : []),
       ...note,
       '',
-      ...IRLS_FUNCTION,
+      ...irlsFunction(request.options.irlsMax),
       '',
       'series <- list(',
       ...series.map((g, i) => `  ${rString(names[g.id])} = data.frame(x = ${vec(g.x)}, y = ${vec(g.y)})${i < series.length - 1 ? ',' : ''}`),
@@ -1477,14 +1481,15 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
   const predict = 'predict' in request.options ? request.options.predict : undefined;
   const quantities = 'quantities' in request.options ? request.options.quantities : undefined;
   const bootstrap = 'bootstrap' in request.options && weighting !== 'power' ? request.options.bootstrap : undefined;
-  const potency = 'potency' in request.options && dose && !weighting && !constraints ? request.options.potency : undefined;
+  const potency = 'potency' in request.options && dose && model !== 'dr5' && !weighting && !constraints ? request.options.potency : undefined;
   const rout = 'rout' in request.options && !weighting ? request.options.rout : undefined;
   const ssr = (m: string) => (weighting ? `sum(${m}$m$resid()^2)` : `sum(resid(${m})^2)`);
   return [
     `# OctavaPlot: nonlinear regression (${NONLINEAR_EQUATION[model]}) of the series of ${rString(tableName)}${xLabel ? ` on ${rString(xLabel)}` : ''}, stats::nls, and lmtest (the Durbin-Watson test of the checks).`,
     '# The starting values are taken from the data; the server tries other starts, and the port algorithm with bounds, if this one does not converge.',
     ...(hasFixed ? [`# Fixed in the Options: ${cp.fixed.map(([k, v]) => `${k} = ${rNumber(v)}`).join(', ')} (their values stand in the formula, so they are not estimated).`] : []),
-    ...(cp.bounded ? ['# Bounds from the Options: the port algorithm keeps each parameter between its lower and upper bound; a parameter at a bound has a standard error that assumes it was free.'] : []),
+    ...(cp.bounded && constraints ? ['# Bounds from the Options: the port algorithm keeps each parameter between its lower and upper bound; a parameter at a bound has a standard error that assumes it was free.'] : []),
+    ...(cp.bounded && model === 'dr5' ? ['# The five-parameter curve is fitted by the port algorithm with the asymmetry sym held at 0.001 or more.'] : []),
     ...(weighting ? [weightComment(weighting, 'curve')] : []),
     ...note,
     '',
@@ -1506,22 +1511,29 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     ...(keep ? [`  d <- subset(d, ${keep})  // the curve is not defined elsewhere`.replace('//', '#')] : []),
     ...(weighting === 'power' ? ['  w <- weights_of(d); d$w <- as.numeric(w)'] : weighting ? ['  d$w <- weights_of(d)'] : []),
     '  x <- d$x; y <- d$y',
-    `  ${weighting === 'power' ? 'm <- ' : ''}nls(y ~ ${rhs}, data = d${weighting ? ', weights = w' : ''}, start = ${start}${cp.extra}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))   # scaleOffset: the convergence test of near-exact data`,
+    ...(rout !== undefined
+      ? [`  m <- try_nls(y ~ ${rhs}, d, ${start}${cp.extra})`, '  if (is.null(m)) cat("no fit of this series\\n")', '  m']
+      : [`  ${weighting === 'power' ? 'm <- ' : ''}nls(y ~ ${rhs}, data = d${weighting ? ', weights = w' : ''}, start = ${start}${cp.extra}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))   # scaleOffset: the convergence test of near-exact data`]),
     ...(weighting === 'power' ? ['  attr(m, "theta") <- attr(w, "theta"); m'] : []),
     '}',
     ...(rout !== undefined ? [
       '',
       ...routLines(rout),
-      '# The robust fit starts from the least-squares fit to all the points; each step is nls with the Lorentzian weights.',
+      ...NLS_FALLBACKS,
+      '# The robust fit starts from the least-squares fit to all the points (or with one left out, when that fails); each step is nls with the Lorentzian weights.',
       'drop_outliers <- function(d) {',
       ...(keep ? [`  d <- subset(d, ${keep})`] : []),
       '  d$w <- NULL; x <- d$x; y <- d$y',
-      `  m <- fit_one(d); est <- coef(m)`,
+      `  s0 <- ${start}`,
+      `  m <- try_nls(y ~ ${rhs}, d, s0${cp.extra})`,
+      `  if (is.null(m)) m <- start_without_one(y ~ ${rhs}, d, s0${cp.extra})`,
+      '  if (is.null(m)) return(d[, c("x", "y")])',
+      '  est <- coef(m)',
       '  step <- function(w) {',
-      '    if (is.null(w)) return(as.numeric(fitted(m)))',
-      '    d$w <- w',
-      `    m <<- nls(y ~ ${rhs}, data = d, weights = w, start = as.list(coef(m))${cp.extra}, control = nls.control(maxiter = 500, scaleOffset = 1e-6 * max(abs(y))))`,
-      '    as.numeric(fitted(m))',
+      '    if (is.null(w)) return(as.numeric(predict(m, newdata = d)))',
+      `    next_fit <- try_nls(y ~ ${rhs}, d, as.list(coef(m)), weights = w${cp.extra})`,
+      '    if (!is.null(next_fit)) m <<- next_fit',
+      '    as.numeric(predict(m, newdata = d))',
       '  }',
       '  out <- rout(y, length(est), step)',
       '  cat("ROUT removed:", if (length(out)) paste0("(", d$x[out], ", ", d$y[out], ")") else "nothing", "\\n")',
@@ -1530,6 +1542,7 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
       'series <- lapply(series, drop_outliers)',
     ] : []),
     'fits <- lapply(series, fit_one)',
+    ...(rout !== undefined ? ['fits <- Filter(Negate(is.null), fits)'] : []),
     '',
     ...NLS_CHECKS_FUNCTION,
     ...compared.functions,
@@ -1546,8 +1559,8 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     ...(model === 'twoPhase' ? ['  kf <- est[["kslow"]] + est[["dk"]]; cat("K fast:", kf, " half-life fast:", log(2) / kf, " slow:", log(2) / est[["kslow"]], " percent fast:", 100 * est[["afast"]] / (est[["afast"]] + est[["aslow"]]), "\\n")   # point values; the app adds delta-method intervals'] : []),
     ...(model === 'twoSite' ? ['  cat("Kd2:", est[["kd1"]] + est[["dkd"]], " total Bmax:", est[["bmax1"]] + est[["bmax2"]], "\\n")   # point values; the app adds delta-method intervals'] : []),
     ...(log && dose && constraints?.logec50?.fixed === undefined ? ['  cat("EC50:", 10^est[["logec50"]], " (", 10^(est[["logec50"]] - tq * se[["logec50"]]), " to ", 10^(est[["logec50"]] + tq * se[["logec50"]]), ")\\n")'] : []),
-    ...(ecx !== undefined && dose && model === 'dr4'
-      ? [`  # EC${ecx}: EC50 * (${ecx} / ${100 - ecx})^(1 / HillSlope), on the log scale`, `  cat("EC${ecx}:", ${log ? `10^(${hasFixed ? 'allp' : 'est'}[["logec50"]]` : `10^(log10(${hasFixed ? 'allp' : 'est'}[["ec50"]])`} + log10(${ecx} / ${100 - ecx}) / ${hasFixed ? 'allp' : 'est'}[["hill"]]), "\\n")`]
+    ...(ecx !== undefined && (model === 'dr4' || model === 'dr5')
+      ? [`  # EC${ecx}: ${model === 'dr5' ? 'the X where the curve is at that percent of the way from Bottom to Top' : `EC50 * (${ecx} / ${100 - ecx})^(1 / HillSlope)`}, on the log scale`, `  cat("EC${ecx}:", ${log ? `10^(${hasFixed ? 'allp' : 'est'}[["logec50"]]` : `10^(log10(${hasFixed ? 'allp' : 'est'}[["ec50"]])`} + ${ecxShift(model, ecx, hasFixed ? 'allp' : 'est')} / ${hasFixed ? 'allp' : 'est'}[["hill"]]), "\\n")`]
       : []),
     `  d <- series[[name]]${keep ? `; d <- subset(d, ${keep})` : ''}`,
     ...(unknowns ? unknownsCurveLines(unknowns, rhs.replace(/\(if \(cor\(.*?, y\) >= 0\) 1 else -1\)/, 'hill0'), model === 'dr3' ? `with(d, if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1)` : null, log) : []),
@@ -1558,7 +1571,7 @@ export function nonlinearRScript(request: NonlinearRequest, labels: Record<Id, s
     weighting ? '  checks(m, d$x, weights(m))   # the checks of the fit (weighted residuals)' : '  checks(m, d$x)   # the checks of the fit',
     ...compared.call,
     '}',
-    ...(series.length >= 2
+    ...(compareSeries && series.length >= 2
       ? [
           '',
           '# The extra sum-of-squares F test: each parameter shared among the series (the others separate) against the separate fits.',
@@ -1713,12 +1726,14 @@ function constrainParts(parts: { rhs: string; items: Array<[string, string]> }, 
     rhs = rhs.replace(new RegExp(`\\b${key}\\b`, 'g'), `(${rNumber(v)})`);
   }
   const free = parts.items.filter(([k]) => c[k]?.fixed === undefined);
-  const bounded = free.some(([k]) => c[k]?.lower !== undefined || c[k]?.upper !== undefined);
+  // The five-parameter curve is fitted inside bounds in any case: the default algorithm can step to an asymmetry below 0, where the curve has no value.
+  const bounded = free.some(([k]) => k === 'sym' || c[k]?.lower !== undefined || c[k]?.upper !== undefined);
   const lower: Record<string, string> = {};
   const upper: Record<string, string> = {};
   for (const [k] of free) {
     const conc = k === 'ec50' || k === 'kd' || k === 'km' || k === 'ki';
-    lower[k] = c[k]?.lower !== undefined ? rNumber(c[k]!.lower!) : conc && bounded ? '1e-300' : '-Inf';
+    const floor = conc ? '1e-300' : k === 'sym' ? '1e-3' : null;
+    lower[k] = c[k]?.lower !== undefined ? rNumber(c[k]!.lower!) : floor !== null && bounded ? floor : '-Inf';
     upper[k] = c[k]?.upper !== undefined ? rNumber(c[k]!.upper!) : 'Inf';
   }
   const start = `list(${free.map(([k, v]) => `${k} = ${bounded && (c[k]?.lower !== undefined || c[k]?.upper !== undefined) ? `min(max((${v}), ${lower[k]}), ${upper[k]})` : v}`).join(', ')})`;
@@ -1728,11 +1743,12 @@ function constrainParts(parts: { rhs: string; items: Array<[string, string]> }, 
 
 /** The formula of a curve, its start from the data and the points it can take (null: all), as the server writes them. */
 export function nlsParts(model: NonlinearModel, log: boolean): { rhs: string; start: string; items: Array<[string, string]>; keep: string | null } {
-  const dose = model === 'dr4' || model === 'dr3';
+  const dose = NONLINEAR_INFO[model].doseResponse;
   const hill = model === 'dr3' ? '(if (cor(' + (log ? 'x' : 'log(x)') + ', y) >= 0) 1 else -1)' : 'hill';
   const rhs = {
     dr4: log ? 'bottom + (top - bottom) / (1 + 10^((logec50 - x) * hill))' : 'bottom + (top - bottom) / (1 + (ec50 / x)^hill)',
     dr3: log ? `bottom + (top - bottom) / (1 + 10^((logec50 - x) * ${hill}))` : `bottom + (top - bottom) / (1 + (ec50 / x)^${hill})`,
+    dr5: log ? 'bottom + (top - bottom) / (1 + (2^(1 / sym) - 1) * 10^((logec50 - x) * hill))^sym' : 'bottom + (top - bottom) / (1 + (2^(1 / sym) - 1) * (ec50 / x)^hill)^sym',
     hyperbola: 'bmax * x / (kd + x)',
     expDecay: 'plateau + (y0 - plateau) * exp(-k * x)',
     expGrowth: 'y0 * exp(k * x)',
@@ -1749,6 +1765,7 @@ export function nlsParts(model: NonlinearModel, log: boolean): { rhs: string; st
   const items: Array<[string, string]> = {
     dr4: [['bottom', 'min(y)'], ['top', 'max(y)'], [ec, mid], ['hill', `if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1`]],
     dr3: [['bottom', 'min(y)'], ['top', 'max(y)'], [ec, mid]],
+    dr5: [['bottom', 'min(y)'], ['top', 'max(y)'], [ec, mid], ['hill', `if (cor(${log ? 'x' : 'log(x)'}, y) >= 0) 1 else -1`], ['sym', '1']],
     hyperbola: [['bmax', 'max(y) * 1.2'], ['kd', 'median(x[x > 0])']],
     expDecay: [['y0', 'y[which.min(x)]'], ['plateau', 'y[which.max(x)]'], ['k', '3 / diff(range(x))']],
     expGrowth: [['y0', 'exp(coef(lm(log(y) ~ x))[[1]])'], ['k', 'coef(lm(log(y) ~ x))[[2]]']],
@@ -1775,11 +1792,14 @@ function nlsComparison(model: NonlinearModel, other: NonlinearModel, log: boolea
   const sign = log ? 'x' : 'log(x)';
   const nested: Partial<Record<string, string>> = {
     'dr3>dr4': `c(as.list(coef(m)), list(hill = if (cor(${sign}, y) >= 0) 1 else -1))`,
+    'dr4>dr5': 'c(as.list(coef(m)), list(sym = 1))',
+    'dr3>dr5': `c(as.list(coef(m)), list(hill = if (cor(${sign}, y) >= 0) 1 else -1, sym = 1))`,
+    'hyperbola>dr5': log ? undefined : 'list(bottom = 0, top = coef(m)[["bmax"]], ec50 = coef(m)[["kd"]], hill = 1, sym = 1)',
     'hyperbola>dr4': log ? undefined : 'list(bottom = 0, top = coef(m)[["bmax"]], ec50 = coef(m)[["kd"]], hill = 1)',
     'hyperbola>dr3': log ? undefined : 'list(bottom = 0, top = coef(m)[["bmax"]], ec50 = coef(m)[["kd"]])',
     'expGrowth>expDecay': 'list(y0 = coef(m)[["y0"]], plateau = 0, k = -coef(m)[["k"]])',
   };
-  const within = (a: NonlinearModel, b: NonlinearModel) => (a === 'dr3' && b === 'dr4') || (a === 'hyperbola' && !log && b === 'dr4') || (a === 'expGrowth' && b === 'expDecay');
+  const within = (a: NonlinearModel, b: NonlinearModel) => (a === 'dr3' && (b === 'dr4' || b === 'dr5')) || (a === 'dr4' && b === 'dr5') || (a === 'hyperbola' && !log && (b === 'dr4' || b === 'dr5')) || (a === 'expGrowth' && b === 'expDecay');
   // The hyperbola within the three-parameter curve only when that curve rises (its Hill slope fixed at 1).
   const simpler = constrained ? null : within(model, other) ? '1' : within(other, model) ? '2' : model === 'hyperbola' && other === 'dr3' && !log ? `if (cor(log(d$x[d$x > 0]), d$y[d$x > 0]) >= 0) 1` : null;
   return {
@@ -1800,7 +1820,7 @@ function nlsComparison(model: NonlinearModel, other: NonlinearModel, log: boolea
 }
 
 /** The equation of each curve, for the headings of the R scripts. */
-const NONLINEAR_EQUATION = { dr4: 'dose-response, four parameters', dr3: 'dose-response, three parameters', hyperbola: 'hyperbola', expDecay: 'exponential decay', expGrowth: 'exponential growth', logistic: 'logistic growth', gompertz: 'Gompertz growth', gaussian: 'Gaussian peak', substrate: 'substrate inhibition', weibull: 'Weibull growth', twoPhase: 'two-phase decay', twoSite: 'two-site binding' } as const;
+const NONLINEAR_EQUATION = { dr5: 'dose-response, five parameters', dr4: 'dose-response, four parameters', dr3: 'dose-response, three parameters', hyperbola: 'hyperbola', expDecay: 'exponential decay', expGrowth: 'exponential growth', logistic: 'logistic growth', gompertz: 'Gompertz growth', gaussian: 'Gaussian peak', substrate: 'substrate inhibition', weibull: 'Weibull growth', twoPhase: 'two-phase decay', twoSite: 'two-site binding' } as const;
 
 /** The R script of a repeated-measures analysis: base R only, the same sums of squares and tests as the server. */
 export function repeatedRScript(request: RepeatedRequest, labels: Record<Id, string>, tableName: string): string {

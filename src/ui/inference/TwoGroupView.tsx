@@ -35,10 +35,10 @@ export function TwoGroupView({ analysisId, onContent }: { analysisId: string; on
   const content = useMemo<RContent | null>(() => {
     if (!read?.ok || !test) return null;
     const reply = read.reply;
-    // Independent groups of a column table: the second against the first, the estimation plot.
+    // The estimation plot, the control first: the second group (first minus second, as the sheet), or the first in a result kept from before.
     const est = reply.results.flatMap((g) => (g.estimation ? [g.estimation] : []));
     const pair = comparisons.length === 1 && est.length === 1 ? comparisons[0] : undefined;
-    const data: EstimationData | undefined = pair ? { groups: [pair.a, pair.b].map((c) => ({ id: c.id, label: c.label, values: c.values })), results: est, ...(reply.options.paired ? { paired: true } : {}) } : undefined;
+    const data: EstimationData | undefined = pair ? { groups: (est[0].control.id === pair.b.id ? [pair.b, pair.a] : [pair.a, pair.b]).map((c) => ({ id: c.id, label: c.label, values: c.values })), results: est, ...(reply.options.paired ? { paired: true } : {}) } : undefined;
     const testScript = request && table ? twoGroupRScript(request, labels, table.name) : '';
     const rInput = data && table ? `${testScript}
 ${estimationRScript(data.groups, reply.options.level, labels, table.name, undefined, reply.options.paired, seedOf(est), est.find((g) => g.ranked)?.ranked)}` : testScript;

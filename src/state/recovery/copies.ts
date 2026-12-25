@@ -61,3 +61,12 @@ export function listBrowserCopies(): BrowserCopy[] {
     }];
   });
 }
+
+/** Removes the start-up copy and the set-aside text, never the recovery copy that protects the open work. */
+export function deleteOldCopies(): void {
+  try {
+    for (const key of [AUTOSAVE_BACKUP_KEY, AUTOSAVE_UNREADABLE_KEY]) localStorage.removeItem(key);
+  } catch {
+    /* storage is unavailable: nothing is kept */
+  }
+}

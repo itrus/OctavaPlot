@@ -97,7 +97,6 @@ test('New analysis lists the families as one choice each, none chosen under Test
   // The example table has four columns, but no test is chosen for the user: the tests are listed under the entry and the window cannot be confirmed yet.
   for (const name of [/^One-sample test/, /^Test of two groups/, /^Test of three or more groups/, /^Repeated measures/]) await expect(dialog.getByRole('radio', { name })).toHaveAttribute('aria-checked', 'false');
   await expect(dialog.getByRole('radio', { name: /^Two-way ANOVA/ })).toHaveCount(0);
-  await expect(dialog.getByText('Which test?')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Create analysis' })).toBeDisabled();
   // The tests are one choice under "Tests of groups": no other entry of the list is one of them.
   await expect(dialog.locator('[aria-label="Analysis"] > button.choice-card').filter({ hasText: /^(One-sample test|Test of two groups|Test of three or more groups|Repeated measures)/ })).toHaveCount(0);
@@ -114,7 +113,7 @@ test('the New analysis window does not list what does not suit the table it was 
   await openTable(page);
   await menuItem(page, 'Analyze', 'New analysis…');
   const dialog = page.getByRole('dialog', { name: 'New analysis' });
-  for (const name of [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Counts and proportions/]) await expect(dialog.getByRole('radio', { name })).toHaveCount(1);
+  for (const name of [/^Descriptive statistics/, /^Data checks/, /^Tests of groups/, /^Correlation/, /^Regression/, /^Counts and proportions/]) await expect(dialog.getByRole('radiogroup', { name: 'Analysis', exact: true }).getByRole('radio', { name })).toHaveCount(1);
   for (const name of [/^Log-rank test/, /^ROC curve/, /^Bland-Altman/, /^Area under the curve/]) await expect(dialog.getByRole('radio', { name })).toHaveCount(0);
   await dialog.getByRole('radio', { name: /^Regression/ }).click();
   await expect(dialog.getByRole('radio', { name: /^Multiple regression/ })).toHaveCount(1);

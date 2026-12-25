@@ -188,7 +188,7 @@ describe('a dose-response curve weighted by 1/y²', () => {
   });
 
   it('is on the sheet and in the Interpretation, and the R script weights the fit', () => {
-    expect(nonlinearSheet(reply, { dr: 'A' }).corner).toBe('Dose-response, four parameters, weighted 1/Y²');
+    expect(nonlinearSheet(reply, { dr: 'A' }).corner).toBe('Dose-response, 4PL (4 parameters), weighted 1/Y²');
     const text = interpretationText(nonlinearInterpretation(reply, { dr: 'A' }, 'Nonlinear regression', { xLabel: 'X', pooled: false }));
     expect(text).toContain('The fit was weighted: each point counted 1/Y²');
     const request = nonlinearRequest({ model: 'dr4', xScale: 'conc', weighting: '1/y2' }, 0.95, { xLabel: 'X', series: [{ ...DR45, label: 'A', incomplete: 0 }], empty: [], pooled: false, refusal: null });

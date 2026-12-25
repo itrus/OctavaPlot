@@ -74,7 +74,7 @@ export const ANALYSIS_TYPES: readonly AnalysisTypeInfo[] = [
   {
     kind: 'nonlinear',
     label: 'Nonlinear regression',
-    description: 'Fits a curve to each Y series of an XY table with nls in R: a dose-response curve (four parameters, or three with the Hill slope fixed) with EC50, span and any ECx, a hyperbola (one-site binding, Michaelis-Menten), or exponential decay or growth. Coefficients with their errors and intervals, R squared, and, for two or more series, the F test of whether each parameter (or the whole curve) is the same in all. Calculated by R.',
+    description: 'Fits a curve to each Y series of an XY table with nls in R: a dose-response curve (4 parameters, or 3 with the Hill slope fixed) with EC50, span and any ECx, a hyperbola (one-site binding, Michaelis-Menten), or exponential decay or growth. Coefficients with their errors and intervals, R squared, and, for two or more series, the F test of whether each parameter (or the whole curve) is the same in all. Calculated by R.',
   },
   {
     kind: 'regression',
@@ -118,8 +118,6 @@ export interface AnalysisEntry {
   id: string;
   label: string;
   description: string;
-  /** What the window asks under a family ("Which test?"). */
-  ask: string;
   kinds: readonly AnalysisKind[];
 }
 
@@ -128,28 +126,24 @@ const FAMILIES: readonly AnalysisEntry[] = [
   {
     id: 'checks',
     label: 'Data checks',
-    ask: 'Which check?',
     description: 'The assumptions of the tests (normality, equal variances) and the outliers of each column. You choose which next. Calculated by R.',
     kinds: ['assumptions', 'outliers'],
   },
   {
     id: 'groups',
     label: 'Tests of groups',
-    ask: 'Which test?',
     description: 'One sample against a value, two groups, three or more groups, two factors, or repeated measures: t tests, Wilcoxon, ANOVA, Kruskal-Wallis and Friedman, with post-tests. You choose which next. Calculated by R.',
     kinds: ['onesample', 'twogroup', 'multigroup', 'twoway', 'repeated'],
   },
   {
     id: 'regressions',
     label: 'Regression',
-    ask: 'Which regression?',
     description: 'A line, a curve, the probability of an event, or one column explained by several others. You choose which next. Calculated by R.',
     kinds: ['regression', 'nonlinear', 'logistic', 'multiple'],
   },
   {
     id: 'proportions',
     label: 'Counts and proportions',
-    ask: 'Which analysis?',
     description: 'The response rate and comparison of the groups of a contingency table, or the same subjects under two or more conditions. You choose which next. Calculated by R.',
     kinds: ['contingency', 'matched'],
   },
@@ -162,7 +156,7 @@ const FAMILIES: readonly AnalysisEntry[] = [
 export const ANALYSIS_ENTRIES: readonly AnalysisEntry[] = (() => {
   const single = (kind: AnalysisKind): AnalysisEntry => {
     const info = analysisTypeInfo(kind);
-    return { id: kind, label: info.label, description: info.description, ask: '', kinds: [kind] };
+    return { id: kind, label: info.label, description: info.description, kinds: [kind] };
   };
   const family = (id: string): AnalysisEntry => {
     const found = FAMILIES.find((f) => f.id === id);

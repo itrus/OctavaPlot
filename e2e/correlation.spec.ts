@@ -47,7 +47,7 @@ async function newCorrelation(page: Page) {
   await change.getByRole('button', { name: 'Change', exact: true }).click();
   await page.getByRole('button', { name: /New Analysis…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'New analysis' });
-  await dialog.getByRole('radio', { name: /^Correlation/ }).click();
+  await dialog.getByRole('radiogroup', { name: 'Analysis', exact: true }).getByRole('radio', { name: /^Correlation/ }).click();
   await dialog.getByRole('button', { name: 'Create analysis' }).click();
 }
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Correlation' });
@@ -108,7 +108,7 @@ test('a column table is correlated every column with every other: the matrices, 
   // The example project's table is a column table: a correlation of it is a matrix of its columns.
   await page.getByRole('button', { name: /New Analysis…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'New analysis' });
-  await dialog.getByRole('radio', { name: /^Correlation/ }).click();
+  await dialog.getByRole('radiogroup', { name: 'Analysis', exact: true }).getByRole('radio', { name: /^Correlation/ }).click();
   await dialog.getByRole('button', { name: 'Create analysis' }).click();
   await expect(settings(page)).toBeVisible();
   await expect(settings(page).getByRole('combobox', { name: 'Correlate' })).toHaveCount(0);

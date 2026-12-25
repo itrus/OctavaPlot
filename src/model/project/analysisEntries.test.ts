@@ -22,7 +22,6 @@ describe('the entries of the Analyze menu and the New analysis window', () => {
       if (e.kinds.length === 1) expect(e.id).toBe(e.kinds[0]);
       else {
         expect(kinds).not.toContain(e.id);
-        expect(e.ask).toMatch(/\?$/);
       }
     }
   });

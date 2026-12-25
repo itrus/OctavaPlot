@@ -34,6 +34,7 @@ test('weights of a nonlinear fit: the request asks for them, the sheet and the I
   expect(sent[0].options).not.toHaveProperty('weighting');
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click();
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('1/y2');
   await expect(page.getByText(/Each point counts 1\/Y² of its own Y/)).toBeVisible();
   await page.getByRole('button', { name: 'Run' }).click();
@@ -45,6 +46,7 @@ test('weights of a nonlinear fit: the request asks for them, the sheet and the I
   await expect(page.getByText(/The fit was weighted: each point counted 1\/Y²/).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Weights' })).toHaveValue('1/y2');
   expect(errors).toEqual([]);
 });

@@ -40,10 +40,13 @@ test('relative potency: the reference is chosen in Options, sent with the reques
   await optionsTab(page, 'Added results');
   await page.getByRole('combobox', { name: 'Reference series of the relative potency' }).selectOption({ index: 1 });
   await optionsTab(page, 'Curve');
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click();
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('1/y');
   await optionsTab(page, 'Added results');
+  await page.getByRole('tab', { name: 'Added results', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Reference series of the relative potency' })).toBeDisabled();
   await optionsTab(page, 'Curve');
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click();
   await page.getByRole('combobox', { name: 'Weights' }).selectOption('none');
   await page.getByRole('button', { name: 'Run' }).click();
   await expect.poll(() => sent.length).toBe(2);

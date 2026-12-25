@@ -78,7 +78,7 @@ describe('the quasi-binomial dose-response', () => {
   it('says t and F in the sheet and the words, and has no AIC row', () => {
     const sheet = doseSheet(read(QUASI_A79), labels);
     expect(sheet.corner).toContain('quasi-binomial');
-    expect(sheet.rows.find((r) => r.key === 'c1z')!.label).toBe('t (df 6)');
+    expect(sheet.rows.some((r) => r.label === 't (df 6)')).toBe(true);
     expect(sheet.rows.find((r) => r.key === 'lr')!.label).toBe('F test of the slope: F (df)');
     expect(sheet.rows.find((r) => r.key === 'lr')!.cells[0]).toBe('55.17 (1, 6)');
     expect(sheet.rows.some((r) => r.key === 'aic')).toBe(false);

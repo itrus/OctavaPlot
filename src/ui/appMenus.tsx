@@ -1,5 +1,5 @@
 import { ANALYSIS_ENTRIES, analysisKindApplies, analysisTypeInfo } from '../model/project/analysis';
-import { AddColumnIcon, DeleteIcon, ExcludeIcon, ExportIcon, GRAPH_PAGE_ICONS, ImportIcon, IncludeIcon, InfoIcon, LAYOUT_PAGE_ICONS, NewProjectIcon, OpenProjectIcon, ResetIcon, SaveProjectIcon, SettingsIcon, TableTypeIcon, ANALYSIS_ICONS, KIND_ICONS } from './components/icons';
+import { AddColumnIcon, DeleteIcon, ExcludeIcon, ExportIcon, GRAPH_PAGE_ICONS, ImportIcon, IncludeIcon, GitHubIcon, InfoIcon, LAYOUT_PAGE_ICONS, NewProjectIcon, OpenProjectIcon, ResetIcon, SaveProjectIcon, SettingsIcon, TableTypeIcon, ANALYSIS_ICONS, KIND_ICONS } from './components/icons';
 import type { MenuEntry, MenuSpec } from './components/MenuBar';
 import { fireCommand } from './components/appCommands';
 import type { ShortcutAction } from './components/appShortcuts';
@@ -231,7 +231,7 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
       label: 'View',
       entries: [
         item('Navigator', () => c.setNavOpen(!c.navOpen), { shortcut: 'Ctrl+B', checked: c.navOpen, title: c.navOpen ? 'Hide the navigation panel' : 'Show the navigation panel' }),
-        item('Logo and app name', c.toggleHead, { checked: c.headOpen, title: c.headOpen ? 'Hide the logo and the name of the app (more room for the work)' : 'Show the logo and the name of the app' }),
+        item('Compact mode', c.toggleHead, { checked: !c.headOpen, title: c.headOpen ? 'Hide the logo and the name of the app (more room for the work)' : 'Show the logo and the name of the app' }),
         item('Formatting panel', () => c.setInspectorOpen(!c.inspectorOpen), { shortcut: 'Ctrl+Alt+B', checked: c.hasInspector && c.inspectorOpen, hidden: !c.hasInspector }),
         sep,
         item('Full screen', c.toggleFullscreen, { checked: c.fullscreen, title: c.fullscreen ? 'Leave full screen' : 'Fill the screen with the app' }),
@@ -275,7 +275,7 @@ export function buildMenus(c: MenuContext): MenuSpec[] {
     {
       label: 'Help',
       entries: [
-        item('OctavaPlot on GitHub', () => window.open('https://github.com/itrus/OctavaPlot', '_blank', 'noopener,noreferrer'), { title: 'The code, the issue tracker and the releases' }),
+        item('Open OctavaPlot page on GitHub', () => window.open('https://github.com/itrus/OctavaPlot', '_blank', 'noopener,noreferrer'), { icon: <GitHubIcon />, title: 'https://github.com/itrus/OctavaPlot: the code, the issue tracker and the releases' }),
         item('Keyboard shortcuts…', c.openShortcuts, { shortcut: 'Ctrl+/', title: 'Every key of the app' }),
         item('About OctavaPlot…', c.openAbout, { icon: <InfoIcon />, title: 'About OctavaPlot and credits' }),
       ],

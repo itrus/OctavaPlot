@@ -1,4 +1,4 @@
-import { useEffect, useRef, type WheelEvent } from 'react';
+import { useEffect, useRef, useState, type WheelEvent } from 'react';
 import type { Interpretation, Rich } from '../../model/inference/methods';
 import { OptionsIcon } from '../components/icons';
 import { useRoving } from '../inspector/common/roving';
@@ -73,6 +73,18 @@ export function ResultTabBar({ tab, part = 0, onTab, onOptions, onCopy, canCopy,
   useEffect(() => {
     strip.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [current]);
+  // A scrollbar that lies over the content (Windows 11) would cover the lower half of the tabs: the strip leaves room for it under them.
+  const [overflows, setOverflows] = useState(false);
+  const labels = tabs.map((t) => t.label).join('\n');
+  useEffect(() => {
+    const el = strip.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setOverflows(el.scrollWidth > el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [labels]);
   // The wheel scrolls the tabs sideways when they overflow (a mouse has no sideways wheel).
   const onWheel = (e: WheelEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
@@ -96,7 +108,7 @@ export function ResultTabBar({ tab, part = 0, onTab, onOptions, onCopy, canCopy,
         </button>
       )}
       <button className="result-copy" onClick={onCopy} disabled={!canCopy} title={COPY_TITLE[tab]}>Copy</button>
-      <div ref={strip} className="format-tabs" role="tablist" aria-label="Results calculated by R" onWheel={onWheel} {...roving.groupProps}>
+      <div ref={strip} className={`format-tabs${overflows ? ' overflows' : ''}`} role="tablist" aria-label="Results calculated by R" onWheel={onWheel} {...roving.groupProps}>
         {tabs.map((t, i) => (
           <button key={resultTabId(t.id, t.part)} id={resultTabId(t.id, t.part)} role="tab" aria-selected={i === current} aria-controls="result-tab-panel" {...roving.itemProps(i)} className={`format-tab${i === current ? ' active' : ''}`} onClick={() => onTab(t.id, t.part)}>
             {t.label}

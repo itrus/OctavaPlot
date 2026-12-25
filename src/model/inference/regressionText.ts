@@ -1,8 +1,8 @@
-import type { Sheet } from '../project/resultSheet';
+import type { Sheet, SheetRow } from '../project/resultSheet';
 import type { Id, StarsConvention } from '../types';
 import { stars } from './display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from './methods';
-import { routMethods } from './rout/routText';
+import { routMethods, routRows } from './rout/routText';
 import { powerName, type RegressionInput } from './regression';
 import type { LmResult, RegressionReply } from './regressionReply';
 import { checkSheetRows, checksMethods, checksNotes, checksSentence, pointsSheets, xyPointName, type PointsTable } from './diagnostics/diagnosticsText';
@@ -11,7 +11,7 @@ import { lineComparisonWords } from './lines/lineCompare';
 import { comparisonMethods, comparisonNotes, comparisonSentence, comparisonSheetRows } from './models/modelComparisonText';
 import { variancePowerNotes, variancePowerSentence, variancePowerSheetRows } from './models/variancePower';
 import { weightingMethods, weightingName } from './models/weighting';
-import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from './report';
+import { byStatistic, ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, sheetRows, span, spanExact, type ResultNote } from './report';
 
 /** The results of a linear regression as R sent them, as a sheet and as a report to read: the same formatting as the other analyses. */
 
@@ -40,22 +40,26 @@ export function regressionSheet(reply: RegressionReply, labels: Labels, conventi
   const ok = (f: (g: LmResult) => string) => (g: LmResult) => (g.unavailable === undefined ? f(g) : '');
   const rows = [
     row('n', 'Number of points', (g) => String(g.n)),
+    ...routRows(items.map((g) => g.rout)),
     row('df', 'Residual degrees of freedom', ok((g) => String(g.df ?? ''))),
     row('r2', origin ? 'R squared (about 0)' : 'R squared', ok((g) => n(g.rSquared, precision)), ok((g) => exact(g.rSquared))),
     row('adj', origin ? 'Adjusted R squared (about 0)' : 'Adjusted R squared', ok((g) => n(g.adjustedRSquared, precision)), ok((g) => exact(g.adjustedRSquared))),
     row('sigma', 'Residual standard error (Sy.x)', ok((g) => n(g.sigma, precision)), ok((g) => exact(g.sigma))),
   ];
   const names = items.find((g) => g.coefficients.length > 0)?.coefficients.map((c) => c.name) ?? ['Intercept', 'Slope'];
+  const blocks: SheetRow[][] = [];
   names.forEach((name, i) => {
     const of = (g: LmResult) => g.coefficients[i];
-    rows.push(gap(`g-c${i}`));
-    rows.push(row(`c${i}`, name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
-    rows.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
-    rows.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g).interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g).interval) : '')), { indent: true }));
-    rows.push(row(`c${i}t`, 't', ok((g) => n(of(g)?.statistic, precision)), ok((g) => exact(of(g)?.statistic)), { indent: true }));
-    rows.push(row(`c${i}p`, 'P value', ok((g) => (of(g) ? pCell(of(g).p.value) : '')), ok((g) => exact(of(g)?.p)), { indent: true }));
-    if (convention !== 'none') rows.push(row(`c${i}s`, 'P value summary', ok((g) => (of(g) ? stars(of(g).p.value, convention) : '')), undefined, { indent: true }));
+    const block: SheetRow[] = [];
+    block.push(row(`c${i}`, name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
+    block.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
+    block.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g).interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g).interval) : '')), { indent: true }));
+    block.push(row(`c${i}t`, 't', ok((g) => n(of(g)?.statistic, precision)), ok((g) => exact(of(g)?.statistic)), { indent: true }));
+    block.push(row(`c${i}p`, 'P value', ok((g) => (of(g) ? pCell(of(g).p.value) : '')), ok((g) => exact(of(g)?.p)), { indent: true }));
+    if (convention !== 'none') block.push(row(`c${i}s`, 'P value summary', ok((g) => (of(g) ? stars(of(g).p.value, convention) : '')), undefined, { indent: true }));
+    blocks.push(block);
   });
+  rows.push(...byStatistic(blocks, items.length));
   rows.push(gap('g-anova'));
   const sources = items.find((g) => g.anova.length > 0)?.anova.map((a) => a.source) ?? [];
   sources.forEach((source, i) => {

@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { addDataTable } from '../../../state/commands';
+import { createEmptyProject } from '../../defaults';
+import { xySeries } from '../../table/tableLayout';
+import { scanColumn } from '../columns';
 import { NEW_NONLINEAR_TEST, nonlinearRequest } from '../nonlinear/nonlinear';
 import { NEW_REGRESSION_TEST, normalRegressionTest, regressionRequest } from '../regression';
 import { nonlinearRScript, regressionRScript } from '../rScript';
 import { normalRout } from './rout';
 import { readIrls, readRout } from './routReply';
-import { irlsContent, routMethods, routNotes, routTables } from './routText';
+import { irlsContent, routMethods, routNotes, routRows, routTables } from './routText';
+
+/** The XY table with sample data that a new project can be given. */
+const sampleTable = () => addDataTable('xy', 'xy', { sample: true })(createEmptyProject()).dataTables.at(-1)!;
 
 /** A series of six points, as the two regressions take it. */
 const sixPoints = () => {
@@ -32,14 +39,26 @@ describe('ROUT before a fit (contract 95)', () => {
 
   it('reads what was removed and says it', () => {
     const results = [{ id: 'a', rout: readRout(FOUND, 'r') }, { id: 'b', rout: readRout({ q: 1, unavailable: 'too few points' }, 'r') }];
-    const [table] = routTables(results, { a: 'A', b: 'B' });
-    expect(table.sheet.rows.map((row) => row.label)).toEqual(['A: Point 4']);
-    expect(routNotes(results, { a: 'A', b: 'B' }, true).map((n) => n.text)).toEqual(['ROUT (Q = 1%) removed 1 outlier before the fit.', 'ROUT was not done: too few points. Every point is fitted.']);
+    expect(routNotes(results, { a: 'A', b: 'B' }, true).map((n) => n.text)).toEqual(['ROUT was not done: too few points. Every point is fitted.']);
     expect(routNotes([{ id: 'a' }], {}, true)[0].text).toContain('older than this option');
     expect(routNotes(results, {}, false)).toEqual([]);
     expect(routMethods(results)).toBeDefined();
+    const rows = routRows(results.map((g) => g.rout));
+    expect(rows.map((row) => [row.label, row.cells])).toEqual([['Outliers removed (ROUT, Q = 1%)', ['1', '0']]]);
+    // The tabs are laid out as the table of data: the outlier alone in one, the rest in the other.
+    const table = sampleTable();
+    const [removed, cleaned] = routTables([{ id: xySeries(table)[0].id, rout: readRout(FOUND, 'r') }], table);
+    expect([removed.label, cleaned.label]).toEqual(['Removed outliers', 'Cleaned data']);
+    expect(removed.sheet.columns).toEqual(cleaned.sheet.columns);
+    expect(removed.sheet.columns).toHaveLength(table.groups.length);
+    const values = (sheet: typeof removed.sheet, column: number) => sheet.rows.map((row) => row.cells[column]);
+    const y = scanColumn(table.groups[1]).cells;
+    expect(values(removed.sheet, 0)).toEqual(values(cleaned.sheet, 0));
+    expect(values(removed.sheet, 1).filter((v) => v !== '')).toEqual([String(y.filter((v) => v !== null)[3])]);
+    expect(values(cleaned.sheet, 1).filter((v) => v !== '')).toHaveLength(y.filter((v) => v !== null).length - 1);
+    expect(routRows([undefined])).toEqual([]);
     expect(routMethods([{ id: 'a' }])).toBeUndefined();
-    expect(routTables([{ id: 'a' }], {})).toEqual([]);
+    expect(routTables([{ id: 'a' }], table)).toEqual([]);
   });
 });
 

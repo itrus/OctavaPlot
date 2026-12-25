@@ -28,7 +28,7 @@ export function NlMixedView({ analysisId, onContent }: { analysisId: string; onC
   const request = useMemo(
     () => (configured && test && input && analysis ? nlMixedRequest(test, analysis.level, input) : null),
     // The options are compared by value: nonlinearTestOf makes a new object at each render.
-    [configured, test?.model, test?.xScale, randomKey, analysis?.level, input],
+    [configured, test?.model, test?.xScale, test?.logX, randomKey, analysis?.level, input],
   );
   const r = useStoredRun(analysis, request);
   const read = useMemo(() => (r.shown === undefined ? null : readNlMixedReply(r.shown)), [r.shown]);

@@ -19,8 +19,8 @@ export const DEFAULT_TWO_GROUP_TEST: TwoGroupTest = { procedure: 'two_sample_t',
 /** The procedures, with the rstatix function that runs each (it calls R's own stats function). */
 export const TWO_GROUP_INFO: Record<TwoGroupProcedure, { label: string; about: string; rstatix: string; stats: string }> = {
   two_sample_t: { label: 't test (means)', about: 'Whether the means of the two groups differ (Welch\'s test, Student\'s, or the one Levene\'s test chooses; with Cohen\'s d or Hedges\' g and its interval)', rstatix: 't_test', stats: 't.test' },
-  paired_sign_test: { label: 'Sign test (paired)', about: 'Whether the median of the differences of the pairs is 0, from how many pairs have the first value above the second (an exact binomial test; paired values only; pairs with no difference are left out)', rstatix: 'sign_test', stats: 'binom.test' },
   two_sample_wilcoxon: { label: 'Wilcoxon (Mann-Whitney) test', about: 'Whether the locations of the two groups differ (rank-sum test; signed-rank test of the differences when paired)', rstatix: 'wilcox_test', stats: 'wilcox.test' },
+  paired_sign_test: { label: 'Sign test (paired)', about: 'Whether the median of the differences of the pairs is 0, from how many pairs have the first value above the second (an exact binomial test; paired values only; pairs with no difference are left out)', rstatix: 'sign_test', stats: 'binom.test' },
 };
 
 /** The settings of a two-group analysis, with the defaults where it has none (an analysis of another kind has none). */

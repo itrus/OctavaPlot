@@ -161,6 +161,13 @@ describe('the copies the browser keeps', () => {
     expect(copies[2].filename).toMatch(/\.txt$/);
   });
 
+  it('deletes the old copies and keeps the recovery copy and its stamp', async () => {
+    const { deleteOldCopies } = await import('./copies');
+    const data = sharedStorage({ [AUTOSAVE_KEY]: stringifyProject(named('A')), [AUTOSAVE_META_KEY]: 'stamp', [AUTOSAVE_BACKUP_KEY]: stringifyProject(named('B')), [AUTOSAVE_UNREADABLE_KEY]: 'damaged' });
+    deleteOldCopies();
+    expect([...data.keys()].sort()).toEqual([AUTOSAVE_KEY, AUTOSAVE_META_KEY].sort());
+  });
+
   it('lists nothing when storage is empty', async () => {
     const { listBrowserCopies } = await import('./copies');
     sharedStorage();

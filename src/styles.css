@@ -52,7 +52,8 @@ input[type='color'] { width: 38px; height: 22px; padding: 0 1px; border: 1px sol
   /* The side columns collapse to 0, so the workspace takes the freed width. */
   grid-template-columns: var(--nav-w, 200px) minmax(0, 1fr) var(--insp-w, 0px);
   position: relative;
-  grid-template-rows: 36px 30px minmax(0, 1fr) 30px;
+  --head-h: 36px; /* the row of the name and version; 0 when folded or on a narrow window */
+  grid-template-rows: var(--head-h) 30px minmax(0, 1fr) 30px;
   grid-template-areas: 'top top top' 'menu menu menu' 'nav main insp' 'stat stat stat';
   transition: grid-template-columns 0.2s ease;
   overflow: hidden;
@@ -84,7 +85,7 @@ input[type='color'] { width: 38px; height: 22px; padding: 0 1px; border: 1px sol
 .menubar { grid-area: menu; display: flex; align-items: stretch; gap: 0; padding: 0 6px; background: #fff; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .topbar, .menubar { padding-left: 78px; }
 .topbar { border-bottom: 0; } /* no line between the title row and the menu row */
-.app[data-head='closed'] { grid-template-rows: 0 30px minmax(0, 1fr) 30px; }
+.app[data-head='closed'] { --head-h: 0px; }
 .app[data-head='closed'] .topbar { display: none; }
 .app[data-head='closed'] .menubar { padding-left: 38px; }
 .brand-logo-small { left: 10px; top: 4px; width: 22px; height: 22px; } /* folded: a small icon stays at the left of the menu row */
@@ -230,10 +231,11 @@ button.primary:hover:not(:disabled) { background: #144fb0; border-color: #144fb0
 .test-running { margin: 8px 14px 0; color: var(--muted); }
 .test-updating { opacity: 0.55; }
 /* The top of an analysis calculated by R: its tabs, Options… at the right. */
-.result-bar { display: flex; align-items: flex-end; gap: 10px; padding: 8px 14px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+.result-bar { display: flex; align-items: flex-start; gap: 10px; padding: 8px 14px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
 .result-bar .format-tabs { border-bottom: 0; margin: 0; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 /* Many tabs (a Residuals and a Residual plots tab for each data set) keep their width and scroll sideways. */
 .result-bar .format-tab { flex: none; }
+.result-bar .format-tabs.overflows { padding-bottom: 12px; } /* the scrollbar lies here, not over the tabs */
 .result-copy { flex: none; margin-bottom: 4px; white-space: nowrap; }
 .result-options { flex: none; margin-bottom: 4px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 .result-text { margin: 14px; max-width: 900px; }
@@ -559,7 +561,7 @@ input[type='color'].mixed { opacity: 0.45; }
 .results-table .picked { background: var(--accent-soft) !important; }
 
 /* The drag handles between the side panels and the workspace. */
-.splitter { position: absolute; top: 66px; bottom: 30px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }
+.splitter { position: absolute; top: calc(var(--head-h) + 30px); bottom: 30px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }
 .splitter:hover { background: rgba(60, 120, 220, 0.35); }
 .splitter:focus-visible { background: var(--accent); outline: none; }
 .topbar > * { flex: none; }
@@ -702,7 +704,7 @@ input[type='color'].mixed { opacity: 0.45; }
   .app { grid-template-columns: 0 minmax(0, 1fr) 0; }
   .app > .navigator, .app > .inspector, .app > .inspector-host {
     position: absolute;
-    top: 66px;
+    top: calc(var(--head-h) + 30px);
     bottom: 30px;
     z-index: 20;
     box-shadow: 0 0 12px rgba(0, 0, 0, 0.3);
@@ -733,9 +735,12 @@ input[type='color'].mixed { opacity: 0.45; }
 
 /* The top bar on a narrow window: the name and version give way, and what is used most (the panel toggles, Save, Undo and Redo, Settings) comes first, so it is reachable without scrolling the bar. */
 @media (max-width: 900px) {
-  .topbar .brand, .topbar .app-version, .menubar .project-name-field > span { display: none; }
+  /* The top row would hold nothing: it goes, and with it the button that folds it. */
+  .app { --head-h: 0px; }
+  .topbar, .app > .head-toggle { display: none; }
+  .menubar .project-name-field > span { display: none; }
   .brand-logo:not(.brand-logo-small) { display: none; }
-  .topbar, .menubar { padding-left: 10px; }
+  .menubar { padding-left: 10px; }
   .app[data-head='closed'] .menubar { padding-left: 38px; }
   .menubar .project-name { min-width: 70px; width: 18ch; }
 }
@@ -855,6 +860,7 @@ input[type='color'].mixed { opacity: 0.45; }
 .info-view { min-height: 50vh; }
 .storage-bar { height: 10px; border-radius: 5px; background: var(--border, #ddd); overflow: hidden; margin: 6px 0 12px; }
 .storage-bar > div { height: 100%; background: var(--accent, #2b6cb0); }
+.storage-items summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .storage-table { border-collapse: collapse; width: 100%; }
 .storage-table th, .storage-table td { text-align: left; padding: 3px 8px 3px 0; }
 .bench-table td:nth-child(2) { width: 30%; text-align: left; }
@@ -903,13 +909,36 @@ button.browser-badge:hover:not(:disabled) { background: color-mix(in srgb, curre
 .result-graph { flex: none; margin-bottom: 4px; white-space: nowrap; }
 
 /* A card with an icon: the icon at the left, spanning the label and the description. */
-.choice-card.with-icon { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: center; }
-.choice-card.with-icon .choice-icon { grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: center; }
-.choice-card.with-icon .choice-icon svg { width: 32px; height: 32px; stroke-width: 1.1; margin: 0; }
-.choice-sub { margin: 0 0 6px 22px; }
-.choice-sub .choice-card { padding-top: 6px; padding-bottom: 6px; }
-.choice-sub .choice-card.with-icon { grid-template-columns: 26px minmax(0, 1fr); }
-.choice-sub .choice-card.with-icon .choice-icon svg { width: 26px; height: 26px; }
+/* New analysis: the general choices in a list at the left, the analyses of the one chosen as large buttons at the right. */
+.analysis-pick { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 12px; }
+.analysis-entries { display: flex; flex-direction: column; gap: 4px; }
+.analysis-entry { flex-direction: row; align-items: center; gap: 10px; padding: 7px 10px; }
+.analysis-entry .choice-icon { display: inline-flex; }
+.analysis-entry .choice-icon svg { width: 28px; height: 28px; margin: 0; }
+.analysis-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.analysis-tile { align-items: center; justify-content: flex-start; min-height: 120px; padding: 16px 12px; gap: 8px; text-align: center; }
+.analysis-tile .choice-icon svg { width: 56px; height: 56px; stroke-width: 1; margin: 0; }
+.analysis-tile strong { font-size: 1.1em; }
+/* The tests of an analysis' options: large buttons with the name only. */
+.choice-grid.procedure-grid { margin: 0 0 12px; }
+.fit-methods .choice-grid.procedure-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.fit-methods .procedure-tile { min-height: 52px; }
+.choice-grid.four-across { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.choice-grid.four-across { gap: 6px; margin-top: 0; }
+.four-across .procedure-tile { min-height: 0; padding: 2px 4px; gap: 0; line-height: 1.15; }
+.four-across .procedure-tile strong { font-size: 0.92em; }
+.four-across .curve-equation { font-size: 10px; }
+.four-across .curve-sketch { width: 60px; height: 32px; margin: 0; }
+@media (max-width: 640px) { .choice-grid.four-across { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.procedure-tile { align-items: center; justify-content: center; min-height: 72px; text-align: center; }
+.constraint-table { border-collapse: collapse; }
+.constraint-table th, .constraint-table td { text-align: left; padding: 3px 12px 3px 0; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+.constraint-table th[scope="row"] { font-weight: 400; }
+.constraint-table select, .constraint-table input { width: 100%; box-sizing: border-box; }
+.constraint-table input { width: 11ch; }
+.curve-equation { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.floating-note { position: fixed; z-index: 110; padding: 8px 10px; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); font-size: 12.5px; pointer-events: none; }
+@media (max-width: 640px) { .analysis-pick { grid-template-columns: 1fr; } }
 
 /* A list of choices with groups that open to the left (the panel of a page): the table name is a bold heading, the tests under it are in the normal font. */
 .cascade-button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; text-align: left; }

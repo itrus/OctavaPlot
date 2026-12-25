@@ -1,8 +1,11 @@
 import { nonlinearParameters } from '../../../model/inference/nonlinear/nonlinear';
 import type { NonlinearModel, NonlinearTest, NonlinearXScale, ParameterConstraint } from '../../../model/types';
-import { ChoiceSelect, TypedField } from '../AnalysisOptions';
 
-type ConstraintMode = 'free' | 'fixed' | 'bounded';
+/** How a parameter is held: free, at a value, on one side of a value (the value included), or between two. */
+type ConstraintMode = 'free' | 'fixed' | 'ge' | 'le' | 'between';
+const MODES: ReadonlyArray<readonly [ConstraintMode, string]> = [['free', 'Free'], ['fixed', 'Fixed at'], ['ge', 'At least (≥)'], ['le', 'At most (≤)'], ['between', 'Between']];
+const HAS_LOWER: ReadonlySet<ConstraintMode> = new Set(['ge', 'between']);
+const HAS_UPPER: ReadonlySet<ConstraintMode> = new Set(['le', 'between']);
 /** What is typed for one parameter in the Options window. */
 export interface ConstraintRow { mode: ConstraintMode; fixed: string; lower: string; upper: string }
 export type ConstraintRows = Record<string, ConstraintRow>;
@@ -21,9 +24,8 @@ function typed(text: string): number | undefined | null {
 export function rowsOf(constraints: NonlinearTest['constraints']): ConstraintRows {
   const rows: ConstraintRows = {};
   for (const [key, c] of Object.entries(constraints ?? {})) {
-    rows[key] = c.fixed !== undefined
-      ? { mode: 'fixed', fixed: String(c.fixed), lower: '', upper: '' }
-      : { mode: 'bounded', fixed: '', lower: c.lower === undefined ? '' : String(c.lower), upper: c.upper === undefined ? '' : String(c.upper) };
+    const mode: ConstraintMode = c.fixed !== undefined ? 'fixed' : c.lower !== undefined && c.upper !== undefined ? 'between' : c.lower !== undefined ? 'ge' : 'le';
+    rows[key] = { mode, fixed: c.fixed === undefined ? '' : String(c.fixed), lower: c.lower === undefined ? '' : String(c.lower), upper: c.upper === undefined ? '' : String(c.upper) };
   }
   return rows;
 }
@@ -39,8 +41,8 @@ export function constraintsOf(rows: ConstraintRows, keys: string[]): Record<stri
       if (v === null || v === undefined) return null;
       out[key] = { fixed: v };
     } else {
-      const lo = typed(r.lower);
-      const up = typed(r.upper);
+      const lo = HAS_LOWER.has(r.mode) ? typed(r.lower) : undefined;
+      const up = HAS_UPPER.has(r.mode) ? typed(r.upper) : undefined;
       if (lo === null || up === null) return null;
       if (lo !== undefined || up !== undefined) out[key] = { ...(lo !== undefined ? { lower: lo } : {}), ...(up !== undefined ? { upper: up } : {}) };
     }
@@ -48,7 +50,18 @@ export function constraintsOf(rows: ConstraintRows, keys: string[]): Record<stri
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** Each parameter of the curve: free, fixed at a value, or kept between bounds (nls with the port algorithm). */
+/** A box for a number in a cell of the table, with the message under it when it is not a number. */
+function NumberCell({ name, text, onChange }: { name: string; text: string; onChange: (text: string) => void }) {
+  const bad = typed(text) === null;
+  return (
+    <>
+      <input type="text" inputMode="decimal" className="test-value" aria-label={name} value={text} onChange={(e) => onChange(e.target.value)} aria-invalid={bad} />
+      {bad && <div className="field-error">This must be a number.</div>}
+    </>
+  );
+}
+
+/** The parameters of the curve in a table, a row each: how it is held, and the value or values of that (nls with the port algorithm). */
 export function ParameterConstraints({ model, xScale, rows, onChange }: {
   model: NonlinearModel;
   xScale: NonlinearXScale;
@@ -56,27 +69,30 @@ export function ParameterConstraints({ model, xScale, rows, onChange }: {
   onChange: (rows: ConstraintRows) => void;
 }) {
   const set = (key: string, patch: Partial<ConstraintRow>) => onChange({ ...rows, [key]: { ...(rows[key] ?? EMPTY), ...patch } });
-  const bad = (text: string) => (typed(text) === null ? 'This must be a number.' : null);
   return (
-    <>
-      {nonlinearParameters(model, xScale).map(({ key, name }) => {
-        const r = rows[key] ?? EMPTY;
-        return (
-          <div key={key} className="constraint-row">
-            <ChoiceSelect
-              label={name} name={`Constraint on ${name}`} value={r.mode} onChange={(mode) => set(key, { mode })}
-              options={[['free', 'Free'], ['fixed', 'Fixed at'], ['bounded', 'Between bounds']]}
-            />
-            {r.mode === 'fixed' && <TypedField label="Value" name={`Fixed value of ${name}`} text={r.fixed} onChange={(fixed) => set(key, { fixed })} error={r.fixed.trim() === '' ? null : bad(r.fixed)} />}
-            {r.mode === 'bounded' && (
-              <>
-                <TypedField label="Lower (empty = none)" name={`Lower bound of ${name}`} text={r.lower} onChange={(lower) => set(key, { lower })} error={bad(r.lower)} />
-                <TypedField label="Upper (empty = none)" name={`Upper bound of ${name}`} text={r.upper} onChange={(upper) => set(key, { upper })} error={bad(r.upper)} />
-              </>
-            )}
-          </div>
-        );
-      })}
-    </>
+    <table className="constraint-table">
+      <thead><tr><th>Parameter</th><th>Constraint</th><th>Value</th><th>and at most</th></tr></thead>
+      <tbody>
+        {nonlinearParameters(model, xScale).map(({ key, name }) => {
+          const r = rows[key] ?? EMPTY;
+          return (
+            <tr key={key}>
+              <th scope="row">{name}</th>
+              <td>
+                <select value={r.mode} aria-label={`Constraint on ${name}`} onChange={(e) => set(key, { mode: e.target.value as ConstraintMode })}>
+                  {MODES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+                </select>
+              </td>
+              <td>
+                {r.mode === 'fixed' && <NumberCell name={`Fixed value of ${name}`} text={r.fixed} onChange={(fixed) => set(key, { fixed })} />}
+                {HAS_LOWER.has(r.mode) && <NumberCell name={`Lower bound of ${name}`} text={r.lower} onChange={(lower) => set(key, { lower })} />}
+                {r.mode === 'le' && <NumberCell name={`Upper bound of ${name}`} text={r.upper} onChange={(upper) => set(key, { upper })} />}
+              </td>
+              <td>{r.mode === 'between' && <NumberCell name={`Upper bound of ${name}`} text={r.upper} onChange={(upper) => set(key, { upper })} />}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }

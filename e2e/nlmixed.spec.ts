@@ -40,7 +40,9 @@ test('nonlinear mixed-effects model: chosen in the Options with its random param
 
   // Options: the choice is kept; a second random parameter is sent as such, and the other options are gone while it is on.
   await page.getByRole('button', { name: /^Options/ }).first().click();
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: /Mixed-effects model/ })).toBeChecked();
+  await page.getByRole('tab', { name: 'Parameters', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Top' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Top' })).toBeDisabled();
   await page.getByRole('checkbox', { name: 'LogEC50' }).check();

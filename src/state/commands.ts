@@ -33,7 +33,7 @@ import { chartTypeSuits, leadingColumns, usesSeriesBlocks } from '../model/graph
 import { defaultChartTypeFor } from '../model/graph/chartGallery';
 import { newId } from '../model/ids';
 import { type Palette } from '../model/graph/palettes';
-import { canonicalObservationId, canonicalRowId, createRows, freshId, MAX_TABLE_ROWS, sanitizeRowTitle } from '../model/table/rows';
+import { canonicalObservationId, canonicalRowId, createRows, freshId, MAX_PROJECT_CELLS, MAX_TABLE_CELLS, MAX_TABLE_ROWS, sanitizeRowTitle } from '../model/table/rows';
 import { clearGroupSummary, clearGroupSummaryKeys, patchAllSummary, patchGroupSummary, validateSummaryPatch } from '../model/graph/summary';
 import { folderItems, nudge, reorder, sortedByName } from '../model/project/folderItems';
 import type { StyleScope } from '../model/selection';
@@ -53,6 +53,19 @@ const mapTable = (p: Project, tableId: Id, fn: (t: DataTable) => DataTable): Pro
   const next = fn(table);
   if (next === table) return p;
   return { ...p, dataTables: p.dataTables.map((t) => (t === table ? next : t)) };
+};
+
+/**
+ * A command that makes tables larger does nothing when a table, or the project, would pass the cells the file reader accepts: the project could
+ * be saved and then not opened again. A file that is over already can still be changed in ways that do not make it larger.
+ */
+const withinCells = (command: Command): Command => (p) => {
+  const next = command(p);
+  if (next === p) return p;
+  const size = (t: DataTable | undefined) => (t ? t.rowCount * t.groups.length : 0);
+  const total = (q: Project) => q.dataTables.reduce((sum, t) => sum + size(t), 0);
+  const tooLarge = next.dataTables.some((t) => size(t) > MAX_TABLE_CELLS && size(t) > size(p.dataTables.find((x) => x.id === t.id)));
+  return tooLarge || (total(next) > MAX_PROJECT_CELLS && total(next) > total(p)) ? p : next;
 };
 
 /** Run several commands in order as one command, so they form one undo step. */
@@ -166,7 +179,7 @@ export const pasteMatrix = (
   col0: number,
   matrix: Array<Array<number | null>>,
   titles?: string[],
-): Command => (p) =>
+): Command => withinCells((p) =>
   mapTable(p, tableId, (t0) => {
     const height = Math.max(matrix.length, titles?.length ?? 0);
     const width = matrix.reduce((m, r) => Math.max(m, r.length), 0);
@@ -190,10 +203,10 @@ export const pasteMatrix = (
     matrix.forEach((r, i) => r.forEach((value, j) => edits.push({ row: row0 + i, col: col0 + j, value })));
     t = applyEdits(t, edits);
     return titles ? applyRowTitles(t, titles.map((title, i) => ({ row: row0 + i, title }))) : t;
-  });
+  }));
 
-export const addRows = (tableId: Id, count: number): Command => (p) =>
-  mapTable(p, tableId, (t) => growRows(t, t.rowCount + count));
+export const addRows = (tableId: Id, count: number): Command => withinCells((p) =>
+  mapTable(p, tableId, (t) => growRows(t, t.rowCount + count)));
 
 export { MAX_TABLE_ROWS };
 
@@ -229,12 +242,12 @@ const validRows = (t: DataTable, rows: readonly number[]): number[] =>
 const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
 
 /** Insert `count` blank rows so the first of them is row `at` (clamped to the table). Refused when the table would pass MAX_TABLE_ROWS. */
-export const insertRows = (tableId: Id, at: number, count = 1): Command => (p) =>
+export const insertRows = (tableId: Id, at: number, count = 1): Command => withinCells((p) =>
   mapTable(p, tableId, (t) => {
     if (!Number.isInteger(count) || count < 1 || count > rowRoom(t)) return t;
     const i = Math.max(0, Math.min(t.rowCount, Math.floor(at)));
     return reshapeRows(t, [...range(0, i), ...Array.from({ length: count }, () => null), ...range(i, t.rowCount)]);
-  });
+  }));
 
 /** Remove rows with everything in them. The last remaining row is never removed: that would leave a table with no rows. */
 export const deleteRows = (tableId: Id, rows: readonly number[]): Command => (p) => {
@@ -253,7 +266,8 @@ export const deleteRows = (tableId: Id, rows: readonly number[]): Command => (p)
   return {
     ...next,
     charts: next.charts.map((c) => {
-      if (c.dataTableId !== tableId) return c;
+      // A graph of another table that shows a data set of this one holds styles of its points too.
+      if (c.dataTableId !== tableId && !c.extraGroups.some((e) => e.tableId === tableId)) return c;
       const summaryRows = c.summaryRows?.filter((id) => !goneIds.has(id));
       return {
         ...c,
@@ -265,20 +279,20 @@ export const deleteRows = (tableId: Id, rows: readonly number[]): Command => (p)
 };
 
 /** Copy rows (title, values, exclusions) as one block placed right after the last of them. Refused past MAX_TABLE_ROWS. */
-export const duplicateRows = (tableId: Id, rows: readonly number[]): Command => (p) =>
+export const duplicateRows = (tableId: Id, rows: readonly number[]): Command => withinCells((p) =>
   mapTable(p, tableId, (t) => {
     const copied = validRows(t, rows);
     if (copied.length === 0 || copied.length > rowRoom(t)) return t;
     const last = copied[copied.length - 1];
     return reshapeRows(t, [...range(0, last + 1), ...copied.map((copy) => ({ copy })), ...range(last + 1, t.rowCount)]);
-  });
+  }));
 
 /** Add `count` blank rows at the end: as many as fit under MAX_TABLE_ROWS. */
-export const appendRows = (tableId: Id, count: number): Command => (p) =>
+export const appendRows = (tableId: Id, count: number): Command => withinCells((p) =>
   mapTable(p, tableId, (t) => {
     const n = Math.min(count, rowRoom(t));
     return Number.isInteger(count) && n >= 1 ? reshapeRows(t, [...range(0, t.rowCount), ...Array.from({ length: n }, () => null)]) : t;
-  });
+  }));
 
 /**
  * The columns of one new series of a block table (XY, grouped, contingency, survival): a single column, or a whole
@@ -305,7 +319,7 @@ function newSeriesColumns(t: DataTable, existing: Group[]): Group[] {
   });
 }
 
-export const addGroup = (tableId: Id): Command => (p) =>
+export const addGroup = (tableId: Id): Command => withinCells((p) =>
   mapTable(p, tableId, (t) => {
     // A new series: one column, or a whole block of sub-columns.
     if (usesSeriesBlocks(t.kind)) return { ...t, groups: [...t.groups, ...newSeriesColumns(t, t.groups)] };
@@ -314,7 +328,7 @@ export const addGroup = (tableId: Id): Command => (p) =>
       ...t,
       groups: [...t.groups, createGroup(nextGroupName(t.groups.map((g) => g.name)), paletteIndex, t.rowCount)],
     };
-  });
+  }));
 
 const mapGroup = (t: DataTable, groupId: Id, fn: (g: Group) => Group): DataTable => ({
   ...t,
@@ -353,12 +367,14 @@ const dropGroup = (tableId: Id, groupId: Id): Command => (p) => {
   return {
     ...next,
     charts: next.charts.map((c) => {
-      if (c.dataTableId !== tableId) return c;
+      const borrowed = c.extraGroups.some((e) => e.groupId === groupId);
+      if (c.dataTableId !== tableId && !borrowed) return c;
       const displayNames = { ...c.displayNames };
       delete displayNames[groupId];
       return {
         ...c,
         displayNames,
+        ...(borrowed ? { extraGroups: c.extraGroups.filter((e) => e.groupId !== groupId) } : {}),
         layers: c.layers.map((l) => {
           const groupOverrides = { ...l.groupOverrides };
           delete groupOverrides[groupId];
@@ -718,7 +734,7 @@ export interface NewTableOptions {
 /** Prefix of the names of new tables of each kind: "Data 1", "XY 1", "Grouped 1", ... */
 const TABLE_NAME_PREFIX: Record<TableKind, string> = { column: 'Data', xy: 'XY', grouped: 'Grouped', contingency: 'Contingency', survival: 'Survival' };
 
-export const addDataTable = (id: Id, kind: TableKind = 'column', options: NewTableOptions = {}): Command => (p) => {
+export const addDataTable = (id: Id, kind: TableKind = 'column', options: NewTableOptions = {}): Command => withinCells((p) => {
   const sample = options.sample === true;
   const name = nextName(TABLE_NAME_PREFIX[kind], p.dataTables.map((t) => t.name));
   const table =
@@ -728,13 +744,13 @@ export const addDataTable = (id: Id, kind: TableKind = 'column', options: NewTab
     : kind === 'survival' ? createSurvivalTable(name, sample)
     : createColumnTable(name, sample, Math.max(4, p.dataTables.find((t) => t.kind === 'column')?.groups.length ?? 4));
   return { ...p, dataTables: [...p.dataTables, { ...table, id }] };
-};
+});
 
 /**
  * Replace a table's rows and group values (CSV import) as one command. Groups keep their IDs, and so their chart
  * styling, by position; extra groups are added and missing ones dropped. Row titles are kept when the file has none.
  */
-export const replaceTableData = (tableId: Id, data: ImportedTable): Command => (p) =>
+export const replaceTableData = (tableId: Id, data: ImportedTable): Command => withinCells((p) => withoutLostDataSets(tableId,
   mapTable(p, tableId, (t) => {
     const rowCount = Math.max(1, data.values.length);
     const width = usesSeriesBlocks(t.kind) ? tableSeriesWidth(t) : 1;
@@ -766,7 +782,15 @@ export const replaceTableData = (tableId: Id, data: ImportedTable): Command => (
     });
     const rows = createRows(rowCount).map((row, r) => ({ ...row, title: data.titles ? (data.titles[r] ?? '') : (t.rows[r]?.title ?? '') }));
     return { ...t, rowCount, rows, groups };
-  });
+  })));
+
+/** The data sets other graphs took from columns the table no longer has, dropped from them. */
+const withoutLostDataSets = (tableId: Id, p: Project): Project => {
+  const has = new Set(p.dataTables.find((t) => t.id === tableId)?.groups.map((g) => g.id));
+  const lost = (e: { tableId: Id; groupId: Id }) => e.tableId === tableId && !has.has(e.groupId);
+  if (!p.charts.some((c) => c.extraGroups.some(lost))) return p;
+  return { ...p, charts: p.charts.map((c) => (c.extraGroups.some(lost) ? { ...c, extraGroups: c.extraGroups.filter((e) => !lost(e)) } : c)) };
+};
 
 /** Add an analysis of a table to the Results section. */
 export const addAnalysis = (id: Id, tableId: Id, kind: AnalysisKind = 'descriptive'): Command => (p) => {
@@ -834,13 +858,27 @@ export const setAnalysisResult = (id: Id, result: StoredResult): Command => (p) 
  * The settings of a nonlinear regression, from its settings window: the curve, the scale of X, the ECx, the curve to compare with (kept only when it is another
  * curve) and the confidence level in one step. The same settings again make no undo step, except the first time.
  */
-export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Command => (p) =>
+export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Command => (p) => {
+  const had = p.analyses?.find((a) => a.id === id)?.nonlinear?.logX === true;
+  const next = setNonlinearSettings(id, test, level)(p);
+  const has = next.analyses?.find((a) => a.id === id)?.nonlinear?.logX === true;
+  if (had === has) return next;
+  // The graphs that draw this curve follow: a log X axis when it is asked for, linear again when it no longer is.
+  return { ...next, charts: next.charts.map((c) => (c.fit.analysisId === id ? withXScale(c, has ? 'log10' : 'linear') : c)) };
+};
+
+const withXScale = (c: Chart, scale: 'log10' | 'linear'): Chart => (c.xAxis.scale === scale ? c : { ...c, xAxis: { ...c.xAxis, scale } });
+
+/** A graph that is given the curve of an analysis with a log X axis gets that axis. */
+const withFitAxis = (p: Project, c: Chart): Chart => (p.analyses?.find((a) => a.id === c.fit.analysisId)?.nonlinear?.logX ? withXScale(c, 'log10') : c);
+
+const setNonlinearSettings = (id: Id, test: NonlinearTest, level: number): Command => (p) =>
   mapAnalysis(p, id, (a) => {
     if (a.kind !== 'nonlinear' || !(level > 0 && level < 1)) return a;
     if (test.mixed) {
       const mixed = { random: normalRandom(test.mixed.random, test.model, test.xScale) };
       const xScale = NONLINEAR_INFO[test.model].doseResponse ? test.xScale : ('conc' as const);
-      return a.nonlinear?.mixed !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === xScale && JSON.stringify(a.nonlinear.mixed) === JSON.stringify(mixed) ? a : { ...a, nonlinear: { model: test.model, xScale, mixed }, level };
+      return a.nonlinear?.mixed !== undefined && a.level === level && a.nonlinear.model === test.model && a.nonlinear.xScale === xScale && a.nonlinear.logX === test.logX && JSON.stringify(a.nonlinear.mixed) === JSON.stringify(mixed) ? a : { ...a, nonlinear: { model: test.model, xScale, ...(test.logX ? { logX: true as const } : {}), mixed }, level };
     }
     if (test.irls) test = irlsNonlinear(test);
     const other = comparedCurve(test);
@@ -853,7 +891,7 @@ export const setNonlinearTest = (id: Id, test: NonlinearTest, level: number): Co
     const bootstrap = normalWeighting(test.weighting) === 'power' ? undefined : normalNlBootstrap(test.bootstrap);
     const rout = normalWeighting(test.weighting) ? undefined : normalRout(test.rout);
     const same = a.nonlinear !== undefined && a.nonlinear.mixed === undefined && a.level === level && a.nonlinear.rout === rout && a.nonlinear.irls === test.irls && JSON.stringify(a.nonlinear.quantities) === JSON.stringify(quantities) && a.nonlinear.bootstrap === bootstrap && JSON.stringify(a.nonlinear.predict) === JSON.stringify(predict) && a.nonlinear.area?.from === area?.from && a.nonlinear.area?.to === area?.to && JSON.stringify(a.nonlinear.unknowns) === JSON.stringify(unknowns) && a.nonlinear.potency?.reference === potency?.reference && a.nonlinear.model === test.model && a.nonlinear.xScale === test.xScale && a.nonlinear.ecx === test.ecx && a.nonlinear.compareWith === other
-      && JSON.stringify(a.nonlinear.constraints) === JSON.stringify(constraints) && (a.nonlinear.profile === true) === (test.profile === true) && normalWeighting(a.nonlinear.weighting) === normalWeighting(test.weighting);
+      && JSON.stringify(a.nonlinear.constraints) === JSON.stringify(constraints) && (a.nonlinear.profile === true) === (test.profile === true) && normalWeighting(a.nonlinear.weighting) === normalWeighting(test.weighting) && a.nonlinear.logX === test.logX && a.nonlinear.compareSeries === test.compareSeries && a.nonlinear.irlsMax === test.irlsMax;
     const { compareWith: _c, constraints: _k, profile: _p, weighting: _w, unknowns: _u, potency: _po, area: _ar, predict: _pd, quantities: _qn, bootstrap: _bs, rout: _ro, ...rest } = test;
     return same ? a : { ...a, nonlinear: { ...rest, ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(test.profile === true ? { profile: true } : {}), ...(normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined ? { bootstrap } : {}), ...(predict ? { predict } : {}), ...(rout !== undefined ? { rout } : {}) }, level };
   });
@@ -1054,7 +1092,7 @@ export const addChart = (chartId: Id, tableId: Id, size?: ChartStart, type?: Cha
     if (kind === 'nonlinear') withFit = setNonlinearTest(analysisId, NEW_NONLINEAR_TEST, 0.95)(withFit);
     else withFit = setRegressionTest(analysisId, NEW_REGRESSION_TEST, 0.95)(withFit);
   }
-  return { ...withFit, charts: [...withFit.charts, { ...made, fit: { ...made.fit, analysisId, ...(kind === 'nonlinear' ? { extend: false } : {}) } }] };
+  return { ...withFit, charts: [...withFit.charts, withFitAxis(withFit, { ...made, fit: { ...made.fit, analysisId, ...(kind === 'nonlinear' ? { extend: false } : {}) } })] };
 };
 
 /** New graph of a data table that takes its format from an existing graph (see model/graph/chartFormat.ts). */
@@ -1074,7 +1112,8 @@ export const unlinkChart = (chartId: Id): Command => (p) => (p.charts.some((c) =
 export const patchLook = (chartId: Id, patch: Partial<Pick<Chart, 'summaryRows' | 'sizeLegend' | 'origin' | 'lineOrder' | 'lineConnect' | 'traceOffset' | 'volcano' | 'groupedBy' | 'heatmap' | 'histogram' | 'fit' | 'pie' | 'orientation' | 'bars' | 'axisColor' | 'axisOpacity' | 'plotColor' | 'pageColor' | 'frame' | 'fontFamily' | 'textColor' | 'titleBold' | 'titleOffsetPt'>> & { grid?: Partial<GridStyle>; pairs?: Partial<Chart['pairs']> }): Command => (p) =>
   mapChart(p, chartId, (c) => {
     const { grid, ...rest } = patch;
-    const next = { ...c, ...sanitizeLook({ ...c, ...rest, grid: { ...c.grid, ...grid } }, c) };
+    const patched = { ...c, ...sanitizeLook({ ...c, ...rest, grid: { ...c.grid, ...grid } }, c) };
+    const next = patched.fit.analysisId === c.fit.analysisId ? patched : withFitAxis(p, patched);
     // The order of the parts that was set by moving them overrides the drawing order of the type, so a new choice of "Lines and error bars go" starts again from the type's order.
     return rest.lineOrder !== undefined && rest.lineOrder !== c.lineOrder && next.layerOrder.length > 0 ? { ...next, layerOrder: [] } : next;
   });
@@ -1192,7 +1231,7 @@ const copyName = (name: string, existing: string[]): string => {
 };
 
 /** A copy of a data table with new IDs throughout (so its graphs and styling are not shared with the original). */
-export const duplicateTable = (tableId: Id, copyId: Id): Command => (p) => {
+export const duplicateTable = (tableId: Id, copyId: Id): Command => withinCells((p) => {
   const t = p.dataTables.find((x) => x.id === tableId);
   if (!t) return p;
   const copy: DataTable = {
@@ -1206,7 +1245,7 @@ export const duplicateTable = (tableId: Id, copyId: Id): Command => (p) => {
     }),
   };
   return { ...p, dataTables: [...p.dataTables, copy] };
-};
+});
 
 /**
  * Delete a data table together with what depends on it: its graphs and results, and the data sets other graphs took from it.
@@ -1236,12 +1275,12 @@ export const removeTable = (tableId: Id): Command => (p) => {
 
 /**
  * Empties the layout panels that held a graph that is gone (they stay as placeholders). A layout that held a graph and is left with none
- * is deleted with it (the page would be blank); one that was already empty is not touched.
+ * is deleted with it when the page would be blank (no text or drawing on it); one that was already empty is not touched.
  */
 const clearPanels = (p: Project, gone: ReadonlySet<Id>): Project => {
   if (gone.size === 0 || !(p.layouts ?? []).some((l) => l.panels.some((id) => id !== null && gone.has(id)))) return p;
   const cleared = (p.layouts ?? []).map((l) => ({ held: l.panels.some((id) => id !== null && gone.has(id)), layout: { ...l, panels: l.panels.map((id) => (id !== null && gone.has(id) ? null : id)) } }));
-  const layouts = cleared.filter(({ held, layout }) => !(held && layout.panels.every((id) => id === null))).map(({ layout }) => layout);
+  const layouts = cleared.filter(({ held, layout }) => !(held && layout.panels.every((id) => id === null) && !layout.annotations?.length && !layout.drawings?.length)).map(({ layout }) => layout);
   return { ...p, layouts: layouts.length > 0 ? layouts : undefined };
 };
 

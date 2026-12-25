@@ -56,6 +56,8 @@ export interface NonlinearResult {
   /** The points fitted (those with an X the curve cannot take are left out: see `dropped`). */
   n: number;
   dropped: number;
+  /** Set by the app when it took log10 of X itself and left those rows out before R saw them. */
+  droppedByLog?: boolean;
   df?: number;
   model?: NonlinearModel;
   formula?: string;
@@ -174,7 +176,7 @@ function readResult(g: unknown, i: number): NonlinearResult {
     output: str(g.output) ?? '',
   };
   if (typeof g.df === 'number') out.df = g.df;
-  const model = (['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'] as const).find((m) => m === g.model);
+  const model = (['dr4', 'dr3', 'dr5', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'] as const).find((m) => m === g.model);
   if (model) out.model = model;
   if (typeof g.formula === 'string') out.formula = g.formula;
   for (const k of ['sumSq', 'rSquared', 'adjustedRSquared', 'sigma'] as const) if (g[k] !== undefined) out[k] = readNum(g[k], `${at}.${k}`);
@@ -246,7 +248,7 @@ function readConstraints(c: Record<string, unknown>): Record<string, ParameterCo
   return out;
 }
 
-const MODELS: readonly NonlinearModel[] = ['dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'];
+const MODELS: readonly NonlinearModel[] = ['dr4', 'dr3', 'dr5', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'];
 const SCALES: readonly NonlinearXScale[] = ['conc', 'log10'];
 
 /** The reply as typed values, or what about its shape this version cannot read. */

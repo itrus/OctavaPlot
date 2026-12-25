@@ -18,6 +18,8 @@ export interface RoutResult {
 export interface IrlsFit {
   rsdr: RNum;
   converged: boolean;
+  /** The steps taken; absent from a server before 25 December 2026. */
+  iterations?: number;
   points: Array<{ position: number; x: RNum; y: RNum; fitted: RNum; residual: RNum; weight: RNum }>;
 }
 
@@ -27,6 +29,7 @@ export function readIrls(v: unknown, at: string): IrlsFit | undefined {
   return {
     rsdr: readNum(v.rsdr, `${at}.rsdr`),
     converged: v.converged === true,
+    ...(num(v.iterations) !== undefined ? { iterations: num(v.iterations) as number } : {}),
     points: (Array.isArray(v.points) ? v.points : []).map((p, i) => {
       const here = `${at}.points[${i}]`;
       if (!isObj(p)) throw new ShapeError(here);

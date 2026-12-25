@@ -13,6 +13,7 @@ import { AnalysisOptionsDialog, CheckChoice, ChoiceSelect, TypedField } from './
 import type { DisplayChoice } from './DisplayOptions';
 import { LevelInput, useLevelField } from './LevelInput';
 import { ProcedurePicker } from './ProcedurePicker';
+import { CurveSketch } from './nonlinear/CurveSketch';
 import { MethodField, useFitMethod } from './rout/RoutField';
 import { UnknownsField } from './unknowns/UnknownsField';
 import { constraintsOf, ParameterConstraints, rowsOf, type ConstraintRows } from './nonlinear/ParameterConstraints';
@@ -35,17 +36,26 @@ export function NonlinearOptionsDialog({ isNew = false, test, level, display, ta
   onClose: () => void;
 }) {
   const [model, setModel] = useState<NonlinearModel>(test.model);
-  const [xScale, setXScale] = useState<NonlinearXScale>(test.xScale);
+  // What the X column holds; with a log X asked for, the X column holds concentrations and the fit of a dose-response curve is on their log10.
+  const [xData, setXScale] = useState<NonlinearXScale>(test.logX ? 'conc' : test.xScale);
+  const [logAsked, setLogAsked] = useState(test.logX === true);
   const [ecxText, setEcxText] = useState(test.ecx === undefined ? '' : String(test.ecx));
   const [compare, setCompare] = useState<NonlinearModel | 'none'>(comparedCurve(test) ?? 'none');
   const [weights, setWeights] = useState<'none' | FitWeighting>(normalWeighting(test.weighting) ?? 'none');
   // A comparison of curves is not offered with weights estimated from the data (contract 68).
-  const other = compare !== 'none' && compare !== model && weights !== 'power' ? compare : undefined;
+  const listed = compare !== 'none' && compare !== model && weights !== 'power' ? compare : undefined;
   const [rows, setRows] = useState<ConstraintRows>(rowsOf(test.constraints));
+  // X that is a logarithm already cannot go on a log axis.
+  const alreadyLog = NONLINEAR_INFO[model].doseResponse && xData === 'log10';
+  const logX = logAsked && !alreadyLog;
+  const other = listed !== undefined && comparedCurve({ model, compareWith: listed, ...(logX ? { logX: true as const } : {}) }) !== undefined ? listed : undefined;
+  const xScale: NonlinearXScale = logX ? (NONLINEAR_INFO[model].doseResponse ? 'log10' : 'conc') : xData;
+  const logged = logX ? { logX: true as const } : {};
   const keys = nonlinearParameters(model, xScale).map((p) => p.key);
   const constraints = constraintsOf(rows, keys);
   const problem = constraints === null ? 'A fixed value or a bound is not a number.' : constraintsProblem({ model, xScale, constraints });
   const [profile, setProfile] = useState(test.profile === true);
+  const [compareSeries, setCompareSeries] = useState(test.compareSeries === true);
   const [unknownsText, setUnknownsText] = useState(unknownsToText(test.unknowns));
   const [potencyRef, setPotencyRef] = useState<string>(test.potency && series.some((s) => s.id === test.potency?.reference) ? test.potency.reference : 'none');
   const [areaFrom, setAreaFrom] = useState(test.area ? String(test.area.from) : '');
@@ -71,7 +81,7 @@ export function NonlinearOptionsDialog({ isNew = false, test, level, display, ta
   const typed = parseUnknownsText(unknownsText);
   const unknownsOk = unknownsBlocked !== undefined || typed.error === undefined;
   const unknowns = unknownsBlocked === undefined && typed.values && typed.values.length > 0 ? typed.values : undefined;
-  const potencyBlocked = !dose ? 'Relative potency is for the dose-response curves.' : series.length < 2 ? 'Relative potency needs two or more series.' : weights !== 'none' ? 'Not with weights.' : constraints && Object.keys(constraints).length > 0 ? 'Not with fixed or bounded parameters.' : undefined;
+  const potencyBlocked = !dose ? 'Relative potency is for the dose-response curves.' : model === 'dr5' ? 'Relative potency is for the 4PL and 3PL curves.' : series.length < 2 ? 'Relative potency needs two or more series.' : weights !== 'none' ? 'Not with weights.' : constraints && Object.keys(constraints).length > 0 ? 'Not with fixed or bounded parameters.' : undefined;
   const potency = potencyBlocked === undefined && potencyRef !== 'none' ? { reference: potencyRef } : undefined;
   const areaAsked = areaFrom.trim() !== '' || areaTo.trim() !== '';
   const from = typedNumber(areaFrom), to = typedNumber(areaTo);
@@ -89,8 +99,24 @@ export function NonlinearOptionsDialog({ isNew = false, test, level, display, ta
   const predict = typedPredict.values && typedPredict.values.length > 0 ? typedPredict.values : undefined;
   // The random parameters that exist on this curve and scale; at least one is needed (the location parameter is the first choice).
   const randomChosen = mixedOn ? normalRandom(randomKeys.length === 0 ? [defaultRandom(model, dose ? xScale : 'conc')] : randomKeys, model, dose ? xScale : 'conc') : [];
-  const ready = mixedOn ? chosenLevel !== null : irls ? chosenLevel !== null && ecx !== null && problem === null : chosenLevel !== null && (routBlocked !== undefined || fit.error === null) && ecx !== null && problem === null && unknownsOk && predictOk && quantitiesOk && bootstrapError === null && areaError === null;
-  const apply = () => ready && chosenLevel !== null && (mixedOn ? onApply({ model, xScale, mixed: { random: randomChosen } }, chosenLevel, shown) : ecx !== null && onApply(irls ? { model, xScale, irls: true, ...(ecx === undefined ? {} : { ecx }), ...(constraints ? { constraints } : {}) } : { model, xScale, ...(rout !== undefined ? { rout } : {}), ...(bootstrap !== undefined ? { bootstrap } : {}), ...(quantities ? { quantities } : {}), ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(ecx === undefined ? {} : { ecx }), ...(other ? { compareWith: other } : {}), ...(constraints ? { constraints } : {}), ...(profile ? { profile: true } : {}), ...(weights !== 'none' ? { weighting: weights } : {}) }, chosenLevel, shown));
+  const ready = mixedOn ? chosenLevel !== null : irls ? chosenLevel !== null && fit.maxError === null && ecx !== null && problem === null : chosenLevel !== null && (routBlocked !== undefined || fit.error === null) && ecx !== null && problem === null && unknownsOk && predictOk && quantitiesOk && bootstrapError === null && areaError === null;
+  const apply = () => ready && chosenLevel !== null && (mixedOn ? onApply({ model, xScale, ...logged, mixed: { random: randomChosen } }, chosenLevel, shown) : ecx !== null && onApply(irls ? { model, xScale, ...logged, irls: true, ...(fit.irlsMax !== undefined ? { irlsMax: fit.irlsMax } : {}), ...(ecx === undefined ? {} : { ecx }), ...(constraints ? { constraints } : {}) } : { model, xScale, ...logged, ...(rout !== undefined ? { rout } : {}), ...(bootstrap !== undefined ? { bootstrap } : {}), ...(quantities ? { quantities } : {}), ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(unknowns ? { unknowns } : {}), ...(potency ? { potency } : {}), ...(ecx === undefined ? {} : { ecx }), ...(other ? { compareWith: other } : {}), ...(compareSeries ? { compareSeries: true as const } : {}), ...(constraints ? { constraints } : {}), ...(profile ? { profile: true } : {}), ...(weights !== 'none' ? { weighting: weights } : {}) }, chosenLevel, shown));
+  const comparing = (
+    <div className="test-options">
+      {irls && <p className="muted small">The robust fit has no comparisons: choose Least squares on the Fit tab.</p>}
+      <CheckChoice checked={compareSeries && !irls} onChange={setCompareSeries} disabled={irls}>Compare the series: is each parameter the same in all of them? (extra sum-of-squares F test; two or more series)</CheckChoice>
+      <ChoiceSelect
+        label="Compare with" name="Curve to compare with" value={irls ? 'none' : other ?? 'none'} onChange={setCompare} disabled={weights === 'power' || irls}
+        options={[['none', 'No other curve'], ...(Object.keys(NONLINEAR_INFO) as NonlinearModel[]).filter((m) => m !== model && (!(logX && dose) || NONLINEAR_INFO[m].doseResponse)).map((m): readonly [NonlinearModel, string] => [m, NONLINEAR_INFO[m].label])]}
+      />
+      {weights === 'power' && <p className="muted small">Not offered with weights estimated from the data: each curve would estimate its own θ.</p>}
+      {other && !irls && (
+        <p className="muted small">
+          {NONLINEAR_INFO[other].label} is fitted to the same points. When one curve is a special case of the other (3PL within 4PL, both within 5PL, the hyperbola within a dose-response curve of the concentration, growth within decay) the extra sum-of-squares F test decides at 5%; otherwise the smaller AICc. The Akaike weights say how strongly the data support each.
+        </p>
+      )}
+    </div>
+  );
   const added = (
     <div className="test-options">
       <ChoiceSelect
@@ -111,11 +137,51 @@ export function NonlinearOptionsDialog({ isNew = false, test, level, display, ta
       <UnknownsField text={unknownsText} onChange={setUnknownsText} blocked={unknownsBlocked} />
     </div>
   );
+  const parameters = (
+    <div className="test-options">
+      {mixedOn ? (
+        <>
+          {mixedOn && (
+            <fieldset className="choice-label">
+              <legend>Parameters that vary between subjects (random effects)</legend>
+              {keys.map((k) => (
+                <CheckChoice key={k} checked={randomChosen.includes(k)} disabled={randomChosen.length === 1 && randomChosen.includes(k)} onChange={(on) => setRandomKeys(on ? [...randomChosen, k] : randomChosen.filter((x) => x !== k))}>{nonlinearParameters(model, xScale).find((p) => p.key === k)?.name ?? k}</CheckChoice>
+              ))}
+            </fieldset>
+          )}
+          {mixedOn && <p className="muted small">The others have one value for all the series. A random effect is independent of the others; a parameter whose variation between subjects is about 0 is better left out. The curve is first fitted to all the points together, to start from.</p>}
+        </>
+      ) : (
+        <>
+          <p className="muted small">The fit keeps to these limits (nls with the port algorithm). The limit itself is allowed: an estimate can end on it.</p>
+          <ParameterConstraints model={model} xScale={xScale} rows={rows} onChange={setRows} />
+          {problem !== null && <div className="field-error">{problem}</div>}
+        </>
+      )}
+    </div>
+  );
+  const fitting = (
+    <div className="test-options">
+      <CheckChoice checked={logX} onChange={setLogAsked} disabled={alreadyLog}>Log-transformed X (log10): graphs of this curve get a log X axis{alreadyLog ? ' — X is a logarithm already' : ''}</CheckChoice>
+      {logX && <p className="muted small">{dose ? 'The dose-response curve is fitted to log10 of the X column and gives the LogEC50; rows with X of 0 or less are left out. Other X values you type (area limits, chosen X) are logarithms too.' : 'The curve and its parameters stay in the units of X (the fit is the same on either axis); points with X of 0 or less do not show on a log axis.'}</p>}
+      <CheckChoice checked={mixedOn} onChange={setMixedOn}>Mixed-effects model: every Y series is a subject with the same curve; chosen parameters vary between subjects (nlme, maximum likelihood; at least 3 series)</CheckChoice>
+      {!mixedOn && (
+        <>
+          <MethodField fit={fit} routBlocked={routBlocked} />
+          {scaled && <ChoiceSelect label="X is" name="Scale of X" value={xData} onChange={setXScale} options={[['conc', 'the concentration (X of 0 or less is left out)'], ['log10', 'the base 10 logarithm of the concentration']]} />}
+          {dose && <TypedField label="Also give the ECx for x = (percent, empty = none)" name="Percent of the effect for the ECx" text={ecxText} onChange={setEcxText} error={ecx === null ? 'The percent must be above 0 and below 100, or empty.' : null} />}
+          <ChoiceSelect label="Weights" value={irls ? 'none' : weights} onChange={setWeights} options={WEIGHTING_CHOICES} disabled={irls} />
+          {!irls && weights !== 'none' && <p className="muted small">{weightingAbout(weights)}</p>}
+        </>
+      )}
+    </div>
+  );
   return (
     <AnalysisOptionsDialog
       title="Nonlinear regression" onRun={apply} onClose={onClose} ready={ready} display={shown} onDisplay={setShown} mainLabel="Curve"
-      about={`A curve is fitted by nonlinear least squares (nls in R) to each Y series of ${tableName} on its X column; every replicate is a point of its own, and rows with a missing X or Y are left out. With two or more series each parameter is tested for being the same in all of them.`}
-      tabs={mixedOn || irls ? [] : [{ id: 'added', label: 'Added results', content: added }]}
+      about={`A curve is fitted by nonlinear least squares (nls in R) to each Y series of ${tableName} on its X column; every replicate is a point of its own, and rows with a missing X or Y are left out.`}
+      wide
+      tabs={[{ id: 'parameters', label: 'Parameters', content: parameters }, { id: 'fit', label: 'Fit', content: fitting }, ...(mixedOn ? [] : [{ id: 'compare', label: 'Compare', content: comparing }]), ...(mixedOn || irls ? [] : [{ id: 'added', label: 'Added results', content: added }])]}
       more={
         <>
           <LevelInput text={levelField.text} onChange={levelField.setText} />
@@ -127,40 +193,7 @@ export function NonlinearOptionsDialog({ isNew = false, test, level, display, ta
         </>
       }
     >
-      <ProcedurePicker info={NONLINEAR_INFO} value={model} onChange={setModel} />
-      <p className="muted small">{NONLINEAR_INFO[model].equation}</p>
-      <div className="test-options">
-        <CheckChoice checked={mixedOn} onChange={setMixedOn}>Mixed-effects model: every Y series is a subject with the same curve; chosen parameters vary between subjects (nlme, maximum likelihood; at least 3 series)</CheckChoice>
-        {mixedOn && (
-          <fieldset className="choice-label">
-            <legend>Parameters that vary between subjects (random effects)</legend>
-            {keys.map((k) => (
-              <CheckChoice key={k} checked={randomChosen.includes(k)} disabled={randomChosen.length === 1 && randomChosen.includes(k)} onChange={(on) => setRandomKeys(on ? [...randomChosen, k] : randomChosen.filter((x) => x !== k))}>{nonlinearParameters(model, xScale).find((p) => p.key === k)?.name ?? k}</CheckChoice>
-            ))}
-          </fieldset>
-        )}
-        {mixedOn && <p className="muted small">The others have one value for all the series. A random effect is independent of the others; a parameter whose variation between subjects is about 0 is better left out. The curve is first fitted to all the points together, to start from.</p>}
-      </div>
-      {!mixedOn && <div className="test-options">
-        <MethodField fit={fit} routBlocked={routBlocked} />
-        {scaled && <ChoiceSelect label="X is" name="Scale of X" value={xScale} onChange={setXScale} options={[['conc', 'the concentration (X of 0 or less is left out)'], ['log10', 'the base 10 logarithm of the concentration']]} />}
-        {dose && <TypedField label="Also give the ECx for x = (percent, empty = none)" name="Percent of the effect for the ECx" text={ecxText} onChange={setEcxText} error={ecx === null ? 'The percent must be above 0 and below 100, or empty.' : null} />}
-        <p className="muted small">Parameters: free, fixed at a known value, or kept between bounds (nls with the port algorithm).</p>
-        <ParameterConstraints model={model} xScale={xScale} rows={rows} onChange={setRows} />
-        {problem !== null && <div className="field-error">{problem}</div>}
-        <ChoiceSelect
-          label="Compare with" name="Curve to compare with" value={irls ? 'none' : other ?? 'none'} onChange={setCompare} disabled={weights === 'power' || irls}
-          options={[['none', 'No other curve'], ...(Object.keys(NONLINEAR_INFO) as NonlinearModel[]).filter((m) => m !== model).map((m): readonly [NonlinearModel, string] => [m, NONLINEAR_INFO[m].label])]}
-        />
-        {weights === 'power' && <p className="muted small">Not offered with weights estimated from the data: each curve would estimate its own θ.</p>}
-        {other && !irls && (
-          <p className="muted small">
-            {NONLINEAR_INFO[other].label} is fitted to the same points. When one curve is a special case of the other (three parameters within four, the hyperbola within a dose-response curve of the concentration, growth within decay) the extra sum-of-squares F test decides at 5%; otherwise the smaller AICc. The Akaike weights say how strongly the data support each.
-          </p>
-        )}
-        <ChoiceSelect label="Weights" value={irls ? 'none' : weights} onChange={setWeights} options={WEIGHTING_CHOICES} disabled={irls} />
-        {!irls && weights !== 'none' && <p className="muted small">{weightingAbout(weights)}</p>}
-      </div>}
+      <ProcedurePicker info={NONLINEAR_INFO} fourAcross value={model} onChange={setModel} extra={(m) => (<><CurveSketch model={m} /><code className="curve-equation">{NONLINEAR_INFO[m].equation}</code></>)} />
     </AnalysisOptionsDialog>
   );
 }

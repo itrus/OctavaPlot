@@ -69,7 +69,8 @@ describe('Firth logistic regression read from R', () => {
     const sheet = logisticSheet(reply, labels, 'four', 4);
     expect(sheet.corner).toMatch(/Firth/);
     const row = (key: string) => sheet.rows.find((r) => r.key === key);
-    expect(row('c1z')?.label).toBe('Penalised LR chi-squared (1 df)');
+    expect(sheet.rows.some((r) => r.label === 'Penalised LR chi-squared (1 df)')).toBe(true);
+    expect(row('c1z')?.label).toBe('B1 (slope)');
     expect(row('c1z')?.cells[0]).toBe('7.759');
     expect(row('lr')?.label).toMatch(/Penalised likelihood-ratio/);
     expect(row('pll')?.cells[0]).toBe('-1.081');

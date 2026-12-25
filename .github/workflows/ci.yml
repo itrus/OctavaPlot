@@ -82,7 +82,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          packages: any::plumber2, any::rstatix, any::lme4, any::pbkrtest, any::car, any::jsonlite, any::survival
+          packages: any::plumber2, any::rstatix, any::lme4, any::pbkrtest, any::car, any::jsonlite, any::survival, any::lmtest, any::quantreg
           cache-version: 1
 
       - name: Start the R server

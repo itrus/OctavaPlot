@@ -43,6 +43,7 @@ test('fixing Bottom and Top in the Options: the request carries them, and the sh
   expect(sent[0].options).not.toHaveProperty('constraints');
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await page.getByRole('tab', { name: 'Parameters', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Constraint on Bottom' })).toHaveValue('free');
   await page.getByRole('combobox', { name: 'Constraint on Bottom' }).selectOption('fixed');
   await page.getByRole('textbox', { name: 'Fixed value of Bottom' }).fill('0');
@@ -59,6 +60,7 @@ test('fixing Bottom and Top in the Options: the request carries them, and the sh
 
   // The choice is kept: the window opens with it, and freeing a parameter takes it out of the request.
   await page.getByRole('button', { name: 'Options…' }).click();
+  await page.getByRole('tab', { name: 'Parameters', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Constraint on Top' })).toHaveValue('fixed');
   await expect(page.getByRole('textbox', { name: 'Fixed value of Top' })).toHaveValue('100');
   await page.getByRole('combobox', { name: 'Constraint on Top' }).selectOption('free');
@@ -82,6 +84,7 @@ test('bounds that cannot be used stop Run, with the reason; a bound the fit reac
   expect(sent[0].options.constraints).toEqual({ top: { upper: 90 }, hill: { lower: 0.5, upper: 1.2 } });
 
   await page.getByRole('button', { name: 'Options…' }).click();
+  await page.getByRole('tab', { name: 'Parameters', exact: true }).click();
   await page.getByRole('textbox', { name: 'Lower bound of HillSlope' }).fill('2');
   await expect(page.getByText('The lower bound of HillSlope must be below its upper bound.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run' })).toBeDisabled();

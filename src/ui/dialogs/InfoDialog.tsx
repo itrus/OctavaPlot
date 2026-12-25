@@ -5,6 +5,8 @@ import { MIN_BROWSERS, readSystemInfo, storagePersisted } from '../diagnostics/s
 import { checkStatsServer, fetchStatsBenchmark, fetchStatsVersion, pingStatsServer, type RBenchmark, type StatsVersion } from '../diagnostics/statsServer';
 import { ASSUMED_LIMIT_BYTES, formatBytes, heapUsage, keyName, measureLocalStorage, type StorageUsage } from '../diagnostics/storageUsage';
 import { AUTOSAVE_META_KEY, clockTime, parseMeta } from '../../state/recovery/recovery';
+import { deleteOldCopies, listBrowserCopies, type BrowserCopy } from '../../state/recovery/copies';
+import { downloadBlob } from '../../util/download';
 import { usePreferences, useRecovery } from '../../state/AppContext';
 import { DialogWindow } from './DialogShell';
 import { useRoving } from '../inspector/common/roving';
@@ -163,8 +165,42 @@ function RTab() {
   );
 }
 
+const readOldCopies = (): BrowserCopy[] => listBrowserCopies().filter((c) => c.id !== 'current');
+
+/** Frees storage: the start-up copy and set-aside text go, after asking and offering each as a download. */
+function OldCopies({ onDeleted }: { onDeleted: () => void }) {
+  const [copies, setCopies] = useState(readOldCopies);
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <p>
+        <button disabled={copies.length === 0} title={copies.length === 0 ? 'There are no old copies.' : undefined} onClick={() => { setCopies(readOldCopies()); setAsking(true); }}>
+          Delete old copies…
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div role="group" aria-label="Delete old copies">
+      <p>These may be the only copy of older work. The current recovery copy is kept.</p>
+      <ul>
+        {copies.map((c) => (
+          <li key={c.id}>
+            {c.label} ({formatBytes(c.text.length * 2)}){' '}
+            <button onClick={() => downloadBlob(new Blob([c.text], { type: 'application/json' }), c.filename)} aria-label={`Download ${c.label}`}>Download</button>
+          </li>
+        ))}
+      </ul>
+      <p>
+        <button onClick={() => { deleteOldCopies(); setCopies(readOldCopies()); setAsking(false); onDeleted(); }}>Delete</button>{' '}
+        <button onClick={() => setAsking(false)}>Cancel</button>
+      </p>
+    </div>
+  );
+}
+
 function MemoryTab() {
-  const [usage] = useState(readUsage);
+  const [usage, setUsage] = useState(readUsage);
   const { settings } = usePreferences();
   const { autosaveOk } = useRecovery();
   const [savedAt] = useState(readSavedAt);
@@ -184,13 +220,17 @@ function MemoryTab() {
             <strong>{formatBytes(usage.appBytes)}</strong> of about {formatBytes(ASSUMED_LIMIT_BYTES)} localStorage used (limit approximate).
           </p>
           <div className="storage-bar" role="img" aria-label={`${pct.toFixed(1)} percent of the assumed limit used`}><div style={{ width: `${pct}%` }} /></div>
-          <table className="storage-table">
-            <thead><tr><th>Item</th><th>Size</th></tr></thead>
-            <tbody>
-              {usage.rows.map((r) => <tr key={r.key}><td title={r.key}>{keyName(r.key)}</td><td>{formatBytes(r.bytes)}</td></tr>)}
-              {usage.rows.length === 0 && <tr><td colSpan={2} className="muted">Nothing stored.</td></tr>}
-            </tbody>
-          </table>
+          <details className="storage-items">
+            <summary>Items ({usage.rows.length})</summary>
+            <table className="storage-table">
+              <thead><tr><th>Item</th><th>Size</th></tr></thead>
+              <tbody>
+                {usage.rows.map((r) => <tr key={r.key}><td title={r.key}>{keyName(r.key)}</td><td>{formatBytes(r.bytes)}</td></tr>)}
+                {usage.rows.length === 0 && <tr><td colSpan={2} className="muted">Nothing stored.</td></tr>}
+              </tbody>
+            </table>
+          </details>
+          <OldCopies onDeleted={() => setUsage(readUsage())} />
         </>
       )}
       {heap && <p><strong>Page memory:</strong> {formatBytes(heap.used)} of {formatBytes(heap.limit)} (JavaScript heap).</p>}

@@ -94,6 +94,24 @@ export function sheetRows<T>(items: readonly T[]): { row: RowFn<T>; gap: (key: s
   };
 }
 
+/**
+ * The rows of the fitted parameters by statistic: the values of all of them first, then all their standard errors, all their intervals and so on.
+ * Each block is one parameter: the row of its value, then its other rows, labelled with what they are (the label that heads their group).
+ */
+export function byStatistic(blocks: ReadonlyArray<readonly SheetRow[]>, columns: number): SheetRow[] {
+  if (blocks.length === 0) return [];
+  const statistics = [...new Set(blocks.flatMap((block) => block.slice(1).map((row) => row.label)))];
+  return [
+    blankRow('g-par', columns),
+    ...blocks.map((block) => block[0]),
+    ...statistics.flatMap((statistic, i) => [
+      blankRow(`g-stat${i}`, columns),
+      { key: `stat${i}`, label: statistic, cells: Array.from({ length: columns }, () => '') },
+      ...blocks.flatMap((block) => block.slice(1).filter((row) => row.label === statistic).map((row) => ({ ...row, label: block[0].label, indent: true }))),
+    ]),
+  ];
+}
+
 /** The rows of the P value of every test: raw, Holm-adjusted when asked, the asterisks, and how a Wilcoxon p was calculated. */
 export function pRows<T extends { p?: { raw: RNum; adjusted?: RNum; calculation: string } }>(
   row: RowFn<T>,

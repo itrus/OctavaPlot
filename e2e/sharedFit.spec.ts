@@ -23,7 +23,7 @@ test('the common value of a shared parameter is on the sheet and in the Interpre
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openApp(page);
-  await openProject(page, projectJson(TWO, { model: 'dr4', xScale: 'conc' }));
+  await openProject(page, projectJson(TWO, { model: 'dr4', xScale: 'conc', compareSeries: true }));
   await page.locator('.nav-item').filter({ hasText: /Nonlinear regression/i }).first().click();
   const sheet = page.getByRole('table').first();
   await expect(sheet).toContainText('Shared HillSlope: estimate (SE)');
@@ -47,7 +47,7 @@ test('with the real R: the Hill slope shared by two curves', async ({ page }) =>
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openApp(page);
-  await openProject(page, projectJson(TWO, { model: 'dr4', xScale: 'conc' }));
+  await openProject(page, projectJson(TWO, { model: 'dr4', xScale: 'conc', compareSeries: true }));
   await page.locator('.nav-item').filter({ hasText: /Nonlinear regression/i }).first().click();
   // nls(y ~ b[g] + (t[g] - b[g]) / (1 + (e[g] / x)^h)): the common Hill slope 1.47996 (se 0.04153); one curve for both: Top 100.47 (se 1.489).
   const sheet = page.getByRole('table').first();

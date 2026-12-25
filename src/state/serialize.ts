@@ -1,4 +1,5 @@
 import { sanitizeComparisons } from '../model/graph/comparisons';
+import { DEFAULT_IRLS_MAX, normalIrlsMax } from '../model/inference/rout/rout';
 import { normalRandom } from '../model/inference/nlmixed/nlmixed';
 import { checkSettings } from '../model/options/settingSchema';
 import { CHART_SCHEMA, STYLE_SCHEMA } from '../model/project/chartSchema';
@@ -235,18 +236,33 @@ function parseRepeatedTest(raw: unknown, path: string, notes: string[]): Repeate
   return out;
 }
 
+/** The most steps of a robust fit (since 25 December 2026): a whole number from 1 to 1000, or none. */
+function irlsSteps(raw: unknown, path: string, notes: string[]): { irlsMax?: number } {
+  const v = isObj(raw) ? raw.irlsMax : undefined;
+  const irlsMax = normalIrlsMax(v);
+  if (v !== undefined && v !== DEFAULT_IRLS_MAX && irlsMax === undefined) notes.push(`${path}.irlsMax could not be read (a whole number from 1 to 1000); 200 steps are used.`);
+  return irlsMax === undefined ? {} : { irlsMax };
+}
+
 /** The settings of a nonlinear regression; a setting that cannot be read takes its default, with a note (an ECx outside 0 to 100 is left out). */
 function parseNonlinearTest(raw: unknown, path: string, notes: string[]): NonlinearTest {
   const { pick } = testReader(raw, DEFAULT_NONLINEAR_TEST, path, notes);
   const ecx = isObj(raw) ? raw.ecx : undefined;
   const okEcx = typeof ecx === 'number' && Number.isFinite(ecx) && ecx > 0 && ecx < 100;
   if (ecx !== undefined && !okEcx) notes.push(`${path}.ecx had an invalid value and was left out.`);
-  const model = pick('model', oneOf<NonlinearTest['model']>('dr4', 'dr3', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'));
+  const model = pick('model', oneOf<NonlinearTest['model']>('dr4', 'dr3', 'dr5', 'hyperbola', 'expDecay', 'expGrowth', 'logistic', 'gompertz', 'gaussian', 'substrate', 'weibull', 'twoPhase', 'twoSite'));
   // The curve to compare with (since 21 December 2026): another curve, or none.
   const cw = isObj(raw) ? raw.compareWith : undefined;
   const okCompare = typeof cw === 'string' && Object.prototype.hasOwnProperty.call(NONLINEAR_INFO, cw) && cw !== model;
   if (cw !== undefined && !okCompare) notes.push(`${path}.compareWith could not be read (another curve of the analysis); no curve is compared.`);
   const xScale = pick('xScale', oneOf<NonlinearTest['xScale']>('conc', 'log10'));
+  // A log X axis (since 25 December 2026): true or absent.
+  const lx = isObj(raw) ? raw.logX : undefined;
+  if (lx !== undefined && lx !== true) notes.push(`${path}.logX could not be read (true); the X axis is not made logarithmic.`);
+  const log = lx === true ? { logX: true as const } : {};
+  // The comparison of the series (since 25 December 2026): true or absent.
+  const cs = isObj(raw) ? raw.compareSeries : undefined;
+  if (cs !== undefined && cs !== true) notes.push(`${path}.compareSeries could not be read (true); the series are not compared.`);
   // Fixed or bounded parameters (since 21 December 2026): only the parameters of the curve, only finite numbers.
   const raw0 = isObj(raw) ? raw.constraints : undefined;
   let constraints: NonlinearTest['constraints'];
@@ -305,12 +321,12 @@ function parseNonlinearTest(raw: unknown, path: string, notes: string[]): Nonlin
     if (!isObj(mx) || !Array.isArray(mx.random) || given.some((k) => !random.includes(k))) notes.push(`${path}.mixed.random could not be read in full (parameters of the curve); the parameters kept are ${random.join(', ')}.`);
     const dropped = ['irls', 'rout', 'compareWith', 'constraints', 'profile', 'weighting', 'unknowns', 'potency', 'area', 'quantities', 'bootstrap', 'predict', 'ecx'].filter((k) => isObj(raw) && raw[k] !== undefined);
     if (dropped.length > 0) notes.push(`${path} has a mixed-effects model, which has no ${dropped.join(', ')}; they were left out.`);
-    return { model, xScale, mixed: { random } };
+    return { model, xScale, ...log, mixed: { random } };
   }
   const irls = isObj(raw) ? raw.irls : undefined;
   if (irls !== undefined && irls !== true) notes.push(`${path}.irls could not be read (true); the fit is by least squares.`);
-  if (irls === true) return irlsNonlinear({ model, xScale, ...(okEcx ? { ecx } : {}), ...(constraints ? { constraints } : {}) });
-  return { model, xScale, ...(rout !== undefined && !isWeighting(wg) ? { rout } : {}), ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined && wg !== 'power' ? { bootstrap } : {}), ...(potency ? { potency } : {}), ...(okEcx ? { ecx } : {}), ...(okCompare ? { compareWith: cw as NonlinearTest['model'] } : {}), ...(constraints ? { constraints } : {}), ...(pf === true ? { profile: true } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(unknowns && !isWeighting(wg) ? { unknowns } : {}) };
+  if (irls === true) return irlsNonlinear({ model, xScale, ...log, ...irlsSteps(raw, path, notes), ...(okEcx ? { ecx } : {}), ...(constraints ? { constraints } : {}) });
+  return { model, xScale, ...log, ...(rout !== undefined && !isWeighting(wg) ? { rout } : {}), ...(predict ? { predict } : {}), ...(area ? { area } : {}), ...(quantities ? { quantities } : {}), ...(bootstrap !== undefined && wg !== 'power' ? { bootstrap } : {}), ...(potency ? { potency } : {}), ...(okEcx ? { ecx } : {}), ...(okCompare ? { compareWith: cw as NonlinearTest['model'] } : {}), ...(constraints ? { constraints } : {}), ...(pf === true ? { profile: true } : {}), ...(cs === true ? { compareSeries: true as const } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(unknowns && !isWeighting(wg) ? { unknowns } : {}) };
 }
 
 /** The settings of a logistic regression; an extra probability outside 0 to 100 is left out, with a note. */
@@ -485,7 +501,7 @@ function parseRegressionTest(raw: unknown, path: string, notes: string[]): { reg
     if (dropped.length > 0) notes.push(`${path} has growth curves, which have no ${dropped.join(', ')}; they were left out.`);
     return { regression: { origin: false, growth } };
   }
-  const test = normalRegressionTest({ origin, ...(raw.irls === true ? { irls: true as const } : {}), ...(rout !== undefined ? { rout } : {}), ...(raw.compareLines === true ? { compareLines: true as const } : {}), ...(sm === true ? { smooth: true as const, ...(smoothMethod ? { smoothMethod } : {}), ...(smoothK !== undefined ? { smoothK } : {}), ...(smoothSpan !== undefined ? { smoothSpan } : {}) } : {}), ...(sg === true ? { segmented: true as const, ...(segmentedAt !== undefined ? { segmentedAt } : {}), ...(raw.segmentedJump === true ? { segmentedJump: true as const } : {}) } : {}), ...(quantiles ? { quantiles } : {}), ...(robust ? { robust } : {}), ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(compareWith ? { compareWith } : {}), ...(unknowns ? { unknowns } : {}) });
+  const test = normalRegressionTest({ origin, ...(raw.irls === true ? { irls: true as const, ...irlsSteps(raw, path, notes) } : {}), ...(rout !== undefined ? { rout } : {}), ...(raw.compareLines === true ? { compareLines: true as const } : {}), ...(sm === true ? { smooth: true as const, ...(smoothMethod ? { smoothMethod } : {}), ...(smoothK !== undefined ? { smoothK } : {}), ...(smoothSpan !== undefined ? { smoothSpan } : {}) } : {}), ...(sg === true ? { segmented: true as const, ...(segmentedAt !== undefined ? { segmentedAt } : {}), ...(raw.segmentedJump === true ? { segmentedJump: true as const } : {}) } : {}), ...(quantiles ? { quantiles } : {}), ...(robust ? { robust } : {}), ...(degree !== undefined ? { degree } : {}), ...(power !== undefined ? { power } : {}), ...(isWeighting(wg) ? { weighting: wg } : {}), ...(compareWith ? { compareWith } : {}), ...(unknowns ? { unknowns } : {}) });
   if (sm === true && !test.smooth) notes.push(`${path}.smooth was left out: a smooth trend is not made from a weighted fit.`);
   if (sg === true && !test.segmented) notes.push(`${path}.segmented was left out: a segmented regression is not made from a weighted fit.`);
   if (raw.compareLines === true && !test.compareLines) notes.push(`${path}.compareLines was left out: lines are compared for a straight line with an intercept, fitted to Y as it is, without weights.`);

@@ -6,7 +6,7 @@ import { normalWeighting } from './models/weighting';
 import { segmentedSettings, smoothSettings } from './regressionSettings';
 import { normalUnknowns } from './unknowns/unknowns';
 import { normalRobust } from './robust/robust';
-import { normalRout } from './rout/rout';
+import { normalIrlsMax, normalRout } from './rout/rout';
 import { normalQuantiles } from './quantile/quantile';
 
 /**
@@ -92,7 +92,7 @@ export const normalRegressionTest = (test: RegressionTest): RegressionTest => {
   if (growth) return { origin: false, growth };
   const degree = polynomialDegree(test);
   // The robust fit alone (contract 95): only the origin and the degree go with it.
-  if (test.irls === true) return { origin: test.origin === true, irls: true, ...(degree > 1 ? { degree } : {}) };
+  if (test.irls === true) return { origin: test.origin === true, irls: true, ...(normalIrlsMax(test.irlsMax) !== undefined ? { irlsMax: test.irlsMax } : {}), ...(degree > 1 ? { degree } : {}) };
   const power = yPower(test);
   const other = comparedModel(test);
   const weighting = power === 1 ? normalWeighting(test.weighting) : undefined;
@@ -119,12 +119,12 @@ export function regressionRequest(level: number, input: RegressionInput, test: R
   if (input.refusal) return null;
   if (test.irls) {
     const degree = polynomialDegree(test);
-    test = { origin: test.origin === true, irls: true, ...(degree > 1 ? { degree } : {}) };
+    test = { origin: test.origin === true, irls: true, ...(normalIrlsMax(test.irlsMax) !== undefined ? { irlsMax: test.irlsMax } : {}), ...(degree > 1 ? { degree } : {}) };
   }
   return {
     protocol: STATS_PROTOCOL,
     procedure: 'lm' as const,
-    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}), ...(yPower(test) === 1 && normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(comparedModel(test) ? { compareWith: comparedModel(test) } : {}), ...(test.irls ? { irls: true as const } : {}), ...(normalRegressionTest(test).rout !== undefined ? { rout: normalRegressionTest(test).rout } : {}), ...(normalRegressionTest(test).unknowns ? { unknowns: normalRegressionTest(test).unknowns } : {}), ...(normalRegressionTest(test).robust ? { robust: normalRegressionTest(test).robust } : {}), ...(normalRegressionTest(test).quantiles ? { quantiles: normalRegressionTest(test).quantiles } : {}), ...(normalRegressionTest(test).smooth ? { smooth: true as const, ...smoothSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).segmented ? { segmented: true as const, ...segmentedSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).compareLines ? { compareLines: true as const } : {}) },
+    options: { level, ...(test.origin ? { origin: true as const } : {}), ...(polynomialDegree(test) > 1 ? { degree: polynomialDegree(test) } : {}), ...(yPower(test) !== 1 ? { power: yPower(test) } : {}), ...(yPower(test) === 1 && normalWeighting(test.weighting) ? { weighting: normalWeighting(test.weighting) } : {}), ...(comparedModel(test) ? { compareWith: comparedModel(test) } : {}), ...(test.irls ? { irls: true as const } : {}), ...(test.irlsMax !== undefined ? { irlsMax: test.irlsMax } : {}), ...(normalRegressionTest(test).rout !== undefined ? { rout: normalRegressionTest(test).rout } : {}), ...(normalRegressionTest(test).unknowns ? { unknowns: normalRegressionTest(test).unknowns } : {}), ...(normalRegressionTest(test).robust ? { robust: normalRegressionTest(test).robust } : {}), ...(normalRegressionTest(test).quantiles ? { quantiles: normalRegressionTest(test).quantiles } : {}), ...(normalRegressionTest(test).smooth ? { smooth: true as const, ...smoothSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).segmented ? { segmented: true as const, ...segmentedSettings(normalRegressionTest(test)) } : {}), ...(normalRegressionTest(test).compareLines ? { compareLines: true as const } : {}) },
     input: { design: 'xy' as const, series: input.series.map((s) => ({ id: s.id, x: s.x, y: s.y })) },
   };
 }

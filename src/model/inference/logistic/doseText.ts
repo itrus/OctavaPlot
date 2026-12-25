@@ -1,8 +1,8 @@
-import type { Sheet } from '../../project/resultSheet';
+import type { Sheet, SheetRow } from '../../project/resultSheet';
 import type { Id, StarsConvention } from '../../types';
 import { stars } from '../display';
 import { b, buildInterpretation, r, type Interpretation, type Rich } from '../methods';
-import { ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, ratePct, sheetRows, span, spanExact, type ResultNote } from '../report';
+import { byStatistic, ALPHA, exact, fmt, n, pCell, pText, PRECISION_DEFAULT, pct, ratePct, sheetRows, span, spanExact, type ResultNote } from '../report';
 import type { DoseReply, DoseResult } from './doseReply';
 
 /** The results of a dose-response of proportions as R sent them, as a sheet, a table of the doses, a plot and a report to read. */
@@ -28,16 +28,19 @@ export function doseSheet(reply: DoseReply, labels: Labels, convention: StarsCon
     row('total', 'Total (all doses)', (g) => (g.total === undefined ? '' : String(g.total))),
   ];
   const names = items.find((g) => g.coefficients.length > 0)?.coefficients.map((c) => c.name) ?? ['Intercept', 'Slope'];
+  const blocks: SheetRow[][] = [];
   names.forEach((name, i) => {
     const of = (g: DoseResult) => g.coefficients[i];
-    rows.push(gap(`g-c${i}`));
-    rows.push(row(`c${i}`, COEFFICIENT_NAMES[name] ?? name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
-    rows.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
-    rows.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g).interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g).interval) : '')), { indent: true }));
-    rows.push(row(`c${i}z`, reply.options.quasi ? 't (df ' + String(items.find((g) => g.df !== undefined)?.df ?? '') + ')' : 'z (Wald)', ok((g) => n(of(g)?.statistic, precision)), ok((g) => exact(of(g)?.statistic)), { indent: true }));
-    rows.push(row(`c${i}p`, 'P value', ok((g) => (of(g) ? pCell(of(g).p.value) : '')), ok((g) => exact(of(g)?.p)), { indent: true }));
-    if (convention !== 'none') rows.push(row(`c${i}s`, 'P value summary', ok((g) => (of(g) ? stars(of(g).p.value, convention) : '')), undefined, { indent: true }));
+    const block: SheetRow[] = [];
+    block.push(row(`c${i}`, COEFFICIENT_NAMES[name] ?? name, ok((g) => n(of(g)?.estimate, precision)), ok((g) => exact(of(g)?.estimate))));
+    block.push(row(`c${i}se`, 'Std. error', ok((g) => n(of(g)?.se, precision)), ok((g) => exact(of(g)?.se)), { indent: true }));
+    block.push(row(`c${i}ci`, `${level} CI`, ok((g) => (of(g) ? span(of(g).interval, precision) : '')), ok((g) => (of(g) ? spanExact(of(g).interval) : '')), { indent: true }));
+    block.push(row(`c${i}z`, reply.options.quasi ? 't (df ' + String(items.find((g) => g.df !== undefined)?.df ?? '') + ')' : 'z (Wald)', ok((g) => n(of(g)?.statistic, precision)), ok((g) => exact(of(g)?.statistic)), { indent: true }));
+    block.push(row(`c${i}p`, 'P value', ok((g) => (of(g) ? pCell(of(g).p.value) : '')), ok((g) => exact(of(g)?.p)), { indent: true }));
+    if (convention !== 'none') block.push(row(`c${i}s`, 'P value summary', ok((g) => (of(g) ? stars(of(g).p.value, convention) : '')), undefined, { indent: true }));
+    blocks.push(block);
   });
+  rows.push(...byStatistic(blocks, items.length));
   if (reply.options.link === 'logit') {
     const slope = (g: DoseResult) => g.coefficients[1];
     rows.push(gap('g-or'));

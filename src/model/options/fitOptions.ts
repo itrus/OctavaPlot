@@ -1,4 +1,4 @@
-import { nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../inference/nonlinear/nonlinear';
+import { logTransforms, nonlinearInput, nonlinearRequest, nonlinearTestOf } from '../inference/nonlinear/nonlinear';
 import { readNonlinearReply } from '../inference/nonlinear/nonlinearReply';
 import { polynomialDegree, regressionKey, regressionTestOf, yPower } from '../inference/regression';
 import { readRegressionReply, type RegressionReply } from '../inference/regressionReply';
@@ -37,7 +37,9 @@ export function nonlinearFitKey(a: Parameters<typeof nonlinearTestOf>[0] & { lev
 }
 
 /** A reply of the nonlinear regression in the shape of the linear one, which holds what a chart draws: the coefficients, the counts and the curve. */
-function asCurveReply(reply: NonNullable<ReturnType<typeof readNonlinearReply> & { ok: true }>['reply']): RegressionReply {
+function asCurveReply(reply: NonNullable<ReturnType<typeof readNonlinearReply> & { ok: true }>['reply'], logged: boolean): RegressionReply {
+  // A curve fitted to log10 of X comes back on that scale: the graph draws it at the X of the table.
+  const raised = (x: number) => 10 ** x;
   return {
     ...reply,
     results: reply.results.map((g) => ({
@@ -47,7 +49,7 @@ function asCurveReply(reply: NonNullable<ReturnType<typeof readNonlinearReply> &
       coefficients: g.coefficients,
       anova: [],
       ...(g.rSquared ? { rSquared: g.rSquared } : {}),
-      ...(g.curve ? { curve: g.curve } : {}),
+      ...(g.curve ? { curve: logged ? { ...g.curve, x: g.curve.x.map(raised), from: raised(g.curve.from), to: raised(g.curve.to) } : g.curve } : {}),
       ...(g.unavailable !== undefined ? { unavailable: g.unavailable } : {}),
       warnings: g.warnings,
       output: g.output,
@@ -63,7 +65,7 @@ export function resolveFit(fit: ChartFit, p: Pick<Project, 'analyses' | 'dataTab
   if (a.kind === 'nonlinear') {
     const key = table ? nonlinearFitKey(a, table) : null;
     const read = key !== null && a.result?.key === key ? readNonlinearReply(a.result.reply) : null;
-    return { chosen: true, shape: 'curve', reply: read?.ok ? asCurveReply(read.reply) : null, key, level: a.level, ...choices };
+    return { chosen: true, shape: 'curve', reply: read?.ok ? asCurveReply(read.reply, logTransforms(nonlinearTestOf(a))) : null, key, level: a.level, ...choices };
   }
   const key = table ? regressionKey(table, a.level, regressionTestOf(a)) : null;
   const read = key !== null && a.result?.key === key ? readRegressionReply(a.result.reply) : null;

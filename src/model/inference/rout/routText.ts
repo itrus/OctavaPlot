@@ -1,5 +1,7 @@
 import type { Sheet } from '../../project/resultSheet';
-import type { Id } from '../../types';
+import { layoutOf, subLabels, xySeries } from '../../table/tableLayout';
+import type { DataTable, Id } from '../../types';
+import { scanColumn } from '../columns';
 import { b, buildInterpretation, r, type Rich } from '../methods';
 import { exact, n, PRECISION_DEFAULT } from '../report';
 import { withSoftware, type Provenance } from '../rReply';
@@ -9,31 +11,70 @@ import type { IrlsFit, RoutResult } from './routReply';
 type Labels = Record<Id, string>;
 type Item = { id: Id; rout?: RoutResult };
 
-export function routTables(results: readonly Item[], labels: Labels, precision = PRECISION_DEFAULT): Array<{ label: string; sheet: Sheet; note: string }> {
-  const rows = results.flatMap((g) => (g.rout?.removed ?? []).map((p) => ({
-    key: `${g.id}-${p.position}`,
-    label: `${results.length > 1 ? `${labels[g.id] ?? g.id}: ` : ''}Point ${p.position + 1}`,
-    cells: [n(p.x, precision), n(p.y, precision)],
-    exact: [exact(p.x), exact(p.y)],
-  })));
-  if (rows.length === 0) return [];
-  return [{
-    label: 'Removed outliers',
-    sheet: { corner: 'Removed by ROUT', columns: [{ id: 'x', label: 'X' }, { id: 'y', label: 'Y' }], rows },
-    note: 'These points were left out of the fit: every number, curve and check is that of the points kept. The table of data is not changed, and a graph of it still shows them.',
-  }];
+/**
+ * The tabs of the removed outliers and of the cleaned data, each laid out as the table of data: its rows, its X column and the columns of every series.
+ * A position of R counts the points sent: column by column of a series, the rows with both an X and a Y (`positiveX`: and an X above 0, for a fit of log10 X).
+ */
+export function routTables(results: readonly Item[], table: DataTable, positiveX = false): Array<{ label: string; sheet: Sheet; note: string }> {
+  const [xGroup] = table.groups;
+  if (!xGroup) return [];
+  const xs = scanColumn(xGroup).cells;
+  const layout = layoutOf(table);
+  const subs = subLabels(layout);
+  const series = xySeries(table).map((s) => ({ ...s, cells: s.columns.map((c) => scanColumn(c).cells) }));
+  // The cells of the outliers, as "column:row". With a size or an X error beside Y, the whole point of the row goes.
+  const out = new Set<string>();
+  for (const s of series) {
+    const positions = new Set(results.find((g) => g.id === s.id)?.rout?.removed.map((p) => p.position));
+    if (positions.size === 0) continue;
+    const points: string[][] = [];
+    for (const [k, column] of (layout.kind === 'replicates' ? s.columns : s.columns.slice(0, 1)).entries()) {
+      s.cells[k].forEach((y, row) => {
+        const x = xs[row] ?? null;
+        if (x === null || y === null || (positiveX && !(x > 0))) return;
+        points.push((layout.kind === 'replicates' ? [column] : s.columns).map((c) => `${c.id}:${row}`));
+      });
+    }
+    for (const p of positions) for (const cell of points[p] ?? []) out.add(cell);
+  }
+  if (out.size === 0) return [];
+  const rows = Math.max(xs.length, ...series.flatMap((s) => s.cells.map((c) => c.length)));
+  const columns = [{ id: xGroup.id, label: xGroup.name }, ...series.flatMap((s) => s.columns.map((c, k) => ({ id: c.id, label: s.columns.length > 1 ? `${s.name}: ${subs[k]}` : s.name })))];
+  const sheet = (corner: string, removed: boolean): Sheet => ({
+    corner,
+    columns,
+    rows: Array.from({ length: rows }, (_, i) => {
+      const x = xs[i] ?? null;
+      const cells = [x === null ? '' : String(x), ...series.flatMap((s) => s.columns.map((c, k) => {
+        const v = s.cells[k][i] ?? null;
+        return v === null || out.has(`${c.id}:${i}`) !== removed ? '' : String(v);
+      }))];
+      return { key: table.rows[i].id, label: table.rows[i].title.trim() || String(i + 1), cells };
+    }),
+  });
+  return [
+    { label: 'Removed outliers', sheet: sheet('Removed by ROUT', true), note: 'These values were left out of the fit: every number, curve and check is that of the points kept. The table of data is not changed, and a graph of it still shows them.' },
+    { label: 'Cleaned data', sheet: sheet('Kept by ROUT', false), note: 'The table of data without the removed outliers. Excluded values are blank.' },
+  ];
 }
 
-/** A line for each series: how many points were removed, or why ROUT was not done. `asked`: Q was sent with the request (a server older than contract 95 ignores it). */
+/** The row of the results sheet, a cell for each of its columns: how many points ROUT removed from the series. Their values are in tabs of their own. */
+export function routRows(columns: ReadonlyArray<RoutResult | undefined>) {
+  const q = columns.find((c) => c !== undefined)?.q;
+  if (q === undefined) return [];
+  const count = columns.map((c) => (!c ? '' : String(c.unavailable !== undefined ? 0 : c.removed.length)));
+  return [{ key: 'rout', label: `Outliers removed (ROUT, Q = ${q}%)`, cells: count, exact: count }];
+}
+
+/** What the sheet cannot say: why ROUT was not done, or that its robust fit had not settled. `asked`: Q was sent with the request (a server older than contract 95 ignores it). */
 export function routNotes(results: readonly Item[], labels: Labels, asked: boolean): Array<{ id: string; label: string; text: string }> {
   if (!asked) return [];
-  return results.map((g) => {
+  return results.flatMap((g) => {
     const label = labels[g.id] ?? g.id;
     const id = `rout-${g.id}`;
     if (!g.rout) return { id, label, text: 'ROUT was not done: the R server is older than this option. Every point is fitted.' };
     if (g.rout.unavailable !== undefined) return { id, label, text: `ROUT was not done: ${g.rout.unavailable}. Every point is fitted.` };
-    const k = g.rout.removed.length;
-    return { id, label, text: `ROUT (Q = ${g.rout.q}%) ${k === 0 ? 'found no outlier' : `removed ${k} ${k === 1 ? 'outlier' : 'outliers'} before the fit`}.${g.rout.converged === false ? ' The robust fit had not settled after 200 steps.' : ''}` };
+    return g.rout.converged === false ? { id, label, text: 'The robust fit of ROUT had not settled after 200 steps.' } : [];
   });
 }
 
@@ -61,7 +102,7 @@ interface IrlsItem {
  * The results of a robust fit (contract 95): the estimates of every series and the weight of each point. There are no standard errors, so no intervals, tests or
  * checks. A result with no `irls` and no reason is from a server that does not know the method and fitted by least squares: it is said, and not shown as robust.
  */
-export function irlsContent(results: readonly IrlsItem[], labels: Labels, heading: string, rInput: string, provenance: Provenance, precision = PRECISION_DEFAULT) {
+export function irlsContent(results: readonly IrlsItem[], labels: Labels, heading: string, rInput: string, provenance: Provenance, precision = PRECISION_DEFAULT, xName = 'X') {
   const name = (g: IrlsItem) => labels[g.id] ?? g.id;
   const old = results.some((g) => !g.irls && g.unavailable === undefined);
   const have = old ? [] : results;
@@ -76,13 +117,14 @@ export function irlsContent(results: readonly IrlsItem[], labels: Labels, headin
       ...names.map((c, i) => row(`c${i}`, c, (g) => g.coefficients.find((x) => x.name === c)?.estimate)),
       ...derived.map((d, i) => row(`d${i}`, d, (g) => g.derived?.find((x) => x.name === d)?.value)),
       row('rsdr', 'Robust SD of the residuals (RSDR)', (g) => g.irls?.rsdr),
+      ...(have.some((g) => g.irls?.iterations !== undefined) ? [row('steps', 'Iterations', (g) => (g.irls?.iterations === undefined ? undefined : { value: g.irls.iterations }))] : []),
     ],
   };
   const tables = have.flatMap((g) => (g.irls ? [{
     label: results.length > 1 ? `Robust weights: ${name(g)}` : 'Robust weights',
     sheet: {
       corner: 'Final weight of each point',
-      columns: [{ id: 'x', label: 'X' }, { id: 'y', label: 'Y' }, { id: 'f', label: 'Fitted' }, { id: 'r', label: 'Residual' }, { id: 'w', label: 'Weight' }],
+      columns: [{ id: 'x', label: xName }, { id: 'y', label: 'Y' }, { id: 'f', label: 'Fitted' }, { id: 'r', label: 'Residual' }, { id: 'w', label: 'Weight' }],
       rows: g.irls.points.map((p) => ({ key: `p${p.position}`, label: `Point ${p.position + 1}`, cells: [p.x, p.y, p.fitted, p.residual, p.weight].map((v) => n(v, precision)), exact: [p.x, p.y, p.fitted, p.residual, p.weight].map(exact) })),
     },
     note: 'A weight of 1 means the point counts fully; the smaller the weight, the less the point pulls the fit.',
